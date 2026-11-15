@@ -257,9 +257,19 @@ async def delete_universe_media(db: AsyncSession, media: UniverseMedia) -> None:
     """Delete a media asset from Cloudinary and remove its database record."""
     if media.cloudinary_public_id:
         try:
-            delete_cloudinary_resource(media.cloudinary_public_id)
+            res_type = "video" if getattr(media, "media_type", "photo") == "audio" else "image"
+            delete_cloudinary_resource(media.cloudinary_public_id, resource_type=res_type)
         except Exception:
             pass
+
+    # Explicitly clear foreign key reference in soundtrack if this media was attached
+    stmt = (
+        update(UniverseSoundtrack)
+        .where(UniverseSoundtrack.uploaded_media_id == media.id)
+        .values(uploaded_media_id=None)
+    )
+    await db.execute(stmt)
+
     await db.delete(media)
     await db.commit()
 

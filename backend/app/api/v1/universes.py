@@ -1,4 +1,5 @@
 import uuid
+import logging
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Header, Path, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,6 +61,7 @@ from app.services.audio_service import (
 from app.services.cache_service import cache_service
 
 router = APIRouter(prefix="/universes", tags=["universes"])
+logger = logging.getLogger(__name__)
 
 
 def extract_token(
@@ -691,6 +693,19 @@ async def update_universe_soundtrack_config(
     title = audio_update.title
     artist = audio_update.artist
 
+    # If switching to builtin, record any existing uploaded media to clean up after confirmation
+    old_media_to_delete = None
+    if clean_source == "builtin":
+        existing_soundtrack = await get_universe_soundtrack(db, universe.id)
+        if (
+            existing_soundtrack
+            and existing_soundtrack.audio_source == "upload"
+            and existing_soundtrack.uploaded_media_id
+        ):
+            old_media_to_delete = await get_universe_media_by_id(
+                db, universe.id, existing_soundtrack.uploaded_media_id
+            )
+
     if clean_source == "builtin":
         if not audio_update.builtin_track_id:
             raise HTTPException(
@@ -731,6 +746,18 @@ async def update_universe_soundtrack_config(
         artist=artist,
         duration_seconds=duration_sec,
     )
+
+    # Clean up old uploaded audio asset ONLY AFTER new soundtrack is confirmed and persisted
+    if old_media_to_delete:
+        if old_media_to_delete.cloudinary_public_id:
+            try:
+                delete_cloudinary_audio_resource(old_media_to_delete.cloudinary_public_id)
+            except Exception as e:
+                logger.warning(
+                    f"Failed to delete replaced Cloudinary audio '{old_media_to_delete.cloudinary_public_id}': {e}"
+                )
+        await db.delete(old_media_to_delete)
+        await db.commit()
 
     cache_service.invalidate_universe(slug)
     return await _resolve_soundtrack_response(db, universe, soundtrack)
@@ -830,19 +857,13 @@ async def verify_and_save_audio(
             detail=str(ve),
         )
 
-    # Check if there is an existing uploaded soundtrack to replace and clean up
+    # Identify existing uploaded soundtrack to clean up only after new audio succeeds
     existing_soundtrack = await get_universe_soundtrack(db, universe.id)
+    old_media_to_delete = None
     if existing_soundtrack and existing_soundtrack.audio_source == "upload" and existing_soundtrack.uploaded_media_id:
-        old_media = await get_universe_media_by_id(db, universe.id, existing_soundtrack.uploaded_media_id)
-        if old_media:
-            if old_media.cloudinary_public_id:
-                try:
-                    delete_cloudinary_audio_resource(old_media.cloudinary_public_id)
-                except Exception:
-                    pass
-            await db.delete(old_media)
+        old_media_to_delete = await get_universe_media_by_id(db, universe.id, existing_soundtrack.uploaded_media_id)
 
-    # Persist the newly verified audio in universe_media
+    # Persist the newly verified audio in universe_media FIRST
     from app.models.universe import UniverseMedia
     new_media = UniverseMedia(
         universe_id=universe.id,
@@ -872,6 +893,18 @@ async def verify_and_save_audio(
         artist=artist,
         duration_seconds=metadata.get("duration"),
     )
+
+    # Clean up replaced audio asset ONLY AFTER new soundtrack is confirmed and persisted
+    if old_media_to_delete and old_media_to_delete.id != new_media.id:
+        if old_media_to_delete.cloudinary_public_id:
+            try:
+                delete_cloudinary_audio_resource(old_media_to_delete.cloudinary_public_id)
+            except Exception as e:
+                logger.warning(
+                    f"Failed to delete replaced Cloudinary audio '{old_media_to_delete.cloudinary_public_id}': {e}"
+                )
+        await db.delete(old_media_to_delete)
+        await db.commit()
 
     cache_service.invalidate_universe(slug)
     return await _resolve_soundtrack_response(db, universe, soundtrack)

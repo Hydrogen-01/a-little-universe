@@ -162,16 +162,16 @@ def validate_and_get_resource(
     }
 
 
-def delete_cloudinary_resource(public_id: str) -> bool:
+def delete_cloudinary_resource(public_id: str, resource_type: str = "image") -> bool:
     """Delete a single Cloudinary asset by public_id safely."""
     if not settings.is_cloudinary_configured:
         return False
     try:
         configure_cloudinary()
-        res = cloudinary.uploader.destroy(public_id)
+        res = cloudinary.uploader.destroy(public_id, resource_type=resource_type)
         return res.get("result") in ("ok", "not found")
     except Exception as e:
-        logger.warning(f"Error destroying Cloudinary resource '{public_id}': {e}")
+        logger.warning(f"Error destroying Cloudinary resource '{public_id}' (type={resource_type}): {e}")
         return False
 
 
