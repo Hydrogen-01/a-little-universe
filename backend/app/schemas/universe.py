@@ -1,7 +1,8 @@
 import re
 import uuid
-from datetime import datetime
-from typing import Optional, List
+import zoneinfo
+from datetime import date, datetime
+from typing import Optional, List, Any
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
@@ -15,9 +16,56 @@ VALID_THEMES = [
 ]
 
 
+def _normalize_date_input(v: Any) -> date:
+    """Normalize input to a Python calendar date:
+    1. date object -> validate and return.
+    2. datetime object -> extract .date() (normalizing legacy midnight or timestamp inputs).
+    3. String YYYY-MM-DD -> parse as calendar date.
+    4. String ISO timestamp -> parse and extract calendar date per explicit backward compatibility rule.
+    5. Enforce year boundary [1900, 2200].
+    """
+    if v is None:
+        raise ValueError("Birthday date cannot be null.")
+    if isinstance(v, datetime):
+        d = v.date()
+    elif isinstance(v, date):
+        d = v
+    elif isinstance(v, str):
+        cleaned = v.strip()
+        if len(cleaned) == 10 and cleaned.count("-") == 2:
+            try:
+                d = date.fromisoformat(cleaned)
+            except ValueError:
+                raise ValueError(f"Invalid date format '{cleaned}'. Expected YYYY-MM-DD.")
+        else:
+            try:
+                dt = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+                d = dt.date()
+            except ValueError:
+                raise ValueError(f"Invalid birthday date string '{cleaned}'.")
+    else:
+        raise ValueError(f"Unsupported birthday date type: {type(v)}")
+
+    if d.year < 1900 or d.year > 2200:
+        raise ValueError("Birthday date year must be between 1900 and 2200.")
+    return d
+
+
+def _validate_timezone_identifier(v: str) -> str:
+    cleaned = v.strip()
+    if not cleaned:
+        raise ValueError("Recipient timezone cannot be blank.")
+    try:
+        zoneinfo.ZoneInfo(cleaned)
+    except Exception:
+        raise ValueError(f"Invalid IANA timezone identifier: '{cleaned}'.")
+    return cleaned
+
+
 class UniverseBase(BaseModel):
     recipient_name: str = Field(..., min_length=1, max_length=100, description="Name of the birthday person")
-    birthday_date: datetime = Field(..., description="Target birthday date and time (ISO format)")
+    birthday_date: date = Field(..., description="Target birthday calendar date (YYYY-MM-DD)")
+    recipient_timezone: str = Field(default="Asia/Kolkata", description="IANA timezone identifier (e.g. Asia/Kolkata)")
     personal_message: Optional[str] = Field(None, max_length=10000, description="Personal love letter or message")
     sender_name: Optional[str] = Field(None, max_length=100, description="Sender's display signature")
     theme: str = Field(default="celestial-blush", description="Visual theme identifier")
@@ -39,12 +87,15 @@ class UniverseBase(BaseModel):
             raise ValueError(f"Invalid theme '{v}'. Allowed themes are: {', '.join(VALID_THEMES)}")
         return v
 
-    @field_validator("birthday_date")
+    @field_validator("recipient_timezone")
     @classmethod
-    def validate_birthday_date(cls, v: datetime) -> datetime:
-        if v.year < 1900 or v.year > 2200:
-            raise ValueError("Birthday date year must be between 1900 and 2200.")
-        return v
+    def validate_recipient_tz(cls, v: str) -> str:
+        return _validate_timezone_identifier(v)
+
+    @field_validator("birthday_date", mode="before")
+    @classmethod
+    def validate_birthday_date(cls, v: Any) -> date:
+        return _normalize_date_input(v)
 
 
 class UniverseCreate(UniverseBase):
@@ -53,7 +104,8 @@ class UniverseCreate(UniverseBase):
 
 class UniverseUpdate(BaseModel):
     recipient_name: Optional[str] = Field(None, min_length=1, max_length=100)
-    birthday_date: Optional[datetime] = None
+    birthday_date: Optional[date] = None
+    recipient_timezone: Optional[str] = None
     personal_message: Optional[str] = Field(None, max_length=10000)
     sender_name: Optional[str] = Field(None, max_length=100)
     theme: Optional[str] = None
@@ -78,11 +130,18 @@ class UniverseUpdate(BaseModel):
             raise ValueError(f"Invalid theme '{v}'. Allowed themes are: {', '.join(VALID_THEMES)}")
         return v
 
-    @field_validator("birthday_date")
+    @field_validator("recipient_timezone")
     @classmethod
-    def validate_birthday_date(cls, v: Optional[datetime]) -> Optional[datetime]:
-        if v is not None and (v.year < 1900 or v.year > 2200):
-            raise ValueError("Birthday date year must be between 1900 and 2200.")
+    def validate_recipient_tz(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            return _validate_timezone_identifier(v)
+        return v
+
+    @field_validator("birthday_date", mode="before")
+    @classmethod
+    def validate_birthday_date(cls, v: Any) -> Optional[date]:
+        if v is not None:
+            return _normalize_date_input(v)
         return v
 
 
@@ -93,7 +152,8 @@ class UniversePublicResponse(BaseModel):
     id: uuid.UUID
     public_slug: str
     recipient_name: str
-    birthday_date: datetime
+    birthday_date: date
+    recipient_timezone: str
     personal_message: Optional[str] = None
     sender_name: Optional[str] = None
     theme: str

@@ -22,8 +22,9 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Set sqlalchemy.url dynamically from app settings
-config.set_main_option("sqlalchemy.url", settings.async_database_url)
+# Set sqlalchemy.url dynamically from app settings if not explicitly configured
+if not config.get_main_option("sqlalchemy.url") or "driver://user:pass" in config.get_main_option("sqlalchemy.url"):
+    config.set_main_option("sqlalchemy.url", settings.async_database_url)
 
 
 def run_migrations_offline() -> None:

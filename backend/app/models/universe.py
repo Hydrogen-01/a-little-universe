@@ -5,6 +5,7 @@ from sqlalchemy import (
     String,
     Text,
     DateTime,
+    Date,
     Integer,
     Float,
     Boolean,
@@ -56,7 +57,8 @@ class Universe(Base):
     id = Column(GUID, primary_key=True, default=uuid.uuid4)
     public_slug = Column(String(120), unique=True, nullable=False, index=True)
     recipient_name = Column(String(100), nullable=False)
-    birthday_date = Column(DateTime(timezone=True), nullable=False)
+    birthday_date = Column(Date, nullable=False)
+    recipient_timezone = Column(String(64), nullable=False, default="Asia/Kolkata")
     personal_message = Column(Text, nullable=True)
     sender_name = Column(String(100), nullable=True)
     theme = Column(String(50), nullable=False, default="celestial-blush")

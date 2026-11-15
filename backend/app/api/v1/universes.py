@@ -102,6 +102,7 @@ async def create_new_universe(
         public_slug=universe.public_slug,
         recipient_name=universe.recipient_name,
         birthday_date=universe.birthday_date,
+        recipient_timezone=universe.recipient_timezone,
         personal_message=universe.personal_message,
         sender_name=universe.sender_name,
         theme=universe.theme,

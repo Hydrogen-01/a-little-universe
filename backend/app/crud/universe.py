@@ -101,6 +101,7 @@ async def create_universe(
         public_slug=public_slug,
         recipient_name=obj_in.recipient_name.strip(),
         birthday_date=obj_in.birthday_date,
+        recipient_timezone=obj_in.recipient_timezone or "Asia/Kolkata",
         personal_message=obj_in.personal_message,
         sender_name=obj_in.sender_name.strip() if obj_in.sender_name else None,
         theme=obj_in.theme or "celestial-blush",

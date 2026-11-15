@@ -39,6 +39,8 @@ sdist/
 *.sqlite
 *.sqlite3
 .pytest_cache/
+backend/backups/
+backups/
 
 # Environment variables
 .env
