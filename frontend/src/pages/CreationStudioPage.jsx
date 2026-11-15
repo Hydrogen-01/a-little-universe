@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles,
@@ -10,22 +10,38 @@ import {
   Mail,
   Palette,
   Eye,
-  Key,
   Copy,
   Check,
   ExternalLink,
   AlertCircle,
   Loader2,
   ShieldAlert,
+  Lock,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
 
+/**
+ * Safely parse credentials from the client-side URL fragment (#edit=TOKEN&slug=SLUG)
+ */
+function parseFragmentCredentials() {
+  if (typeof window === "undefined" || !window.location.hash) {
+    return { token: null, slug: null };
+  }
+  const hash = window.location.hash.startsWith("#")
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const params = new URLSearchParams(hash);
+  return {
+    token: params.get("edit"),
+    slug: params.get("slug"),
+  };
+}
+
 export default function CreationStudioPage() {
-  const [searchParams] = useSearchParams();
-  const editTokenParam = searchParams.get("edit");
-  const editSlugParam = searchParams.get("slug");
+  // Capture credentials exclusively from URL fragment (#)
+  const [editSession, setEditSession] = useState(() => parseFragmentCredentials());
 
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({
@@ -50,19 +66,23 @@ export default function CreationStudioPage() {
   const [isLoadingExisting, setIsLoadingExisting] = useState(false);
 
   useEffect(() => {
-    // If edit query params exist, load the universe details for editing
-    if (editTokenParam && editSlugParam) {
+    const creds = parseFragmentCredentials();
+    if (creds.token && creds.slug) {
+      setEditSession(creds);
       setIsEditingExisting(true);
       setIsLoadingExisting(true);
+
+      // SECURITY: Immediately scrub the secret token fragment from browser address bar and history
+      window.history.replaceState(null, "", window.location.pathname);
+
       const apiBase = platformConfig?.api?.baseUrl || "http://localhost:8000";
 
-      fetch(`${apiBase}/api/v1/universes/${editSlugParam}`)
+      fetch(`${apiBase}/api/v1/universes/${creds.slug}`)
         .then((res) => {
-          if (!res.ok) throw new Error("Could not load universe for editing");
+          if (!res.ok) throw new Error("Could not find this universe to edit");
           return res.json();
         })
         .then((data) => {
-          // Format date for date/datetime picker
           const dateStr = data.birthday_date ? data.birthday_date.slice(0, 10) : "";
           setFormData({
             recipient_name: data.recipient_name || "",
@@ -78,16 +98,25 @@ export default function CreationStudioPage() {
           setIsLoadingExisting(false);
         });
     }
-  }, [editTokenParam, editSlugParam]);
+  }, []);
 
   const validateStep = (currentStep) => {
     const newErrors = {};
     if (currentStep === 1) {
-      if (!formData.recipient_name.trim()) {
+      const trimmedName = formData.recipient_name.trim();
+      if (!trimmedName) {
         newErrors.recipient_name = "Recipient's name is required.";
+      } else if (/[<>]/.test(trimmedName)) {
+        newErrors.recipient_name = "Special characters '<' and '>' are not allowed.";
       }
+
       if (!formData.birthday_date) {
         newErrors.birthday_date = "Please choose a birthday date.";
+      } else {
+        const year = new Date(formData.birthday_date).getFullYear();
+        if (year < 1900 || year > 2200) {
+          newErrors.birthday_date = "Please enter a valid birthday date.";
+        }
       }
     }
     setErrors(newErrors);
@@ -114,8 +143,6 @@ export default function CreationStudioPage() {
     setApiError(null);
 
     const apiBase = platformConfig?.api?.baseUrl || "http://localhost:8000";
-
-    // Ensure ISO date string format
     const isoDate = new Date(formData.birthday_date).toISOString();
     const payload = {
       recipient_name: formData.recipient_name.trim(),
@@ -126,13 +153,13 @@ export default function CreationStudioPage() {
     };
 
     try {
-      if (isEditingExisting && editSlugParam && editTokenParam) {
-        // Update existing universe
-        const res = await fetch(`${apiBase}/api/v1/universes/${editSlugParam}`, {
+      if (isEditingExisting && editSession.slug && editSession.token) {
+        // Update existing universe via X-Edit-Token header
+        const res = await fetch(`${apiBase}/api/v1/universes/${editSession.slug}`, {
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
-            "X-Edit-Token": editTokenParam,
+            "X-Edit-Token": editSession.token,
           },
           body: JSON.stringify(payload),
         });
@@ -146,8 +173,8 @@ export default function CreationStudioPage() {
         setPublishedUniverse({
           ...data,
           public_url: `/birthday/${data.public_slug}`,
-          edit_url: `/create?edit=${editTokenParam}&slug=${data.public_slug}`,
-          edit_token: editTokenParam,
+          edit_url: `/create#edit=${editSession.token}&slug=${data.public_slug}`,
+          edit_token: editSession.token,
         });
         setStep(5);
       } else {
@@ -222,7 +249,7 @@ export default function CreationStudioPage() {
         {isLoadingExisting ? (
           <div className="py-20 text-center space-y-3">
             <Loader2 className="w-8 h-8 animate-spin mx-auto text-pink-500" />
-            <p className="text-sm text-gray-600 font-medium">Loading your universe for editing...</p>
+            <p className="text-sm text-gray-600 font-medium">Securing session and loading universe...</p>
           </div>
         ) : (
           <div className="space-y-8">
@@ -251,7 +278,7 @@ export default function CreationStudioPage() {
               <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-600 mt-0.5" />
                 <div className="flex-1">
-                  <p className="font-semibold">Unable to complete action</p>
+                  <p className="font-semibold">Notice</p>
                   <p>{apiError}</p>
                 </div>
               </div>
@@ -583,7 +610,7 @@ export default function CreationStudioPage() {
                       {isSubmitting ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Creating Your Universe...</span>
+                          <span>Processing Your Universe...</span>
                         </>
                       ) : (
                         <>
@@ -631,7 +658,7 @@ export default function CreationStudioPage() {
                         type="text"
                         readOnly
                         value={`${window.location.origin}${publishedUniverse.public_url}`}
-                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-pink-50/50 border border-pink-200 font-mono text-xs text-gray-800 focus:outline-none"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-pink-50/50 border border-pink-200 font-mono text-xs text-gray-800 focus:outline-none select-all"
                       />
                       <button
                         type="button"
@@ -644,29 +671,34 @@ export default function CreationStudioPage() {
                     </div>
                   </div>
 
-                  {/* Secret Editing Link Card */}
-                  <div className="p-5 rounded-2xl bg-purple-50/60 border border-purple-200 text-left space-y-3">
-                    <div className="flex items-center gap-2 text-purple-900">
-                      <ShieldAlert className="w-4 h-4 text-purple-600 flex-shrink-0" />
-                      <span className="text-xs font-bold uppercase tracking-wider">
-                        2. Secret Editing URL (Keep Private!)
+                  {/* Secret Editing Link Card with Fragment Security */}
+                  <div className="p-5 rounded-2xl bg-purple-50/70 border border-purple-200 text-left space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-purple-900">
+                        <Lock className="w-4 h-4 text-purple-600 flex-shrink-0" />
+                        <span className="text-xs font-bold uppercase tracking-wider">
+                          2. Secret Editing Link (Fragment-Secured)
+                        </span>
+                      </div>
+                      <span className="text-[10px] uppercase font-semibold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
+                        Private Access
                       </span>
                     </div>
 
                     <p className="text-xs text-purple-800/90 leading-relaxed">
-                      Save this link now. Because accounts and passwords are not required, this link contains your 256-bit cryptographic token to edit or delete your universe. It will not be shown again.
+                      Save this link now. Because accounts are not required, this link contains your 256-bit cryptographic token in a URL fragment (<code className="bg-purple-100 px-1 py-0.5 rounded text-purple-900 font-mono font-semibold">#edit=...</code>). Because fragments remain strictly on your device, your token is never transmitted in server access logs or browser referrer headers.
                     </p>
 
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
                         readOnly
-                        value={`${window.location.origin}${publishedUniverse.edit_url}`}
-                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-purple-200 font-mono text-xs text-purple-900 focus:outline-none"
+                        value={`${window.location.origin}/create#edit=${publishedUniverse.edit_token}&slug=${publishedUniverse.public_slug}`}
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-purple-200 font-mono text-xs text-purple-900 focus:outline-none select-all"
                       />
                       <button
                         type="button"
-                        onClick={() => copyToClipboard(`${window.location.origin}${publishedUniverse.edit_url}`, "secret")}
+                        onClick={() => copyToClipboard(`${window.location.origin}/create#edit=${publishedUniverse.edit_token}&slug=${publishedUniverse.public_slug}`, "secret")}
                         className="px-4 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                       >
                         {copiedSecret ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}

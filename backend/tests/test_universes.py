@@ -9,13 +9,13 @@ from app.database import init_db
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_database():
-    """Ensure database tables exist before running tests."""
+    """Ensure database schema exists before executing tests."""
     await init_db()
 
 
 @pytest.mark.asyncio
 async def test_health_endpoint():
-    """Verify backend health endpoint is operational."""
+    """Verify backend health endpoint reports operational state and database connection."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/api/v1/health")
@@ -23,111 +23,176 @@ async def test_health_endpoint():
         data = response.json()
         assert data["status"] == "healthy"
         assert data["application"] == "Birthday Surprise"
+        assert data["database"] == "connected"
+        assert "dialect" in data
 
 
 @pytest.mark.asyncio
-async def test_create_and_get_universe():
-    """Verify creating a birthday universe returns secret edit token and public URL."""
+async def test_full_universe_lifecycle_and_security():
+    """Verify complete creation, public viewing, token regeneration, and deletion security."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        birthday_time = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+        birthday_time = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
         payload = {
-            "recipient_name": "Maya Lin",
+            "recipient_name": "Clara Oswald",
             "birthday_date": birthday_time,
-            "personal_message": "Happy Birthday to the most amazing person in the world!",
-            "sender_name": "Yours Always, Alex",
-            "theme": "celestial-blush",
+            "personal_message": "Run you clever boy, and remember. Happy Birthday!",
+            "sender_name": "The Doctor",
+            "theme": "midnight-starlight",
         }
 
         # 1. Create Universe
         create_resp = await client.post("/api/v1/universes", json=payload)
         assert create_resp.status_code == 201
-        created_data = create_resp.json()
+        created = create_resp.json()
 
-        assert "public_slug" in created_data
-        assert "edit_token" in created_data
-        assert created_data["recipient_name"] == "Maya Lin"
-        assert created_data["theme"] == "celestial-blush"
-        assert created_data["public_url"].startswith("/birthday/")
+        assert "public_slug" in created
+        assert "edit_token" in created
+        # Security: URL fragment (#edit=) format enforced
+        assert "#edit=" in created["edit_url"]
+        assert "?edit=" not in created["edit_url"]
 
-        slug = created_data["public_slug"]
-        edit_token = created_data["edit_token"]
+        slug = created["public_slug"]
+        edit_token = created["edit_token"]
 
-        # 2. Get Public Universe (recipient view)
-        get_resp = await client.get(f"/api/v1/universes/{slug}")
-        assert get_resp.status_code == 200
-        public_data = get_resp.json()
+        # 2. Public view check - strict exclusion of secret credentials
+        pub_resp = await client.get(f"/api/v1/universes/{slug}")
+        assert pub_resp.status_code == 200
+        pub_data = pub_resp.json()
+        assert pub_data["recipient_name"] == "Clara Oswald"
+        assert pub_data["theme"] == "midnight-starlight"
+        assert "edit_token" not in pub_data
+        assert "token_hash" not in pub_data
 
-        assert public_data["public_slug"] == slug
-        assert public_data["recipient_name"] == "Maya Lin"
-        assert public_data["personal_message"] == "Happy Birthday to the most amazing person in the world!"
-
-        # CRITICAL SECURITY CHECK: edit_token must NEVER be in public response
-        assert "edit_token" not in public_data
-        assert "token_hash" not in public_data
-
-        # 3. Test Unauthorized Modification (no token -> 401)
-        unauth_update = await client.put(
-            f"/api/v1/universes/{slug}",
-            json={"recipient_name": "Hacked Name"},
+        # 3. Security: Query parameter token transmission MUST be rejected
+        query_param_update = await client.put(
+            f"/api/v1/universes/{slug}?token={edit_token}",
+            json={"recipient_name": "Should Fail via Query Param"},
         )
-        assert unauth_update.status_code == 401
+        assert query_param_update.status_code == 401
+        assert "Secret editing token is required" in query_param_update.json()["detail"]
 
-        # 4. Test Forbidden Modification (invalid token -> 403)
-        forbidden_update = await client.put(
+        # 4. Security: Missing token header must return 401
+        missing_header_update = await client.put(
             f"/api/v1/universes/{slug}",
-            headers={"X-Edit-Token": "invalid_secret_token_12345"},
-            json={"recipient_name": "Hacked Name"},
+            json={"recipient_name": "Should Fail without Header"},
         )
-        assert forbidden_update.status_code == 403
+        assert missing_header_update.status_code == 401
 
-        # 5. Test Authorized Modification (valid token -> 200)
-        auth_update = await client.put(
+        # 5. Security: Invalid token must return 403 Forbidden
+        invalid_token_update = await client.put(
+            f"/api/v1/universes/{slug}",
+            headers={"X-Edit-Token": "bogus_token_1234567890_invalid"},
+            json={"recipient_name": "Should Fail with Invalid Token"},
+        )
+        assert invalid_token_update.status_code == 403
+
+        # 6. Authorized Update via X-Edit-Token header
+        valid_update = await client.put(
             f"/api/v1/universes/{slug}",
             headers={"X-Edit-Token": edit_token},
-            json={
-                "recipient_name": "Maya Lin - The Star",
-                "theme": "lavender-dream",
-            },
+            json={"recipient_name": "Clara Oswald - The Impossible Girl"},
         )
-        assert auth_update.status_code == 200
-        updated_data = auth_update.json()
-        assert updated_data["recipient_name"] == "Maya Lin - The Star"
-        assert updated_data["theme"] == "lavender-dream"
+        assert valid_update.status_code == 200
+        assert valid_update.json()["recipient_name"] == "Clara Oswald - The Impossible Girl"
 
-        # 6. Test Token Regeneration
+        # 7. Authorized Update via Authorization: Bearer <token>
+        bearer_update = await client.put(
+            f"/api/v1/universes/{slug}",
+            headers={"Authorization": f"Bearer {edit_token}"},
+            json={"theme": "lavender-dream"},
+        )
+        assert bearer_update.status_code == 200
+        assert bearer_update.json()["theme"] == "lavender-dream"
+
+        # 8. Token Regeneration & Revocation
         regen_resp = await client.post(
             f"/api/v1/universes/{slug}/regenerate-token",
             headers={"X-Edit-Token": edit_token},
         )
         assert regen_resp.status_code == 200
-        new_token_data = regen_resp.json()
-        new_token = new_token_data["new_edit_token"]
+        regen_data = regen_resp.json()
+        new_token = regen_data["new_edit_token"]
         assert new_token != edit_token
+        assert "#edit=" in regen_data["edit_url"]
 
-        # Verify old token is now rejected (403)
+        # 9. Verify old token is now REVOKED and rejected (403)
         old_token_attempt = await client.put(
             f"/api/v1/universes/{slug}",
             headers={"X-Edit-Token": edit_token},
-            json={"recipient_name": "Attempt with old token"},
+            json={"recipient_name": "Attempt with Revoked Token"},
         )
         assert old_token_attempt.status_code == 403
 
-        # Verify new token works (200)
+        # 10. Verify new token is accepted (200)
         new_token_attempt = await client.put(
             f"/api/v1/universes/{slug}",
             headers={"X-Edit-Token": new_token},
-            json={"recipient_name": "Maya Lin - Queen of the Universe"},
+            json={"recipient_name": "Clara Oswald - Souffle Girl"},
         )
         assert new_token_attempt.status_code == 200
 
-        # 7. Test Authorized Deletion
-        del_resp = await client.delete(
+        # 11. Unauthorized Deletion rejection
+        unauth_del = await client.delete(
+            f"/api/v1/universes/{slug}",
+            headers={"X-Edit-Token": "bad_token_attempt"},
+        )
+        assert unauth_del.status_code == 403
+
+        # 12. Authorized Deletion with valid token
+        auth_del = await client.delete(
             f"/api/v1/universes/{slug}",
             headers={"X-Edit-Token": new_token},
         )
-        assert del_resp.status_code == 200
+        assert auth_del.status_code == 200
+        assert auth_del.json()["deleted_slug"] == slug
 
-        # Verify universe is no longer accessible
-        get_after_del = await client.get(f"/api/v1/universes/{slug}")
-        assert get_after_del.status_code == 404
+        # 13. Verify universe no longer exists (404)
+        get_deleted = await client.get(f"/api/v1/universes/{slug}")
+        assert get_deleted.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_input_validation_and_sanitization():
+    """Verify validation boundaries: blank names, invalid themes, XSS injection attempts."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        birthday_time = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+
+        # Blank / Whitespace recipient name -> 422
+        resp = await client.post(
+            "/api/v1/universes",
+            json={"recipient_name": "   ", "birthday_date": birthday_time},
+        )
+        assert resp.status_code == 422
+
+        # HTML / XSS character injection attempt in recipient name -> 422
+        resp_xss = await client.post(
+            "/api/v1/universes",
+            json={
+                "recipient_name": "<script>alert('xss')</script>",
+                "birthday_date": birthday_time,
+            },
+        )
+        assert resp_xss.status_code == 422
+
+        # Invalid visual theme name -> 422
+        resp_theme = await client.post(
+            "/api/v1/universes",
+            json={
+                "recipient_name": "Valid Name",
+                "birthday_date": birthday_time,
+                "theme": "unsupported-hacker-theme",
+            },
+        )
+        assert resp_theme.status_code == 422
+
+        # Invalid date year (year 99999) -> 422
+        resp_date = await client.post(
+            "/api/v1/universes",
+            json={
+                "recipient_name": "Valid Name",
+                "birthday_date": "99999-01-01T00:00:00Z",
+            },
+        )
+        assert resp_date.status_code == 422

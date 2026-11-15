@@ -9,7 +9,8 @@ This document outlines the multi-phase engineering and product roadmap for **A L
 ```mermaid
 flowchart LR
     P1["Phase 1: Foundation & Homepage (Done)"] --> P2["Phase 2: Studio & Database (Done)"]
-    P2 --> P3["Phase 3: Supabase Storage & Media"]
+    P2 --> P21["Phase 2.1: Security Audit & Hardening (Done)"]
+    P21 --> P3["Phase 3: Supabase Storage & Media"]
     P3 --> P4["Phase 4: Dynamic Surprises & Audio"]
     P4 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
@@ -36,25 +37,20 @@ flowchart LR
 - [x] Design standardized database entities (`universes`, `universe_edit_credentials`, `universe_media`) with UUID primary keys and indexes.
 - [x] Configure SQLAlchemy 2.0 async engine and Alembic migrations (`create_universes_and_credentials_tables`).
 - [x] Implement cryptographically secure token generation (`secrets.token_urlsafe(32)`) and SHA-256 token hashing.
-- [x] Implement versioned FastAPI REST endpoints:
-  - `POST /api/v1/universes`: Create universe, generate public slug and secret editing token.
-  - `GET /api/v1/universes/{slug}`: Return published public experience data (never exposes tokens).
-  - `PUT /api/v1/universes/{slug}`: Update universe data after validating `X-Edit-Token`.
-  - `DELETE /api/v1/universes/{slug}`: Delete universe and cascade credentials after validating `X-Edit-Token`.
-  - `POST /api/v1/universes/{slug}/regenerate-token`: Revoke old token and issue fresh credentials.
-- [x] Transform `/create` into a functional 5-step creation wizard:
-  - Step 1: Recipient Information (Name & Birthday Date).
-  - Step 2: Personal Message (Letter & Sender Signature).
-  - Step 3: Visual Theme Selection (Celestial Blush, Lavender Dream, Rose Quartz, Midnight Starlight).
-  - Step 4: Personalized Real-Time Preview.
-  - Step 5: Publish screen with Public URL and Secret Editing Link copy buttons.
-- [x] Build `/birthday/:slug` responsive recipient-facing birthday page:
-  - Dynamic real-time countdown clock (days, hours, minutes, seconds).
-  - Interactive "Open Your Surprise Letter" modal.
-  - Selected visual theme applied dynamically.
-  - Synthesized ambient chime audio player.
-  - Graceful 404 / unpublished fallback.
-- [x] Write and pass automated test suite (`tests/test_universes.py`) for API and security validation.
+- [x] Implement versioned FastAPI REST endpoints (`POST`, `GET`, `PUT`, `DELETE`, `regenerate-token`).
+- [x] Transform `/create` into a functional 5-step creation wizard.
+- [x] Build `/birthday/:slug` responsive recipient-facing birthday page.
+
+---
+
+### Phase 2.1: Security Hardening & Database Audit (Completed ✅)
+- [x] **URL Fragment Security**: Switched editing link generation to client-side fragments (`/create#edit=TOKEN&slug=SLUG`) to prevent access log leakage.
+- [x] **History Scrubbing**: Added immediate `window.history.replaceState` removal of fragment upon mount.
+- [x] **Header-Only Authorization**: Removed query parameter fallback from FastAPI `extract_token`. Tokens must be transmitted via `X-Edit-Token` or `Authorization: Bearer`.
+- [x] **Constant-Time Verification**: Replaced direct comparison with `hmac.compare_digest` in `verify_edit_token`.
+- [x] **Input Validation & Sanitization**: Added Pydantic field validators for `recipient_name` (no whitespace-only, no `<>` HTML/XSS chars), `theme` (whitelist validation against `VALID_THEMES`), and `birthday_date` (year range checks).
+- [x] **Database Audit**: Distinguish clearly between local SQLite development (`aiosqlite`) and production Supabase PostgreSQL (`asyncpg`). Added `check_database_health()` and resilient connection pooling.
+- [x] **Security Test Suite**: Expanded `tests/test_universes.py` to cover lifecycle, token revocation, header-only enforcement, input validation, and unauthorized deletion rejection.
 
 ---
 
@@ -62,7 +58,7 @@ flowchart LR
 - [ ] Connect Supabase Storage bucket (`universe-media`).
 - [ ] Implement presigned upload URLs or FastAPI multipart upload handler with size and MIME validation.
 - [ ] Create interactive memory timeline / photo gallery component in the recipient view.
-- [ ] Implement deletion and ordering controls for the creator in `/create?edit=:token`.
+- [ ] Implement deletion and ordering controls for the creator in `/create#edit=:token`.
 
 ---
 

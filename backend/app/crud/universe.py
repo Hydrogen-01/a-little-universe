@@ -1,11 +1,11 @@
 import re
 import secrets
 import hashlib
+import hmac
 from datetime import datetime, timezone
 from typing import Optional, Tuple
 from sqlalchemy import select, and_, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql import func
 
 from app.models.universe import Universe, UniverseEditCredential
 from app.schemas.universe import UniverseCreate, UniverseUpdate
@@ -22,11 +22,12 @@ def hash_token(raw_token: str) -> str:
 
 
 def slugify(text: str) -> str:
-    """Create a clean, URL-safe slug from input string."""
+    """Create a clean, URL-safe slug from input string containing only lowercase letters, numbers, and hyphens."""
     text = text.lower().strip()
     text = re.sub(r"[^\w\s-]", "", text)
     text = re.sub(r"[\s_-]+", "-", text)
-    return text.strip("-") or "universe"
+    cleaned = text.strip("-")
+    return cleaned or "universe"
 
 
 async def generate_unique_slug(db: AsyncSession, recipient_name: str) -> str:
@@ -40,28 +41,37 @@ async def generate_unique_slug(db: AsyncSession, recipient_name: str) -> str:
         if not res.first():
             return candidate
 
-    # Fallback to longer random suffix
     return f"{base_slug}-{secrets.token_hex(4)}"
 
 
 async def verify_edit_token(
     db: AsyncSession, universe_id, raw_token: str
 ) -> bool:
-    """Verify that the raw token matches an active, non-revoked credential for the universe."""
-    if not raw_token or not raw_token.strip():
+    """Verify that the raw token matches an active, non-revoked credential for the universe using constant-time verification."""
+    if not raw_token or not isinstance(raw_token, str):
         return False
 
-    token_hash = hash_token(raw_token)
+    cleaned_token = raw_token.strip()
+    if len(cleaned_token) < 16 or len(cleaned_token) > 128:
+        return False
+
+    computed_hash = hash_token(cleaned_token)
+
     stmt = select(UniverseEditCredential).where(
         and_(
             UniverseEditCredential.universe_id == universe_id,
-            UniverseEditCredential.token_hash == token_hash,
+            UniverseEditCredential.token_hash == computed_hash,
             UniverseEditCredential.revoked_at.is_(None),
         )
     )
     result = await db.execute(stmt)
     credential = result.scalar_one_or_none()
-    return credential is not None
+
+    if credential is None:
+        return False
+
+    # Constant-time comparison to guard against timing vulnerabilities
+    return hmac.compare_digest(credential.token_hash, computed_hash)
 
 
 async def create_universe(
@@ -83,7 +93,7 @@ async def create_universe(
         status="published",
     )
     db.add(universe)
-    await db.flush()  # populate universe.id
+    await db.flush()
 
     # Create associated secret edit credential
     credential = UniverseEditCredential(
@@ -101,7 +111,8 @@ async def get_universe_by_slug(
     db: AsyncSession, slug: str
 ) -> Optional[Universe]:
     """Retrieve universe by its unique public slug."""
-    stmt = select(Universe).where(Universe.public_slug == slug)
+    clean_slug = slug.strip().lower()
+    stmt = select(Universe).where(Universe.public_slug == clean_slug)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 

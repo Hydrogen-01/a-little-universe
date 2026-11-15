@@ -23,16 +23,22 @@ The platform empowers anyone to craft an intimate, beautifully designed, persona
 These architectural and product decisions are finalized and immutable across all phases:
 
 1. **Unique Permanent Public URL**:
-   - Each created birthday experience is assigned a permanent, unique public URL (e.g., `alittleuniverse.com/b/:slug` or `/u/:slug`).
+   - Each created birthday experience is assigned a permanent, unique public URL (e.g., `/birthday/:slug`).
    - The recipient can visit, view, and revisit this universe indefinitely.
 
 2. **No User Account Required**:
    - Creators do not need to register with passwords, emails, or OAuth accounts to build or publish an experience.
    - Friction is minimized to maximize spontaneous, heartfelt creation.
 
-3. **Secret Editing Link (Token-based Authorization)**:
-   - Upon creation, the creator receives a unique, unguessable secret editing link (e.g., `/edit/:secretToken`).
-   - Possession of this secret link grants full administrative and editing permissions over their specific birthday universe.
+3. **Secret Editing Link (Fragment-Secured Authorization)**:
+   - Upon creation, the creator receives a unique, unguessable secret editing link using a client-side URL fragment:
+     ```text
+     /create#edit=:secretToken&slug=:slug
+     ```
+   - Because fragments (`#`) are strictly client-side, the token is never transmitted in HTTP request lines, preventing it from leaking into server access logs, CDN logs, or browser Referer headers.
+   - The frontend scrubs the fragment from the browser address bar immediately upon capture via `window.history.replaceState`.
+   - The backend validates the secret token exclusively through the `X-Edit-Token` HTTP header (or `Authorization: Bearer <token>`). Query parameter tokens are rejected.
+   - Only the SHA-256 hash of the token is stored at rest in the database.
 
 4. **Persistent Media Storage**:
    - All uploaded photographs, audio tracks, and custom assets remain safely stored in cloud storage (Supabase Storage) until explicitly deleted by the creator.

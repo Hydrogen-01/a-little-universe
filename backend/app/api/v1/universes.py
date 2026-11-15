@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Header, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Header, Path, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -26,9 +26,13 @@ router = APIRouter(prefix="/universes", tags=["universes"])
 def extract_token(
     x_edit_token: Optional[str] = Header(None, alias="X-Edit-Token"),
     authorization: Optional[str] = Header(None),
-    token: Optional[str] = Query(None, alias="token"),
 ) -> Optional[str]:
-    """Extract editing token from headers (preferred) or query parameter."""
+    """Extract editing token exclusively from HTTP request headers.
+    
+    SECURITY: Query parameters are strictly disallowed to prevent secret editing
+    tokens from being recorded in web server access logs, reverse proxy logs,
+    CDN request caches, or browser Referer headers.
+    """
     if x_edit_token and x_edit_token.strip():
         return x_edit_token.strip()
     if authorization:
@@ -36,8 +40,6 @@ def extract_token(
         if len(parts) == 2 and parts[0].lower() == "bearer":
             return parts[1].strip()
         return authorization.strip()
-    if token and token.strip():
-        return token.strip()
     return None
 
 
@@ -46,7 +48,7 @@ def extract_token(
     response_model=UniverseCreatedResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new birthday universe",
-    description="Creates a birthday experience without requiring an account. Returns public URL and secret editing token exactly once.",
+    description="Creates a birthday experience without requiring an account. Returns public URL and secret editing link (encoded as URL fragment) exactly once.",
 )
 async def create_new_universe(
     universe_in: UniverseCreate,
@@ -67,7 +69,7 @@ async def create_new_universe(
         updated_at=universe.updated_at,
         edit_token=raw_token,
         public_url=f"/birthday/{universe.public_slug}",
-        edit_url=f"/create?edit={raw_token}&slug={universe.public_slug}",
+        edit_url=f"/create#edit={raw_token}&slug={universe.public_slug}",
     )
 
 
@@ -78,7 +80,7 @@ async def create_new_universe(
     description="Fetch published information for a recipient view. Editing credentials are never exposed.",
 )
 async def get_public_universe(
-    slug: str,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
     db: AsyncSession = Depends(get_db),
 ):
     universe = await get_universe_by_slug(db, slug)
@@ -94,11 +96,11 @@ async def get_public_universe(
     "/{slug}",
     response_model=UniversePublicResponse,
     summary="Update birthday universe",
-    description="Modify universe details using the secret editing token.",
+    description="Modify universe details using the secret editing token presented via X-Edit-Token header.",
 )
 async def update_existing_universe(
-    slug: str,
     universe_in: UniverseUpdate,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
     db: AsyncSession = Depends(get_db),
     raw_token: Optional[str] = Depends(extract_token),
 ):
@@ -130,10 +132,10 @@ async def update_existing_universe(
     "/{slug}",
     response_model=UniverseDeleteResponse,
     summary="Delete birthday universe",
-    description="Permanently delete a universe using the secret editing token.",
+    description="Permanently delete a universe and its credentials using the secret editing token.",
 )
 async def delete_existing_universe(
-    slug: str,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
     db: AsyncSession = Depends(get_db),
     raw_token: Optional[str] = Depends(extract_token),
 ):
@@ -170,10 +172,10 @@ async def delete_existing_universe(
     "/{slug}/regenerate-token",
     response_model=TokenRegenerateResponse,
     summary="Regenerate secret editing token",
-    description="Revokes current editing token and issues a new one.",
+    description="Revokes current editing token and issues a new one via URL fragment.",
 )
 async def regenerate_token_for_universe(
-    slug: str,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
     db: AsyncSession = Depends(get_db),
     raw_token: Optional[str] = Depends(extract_token),
 ):
@@ -187,7 +189,7 @@ async def regenerate_token_for_universe(
     if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Current secret editing token is required.",
+            detail="Current secret editing token is required. Pass via 'X-Edit-Token' header.",
         )
 
     new_token = await regenerate_edit_token(db, universe, raw_token)
@@ -200,5 +202,5 @@ async def regenerate_token_for_universe(
     return TokenRegenerateResponse(
         public_slug=universe.public_slug,
         new_edit_token=new_token,
-        edit_url=f"/create?edit={new_token}&slug={universe.public_slug}",
+        edit_url=f"/create#edit={new_token}&slug={universe.public_slug}",
     )

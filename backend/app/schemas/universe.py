@@ -1,7 +1,8 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
 # Allowed visual themes
@@ -10,6 +11,7 @@ VALID_THEMES = [
     "lavender-dream",
     "starlight-gold",
     "rose-quartz",
+    "midnight-starlight",
 ]
 
 
@@ -19,6 +21,30 @@ class UniverseBase(BaseModel):
     personal_message: Optional[str] = Field(None, max_length=10000, description="Personal love letter or message")
     sender_name: Optional[str] = Field(None, max_length=100, description="Sender's display signature")
     theme: str = Field(default="celestial-blush", description="Visual theme identifier")
+
+    @field_validator("recipient_name")
+    @classmethod
+    def validate_recipient_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Recipient name cannot be blank or whitespace-only.")
+        if re.search(r"[<>]", cleaned):
+            raise ValueError("Recipient name cannot contain HTML or script tags.")
+        return cleaned
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, v: str) -> str:
+        if v not in VALID_THEMES:
+            raise ValueError(f"Invalid theme '{v}'. Allowed themes are: {', '.join(VALID_THEMES)}")
+        return v
+
+    @field_validator("birthday_date")
+    @classmethod
+    def validate_birthday_date(cls, v: datetime) -> datetime:
+        if v.year < 1900 or v.year > 2200:
+            raise ValueError("Birthday date year must be between 1900 and 2200.")
+        return v
 
 
 class UniverseCreate(UniverseBase):
@@ -33,9 +59,36 @@ class UniverseUpdate(BaseModel):
     theme: Optional[str] = None
     status: Optional[str] = Field(None, pattern="^(published|draft|archived)$")
 
+    @field_validator("recipient_name")
+    @classmethod
+    def validate_recipient_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            cleaned = v.strip()
+            if not cleaned:
+                raise ValueError("Recipient name cannot be blank.")
+            if re.search(r"[<>]", cleaned):
+                raise ValueError("Recipient name cannot contain HTML or script tags.")
+            return cleaned
+        return v
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in VALID_THEMES:
+            raise ValueError(f"Invalid theme '{v}'. Allowed themes are: {', '.join(VALID_THEMES)}")
+        return v
+
+    @field_validator("birthday_date")
+    @classmethod
+    def validate_birthday_date(cls, v: Optional[datetime]) -> Optional[datetime]:
+        if v is not None and (v.year < 1900 or v.year > 2200):
+            raise ValueError("Birthday date year must be between 1900 and 2200.")
+        return v
+
 
 class UniversePublicResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    """Public recipient view. Strictly excludes any editing credentials or token hashes."""
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
 
     id: uuid.UUID
     public_slug: str
@@ -53,9 +106,9 @@ class UniverseCreatedResponse(UniversePublicResponse):
     """Returned ONLY ONCE upon creation to the creator."""
     edit_token: str = Field(..., description="Secret 256-bit editing token. Keep safe — this will not be shown again.")
     public_url: str = Field(..., description="Shareable public URL path")
-    edit_url: str = Field(..., description="Private creator editing URL path")
+    edit_url: str = Field(..., description="Private creator editing URL path with client-side fragment (#)")
     notice: str = Field(
-        default="Store your secret editing link safely. It provides full editing permissions to this universe without an account."
+        default="Store your secret editing link safely. It uses a client-side URL fragment (#) so your token never appears in server logs."
     )
 
 
@@ -63,7 +116,7 @@ class TokenRegenerateResponse(BaseModel):
     public_slug: str
     new_edit_token: str
     edit_url: str
-    message: str = "Previous edit token has been revoked. Save this new token immediately."
+    message: str = "Previous edit token has been revoked. Save this new fragment link immediately."
 
 
 class UniverseDeleteResponse(BaseModel):
