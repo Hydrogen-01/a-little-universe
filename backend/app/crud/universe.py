@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.universe import Universe, UniverseEditCredential, UniverseMedia
 from app.schemas.universe import UniverseCreate, UniverseUpdate
-from app.services.cloudinary_service import delete_universe_media_folder
+from app.services.cloudinary_service import (
+    delete_universe_media_folder,
+    delete_cloudinary_resource,
+)
 
 
 def generate_secure_token() -> str:
@@ -183,6 +186,72 @@ async def get_universe_media_list(
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def get_universe_media_by_id(
+    db: AsyncSession, universe_id: uuid.UUID, media_id: uuid.UUID
+) -> Optional[UniverseMedia]:
+    """Retrieve a specific media asset by ID strictly scoped to a universe."""
+    stmt = select(UniverseMedia).where(
+        and_(
+            UniverseMedia.id == media_id,
+            UniverseMedia.universe_id == universe_id,
+        )
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def update_universe_media(
+    db: AsyncSession,
+    media: UniverseMedia,
+    caption: Optional[str] = None,
+    display_order: Optional[int] = None,
+) -> UniverseMedia:
+    """Update media caption and/or display order."""
+    if caption is not None:
+        cleaned = caption.strip()
+        media.caption = cleaned if cleaned else None
+    if display_order is not None:
+        media.display_order = display_order
+    await db.commit()
+    await db.refresh(media)
+    return media
+
+
+async def delete_universe_media(db: AsyncSession, media: UniverseMedia) -> None:
+    """Delete a media asset from Cloudinary and remove its database record."""
+    if media.cloudinary_public_id:
+        try:
+            delete_cloudinary_resource(media.cloudinary_public_id)
+        except Exception:
+            pass
+    await db.delete(media)
+    await db.commit()
+
+
+async def reorder_universe_media(
+    db: AsyncSession,
+    universe_id: uuid.UUID,
+    items: List[any],
+) -> List[UniverseMedia]:
+    """Batch update display orders for media items within a universe."""
+    for item in items:
+        m_id = item["id"] if isinstance(item, dict) else item.id
+        order = item["display_order"] if isinstance(item, dict) else item.display_order
+        stmt = (
+            update(UniverseMedia)
+            .where(
+                and_(
+                    UniverseMedia.id == m_id,
+                    UniverseMedia.universe_id == universe_id,
+                )
+            )
+            .values(display_order=order)
+        )
+        await db.execute(stmt)
+    await db.commit()
+    return await get_universe_media_list(db, universe_id)
 
 
 async def regenerate_edit_token(

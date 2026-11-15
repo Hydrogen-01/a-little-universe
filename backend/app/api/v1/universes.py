@@ -1,3 +1,4 @@
+import uuid
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Header, Path, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,8 @@ from app.schemas.media import (
     MediaSignatureResponse,
     MediaVerifyRequest,
     UniverseMediaResponse,
+    MediaUpdateRequest,
+    MediaReorderRequest,
 )
 from app.crud.universe import (
     create_universe,
@@ -26,6 +29,10 @@ from app.crud.universe import (
     regenerate_edit_token,
     create_universe_media,
     get_universe_media_list,
+    get_universe_media_by_id,
+    update_universe_media,
+    delete_universe_media,
+    reorder_universe_media,
 )
 from app.services.cloudinary_service import (
     generate_upload_signature,
@@ -346,3 +353,135 @@ async def list_public_universe_media(
 
     media_list = await get_universe_media_list(db, universe.id)
     return media_list
+
+
+@router.patch(
+    "/{slug}/media/reorder",
+    response_model=List[UniverseMediaResponse],
+    summary="Batch reorder media items for a universe",
+    description="Batch update display orders for all media assets belonging to a universe. Requires valid creator secret editing token.",
+)
+async def reorder_media(
+    reorder_req: MediaReorderRequest,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    db: AsyncSession = Depends(get_db),
+    raw_token: Optional[str] = Depends(extract_token),
+):
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Secret editing token is required. Pass via 'X-Edit-Token' header.",
+        )
+
+    is_authorized = await verify_edit_token(db, universe.id, raw_token)
+    if not is_authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or revoked secret editing token.",
+        )
+
+    updated_media = await reorder_universe_media(
+        db=db,
+        universe_id=universe.id,
+        items=reorder_req.items,
+    )
+    return updated_media
+
+
+@router.patch(
+    "/{slug}/media/{media_id}",
+    response_model=UniverseMediaResponse,
+    summary="Update photo caption or display order",
+    description="Update metadata for an existing media asset. Requires valid creator secret editing token.",
+)
+async def update_media_item(
+    update_req: MediaUpdateRequest,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    media_id: uuid.UUID = Path(..., description="Unique media ID"),
+    db: AsyncSession = Depends(get_db),
+    raw_token: Optional[str] = Depends(extract_token),
+):
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Secret editing token is required. Pass via 'X-Edit-Token' header.",
+        )
+
+    is_authorized = await verify_edit_token(db, universe.id, raw_token)
+    if not is_authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or revoked secret editing token.",
+        )
+
+    media = await get_universe_media_by_id(db, universe.id, media_id)
+    if not media:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media asset not found in this universe",
+        )
+
+    updated = await update_universe_media(
+        db=db,
+        media=media,
+        caption=update_req.caption,
+        display_order=update_req.display_order,
+    )
+    return updated
+
+
+@router.delete(
+    "/{slug}/media/{media_id}",
+    summary="Delete media asset",
+    description="Permanently delete a media asset from Cloudinary and remove its database record. Requires valid creator secret editing token.",
+)
+async def delete_media_item(
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    media_id: uuid.UUID = Path(..., description="Unique media ID"),
+    db: AsyncSession = Depends(get_db),
+    raw_token: Optional[str] = Depends(extract_token),
+):
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Secret editing token is required. Pass via 'X-Edit-Token' header.",
+        )
+
+    is_authorized = await verify_edit_token(db, universe.id, raw_token)
+    if not is_authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or revoked secret editing token.",
+        )
+
+    media = await get_universe_media_by_id(db, universe.id, media_id)
+    if not media:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media asset not found in this universe",
+        )
+
+    await delete_universe_media(db, media)
+    return {"status": "deleted", "id": str(media_id)}
+

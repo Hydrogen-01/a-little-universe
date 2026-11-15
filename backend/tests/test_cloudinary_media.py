@@ -286,3 +286,152 @@ async def test_media_endpoints_authorization_and_lifecycle():
                 )
             except Exception:
                 pass
+
+
+@pytest.mark.asyncio
+async def test_media_management_crud_and_reorder():
+    """Verify photo caption editing, display reordering, and item deletion with auth checks."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Create a test universe
+        tag = secrets.token_hex(4)
+        create_payload = {
+            "recipient_name": f"Media Mgmt {tag}",
+            "birthday_date": (datetime.now(timezone.utc) + timedelta(days=20)).isoformat(),
+            "personal_message": "Testing media management operations.",
+            "theme": "celestial-blush",
+        }
+        res = await client.post("/api/v1/universes", json=create_payload)
+        assert res.status_code == 201
+        data = res.json()
+        slug = data["public_slug"]
+        token = data["edit_token"]
+        u_id = data["id"]
+
+        try:
+            # 2. Add two verified media items via mock
+            mock_res_1 = {
+                "cloudinary_public_id": f"universes/{u_id}/media/photo_1_{tag}",
+                "secure_url": f"https://res.cloudinary.com/demo/image/upload/v1/universes/{u_id}/media/photo_1_{tag}.jpg",
+                "resource_type": "image",
+                "format": "jpg",
+                "bytes": 50000,
+                "width": 800,
+                "height": 600,
+            }
+            mock_res_2 = {
+                "cloudinary_public_id": f"universes/{u_id}/media/photo_2_{tag}",
+                "secure_url": f"https://res.cloudinary.com/demo/image/upload/v1/universes/{u_id}/media/photo_2_{tag}.png",
+                "resource_type": "image",
+                "format": "png",
+                "bytes": 60000,
+                "width": 1024,
+                "height": 768,
+            }
+
+            with patch("app.api.v1.universes.validate_and_get_resource") as mock_val:
+                mock_val.return_value = mock_res_1
+                v1 = await client.post(
+                    f"/api/v1/universes/{slug}/media/verify",
+                    headers={"X-Edit-Token": token},
+                    json={"public_id": mock_res_1["cloudinary_public_id"], "caption": "Memory One", "display_order": 0},
+                )
+                assert v1.status_code == 201
+                media_1 = v1.json()
+
+                mock_val.return_value = mock_res_2
+                v2 = await client.post(
+                    f"/api/v1/universes/{slug}/media/verify",
+                    headers={"X-Edit-Token": token},
+                    json={"public_id": mock_res_2["cloudinary_public_id"], "caption": "Memory Two", "display_order": 1},
+                )
+                assert v2.status_code == 201
+                media_2 = v2.json()
+
+            media_1_id = media_1["id"]
+            media_2_id = media_2["id"]
+
+            # 3. Test PATCH individual media (caption and display_order)
+            # Unauthorized without token
+            patch_no_token = await client.patch(
+                f"/api/v1/universes/{slug}/media/{media_1_id}",
+                json={"caption": "Updated Memory One", "display_order": 10},
+            )
+            assert patch_no_token.status_code == 401
+
+            # Forbidden with wrong token
+            patch_bad_token = await client.patch(
+                f"/api/v1/universes/{slug}/media/{media_1_id}",
+                headers={"X-Edit-Token": "invalid-token-here"},
+                json={"caption": "Updated Memory One", "display_order": 10},
+            )
+            assert patch_bad_token.status_code == 403
+
+            # Success with valid token
+            patch_ok = await client.patch(
+                f"/api/v1/universes/{slug}/media/{media_1_id}",
+                headers={"X-Edit-Token": token},
+                json={"caption": "Updated Memory One", "display_order": 10},
+            )
+            assert patch_ok.status_code == 200
+            assert patch_ok.json()["caption"] == "Updated Memory One"
+            assert patch_ok.json()["display_order"] == 10
+
+            # 4. Test PATCH batch reorder
+            reorder_resp = await client.patch(
+                f"/api/v1/universes/{slug}/media/reorder",
+                headers={"X-Edit-Token": token},
+                json={
+                    "items": [
+                        {"id": media_2_id, "display_order": 0},
+                        {"id": media_1_id, "display_order": 1},
+                    ]
+                },
+            )
+            assert reorder_resp.status_code == 200
+            reordered_list = reorder_resp.json()
+            assert len(reordered_list) == 2
+            assert reordered_list[0]["id"] == media_2_id
+            assert reordered_list[1]["id"] == media_1_id
+
+            # 5. Test DELETE media item
+            with patch("app.crud.universe.delete_cloudinary_resource") as mock_destroy:
+                mock_destroy.return_value = True
+
+                # Unauthorized without token
+                del_no_token = await client.delete(f"/api/v1/universes/{slug}/media/{media_1_id}")
+                assert del_no_token.status_code == 401
+
+                # Successful deletion
+                del_ok = await client.delete(
+                    f"/api/v1/universes/{slug}/media/{media_1_id}",
+                    headers={"X-Edit-Token": token},
+                )
+                assert del_ok.status_code == 200
+                assert del_ok.json()["status"] == "deleted"
+                mock_destroy.assert_called_once()
+
+            # 6. Verify gallery now only contains media_2
+            gallery_res = await client.get(f"/api/v1/universes/{slug}/media")
+            assert gallery_res.status_code == 200
+            remaining = gallery_res.json()
+            assert len(remaining) == 1
+            assert remaining[0]["id"] == media_2_id
+
+            # 7. Nonexistent media deletion -> 404
+            random_media_uuid = str(uuid.uuid4())
+            del_404 = await client.delete(
+                f"/api/v1/universes/{slug}/media/{random_media_uuid}",
+                headers={"X-Edit-Token": token},
+            )
+            assert del_404.status_code == 404
+
+        finally:
+            try:
+                await client.delete(
+                    f"/api/v1/universes/{slug}",
+                    headers={"X-Edit-Token": token},
+                )
+            except Exception:
+                pass
+

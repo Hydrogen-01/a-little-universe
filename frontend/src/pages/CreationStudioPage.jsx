@@ -15,12 +15,15 @@ import {
   ExternalLink,
   AlertCircle,
   Loader2,
-  ShieldAlert,
   Lock,
+  Image as ImageIcon,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
+import MediaUploader from "../components/MediaUploader";
+import MediaManager from "../components/MediaManager";
 import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
+import universeApi from "../api/universeApi";
 
 /**
  * Safely parse credentials from the client-side URL fragment (#edit=TOKEN&slug=SLUG)
@@ -62,26 +65,22 @@ export default function CreationStudioPage() {
   const [copiedSecret, setCopiedSecret] = useState(false);
 
   // Existing universe editing mode
-  const [isEditingExisting, setIsEditingExisting] = useState(false);
-  const [isLoadingExisting, setIsLoadingExisting] = useState(false);
+  const isEditingExisting = Boolean(editSession.token && editSession.slug);
+  const [isLoadingExisting, setIsLoadingExisting] = useState(() => {
+    const creds = parseFragmentCredentials();
+    return Boolean(creds.token && creds.slug);
+  });
+  const [activeStudioTab, setActiveStudioTab] = useState("details"); // "details" | "photos"
+  const [mediaList, setMediaList] = useState([]);
 
   useEffect(() => {
     const creds = parseFragmentCredentials();
     if (creds.token && creds.slug) {
-      setEditSession(creds);
-      setIsEditingExisting(true);
-      setIsLoadingExisting(true);
-
       // SECURITY: Immediately scrub the secret token fragment from browser address bar and history
       window.history.replaceState(null, "", window.location.pathname);
 
-      const apiBase = platformConfig?.api?.baseUrl || "http://localhost:8000";
-
-      fetch(`${apiBase}/api/v1/universes/${creds.slug}`)
-        .then((res) => {
-          if (!res.ok) throw new Error("Could not find this universe to edit");
-          return res.json();
-        })
+      universeApi
+        .getUniverse(creds.slug)
         .then((data) => {
           const dateStr = data.birthday_date ? data.birthday_date.slice(0, 10) : "";
           setFormData({
@@ -97,8 +96,33 @@ export default function CreationStudioPage() {
           setApiError(err.message);
           setIsLoadingExisting(false);
         });
+
+      universeApi
+        .getUniverseMedia(creds.slug)
+        .then((items) => {
+          setMediaList(items || []);
+        })
+        .catch(() => {});
     }
   }, []);
+
+  const handleMediaUploaded = (newRecord) => {
+    setMediaList((prev) => [...prev, newRecord]);
+  };
+
+  const handleMediaUpdated = (updatedRecord) => {
+    setMediaList((prev) =>
+      prev.map((item) => (item.id === updatedRecord.id ? updatedRecord : item))
+    );
+  };
+
+  const handleMediaDeleted = (deletedId) => {
+    setMediaList((prev) => prev.filter((item) => item.id !== deletedId));
+  };
+
+  const handleMediaReordered = (reorderedList) => {
+    setMediaList(reorderedList);
+  };
 
   const validateStep = (currentStep) => {
     const newErrors = {};
@@ -142,7 +166,6 @@ export default function CreationStudioPage() {
     setIsSubmitting(true);
     setApiError(null);
 
-    const apiBase = platformConfig?.api?.baseUrl || "http://localhost:8000";
     const isoDate = new Date(formData.birthday_date).toISOString();
     const payload = {
       recipient_name: formData.recipient_name.trim(),
@@ -155,21 +178,12 @@ export default function CreationStudioPage() {
     try {
       if (isEditingExisting && editSession.slug && editSession.token) {
         // Update existing universe via X-Edit-Token header
-        const res = await fetch(`${apiBase}/api/v1/universes/${editSession.slug}`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Edit-Token": editSession.token,
-          },
-          body: JSON.stringify(payload),
-        });
+        const data = await universeApi.updateUniverse(
+          editSession.slug,
+          payload,
+          editSession.token
+        );
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.detail || "Failed to update universe");
-        }
-
-        const data = await res.json();
         setPublishedUniverse({
           ...data,
           public_url: `/birthday/${data.public_slug}`,
@@ -179,19 +193,9 @@ export default function CreationStudioPage() {
         setStep(5);
       } else {
         // Create new universe
-        const res = await fetch(`${apiBase}/api/v1/universes`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.detail || "Failed to create universe");
-        }
-
-        const data = await res.json();
+        const data = await universeApi.createUniverse(payload);
         setPublishedUniverse(data);
+        setEditSession({ token: data.edit_token, slug: data.public_slug });
         setStep(5);
       }
     } catch (err) {
@@ -284,8 +288,92 @@ export default function CreationStudioPage() {
               </div>
             )}
 
-            {/* Step Content */}
-            <AnimatePresence mode="wait">
+            {/* Studio Mode Switcher (When editing existing universe) */}
+            {isEditingExisting && (
+              <div className="flex items-center justify-center p-1 rounded-2xl bg-white/80 border border-pink-100 shadow-sm max-w-sm mx-auto">
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioTab("details")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    activeStudioTab === "details"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  Universe Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioTab("photos")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    activeStudioTab === "photos"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Photos & Memories ({mediaList.length})</span>
+                </button>
+              </div>
+            )}
+
+            {isEditingExisting && activeStudioTab === "photos" ? (
+              <motion.div
+                key="photos-studio-tab"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-8"
+              >
+                <div className="space-y-1 text-center sm:text-left">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Memory Constellation Studio</span>
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-serif text-gray-900 font-bold">
+                    Photographs for {formData.recipient_name || "Your Loved One"}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-gray-600 font-light">
+                    Upload, caption, and reorder photographs directly in the cloud. All changes reflect immediately in the public constellation gallery.
+                  </p>
+                </div>
+
+                <MediaUploader
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  onMediaUploaded={handleMediaUploaded}
+                  existingCount={mediaList.length}
+                />
+
+                <MediaManager
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  mediaList={mediaList}
+                  onMediaUpdated={handleMediaUpdated}
+                  onMediaDeleted={handleMediaDeleted}
+                  onMediaReordered={handleMediaReordered}
+                />
+
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioTab("details")}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                  >
+                    ← Edit Universe Details
+                  </button>
+                  <Link
+                    to={`/birthday/${editSession.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  >
+                    <span>View Public Universe</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+            ) : (
+              <AnimatePresence mode="wait">
               {step === 1 && (
                 <motion.div
                   key="step1"
@@ -707,6 +795,38 @@ export default function CreationStudioPage() {
                     </div>
                   </div>
 
+                  {/* Section: Add Photographs & Memories */}
+                  <div className="pt-6 border-t border-pink-100 text-left space-y-6">
+                    <div className="space-y-1 text-center sm:text-left">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Memory Constellation (Optional)</span>
+                      </div>
+                      <h3 className="text-xl sm:text-2xl font-serif text-gray-900 font-bold">
+                        Pin Photographs for {publishedUniverse.recipient_name}
+                      </h3>
+                      <p className="text-xs text-gray-500 font-light">
+                        Upload photos now to illuminate {publishedUniverse.recipient_name}&apos;s constellation gallery, or add them anytime using your secret editing link.
+                      </p>
+                    </div>
+
+                    <MediaUploader
+                      slug={publishedUniverse.public_slug}
+                      editToken={publishedUniverse.edit_token}
+                      onMediaUploaded={handleMediaUploaded}
+                      existingCount={mediaList.length}
+                    />
+
+                    <MediaManager
+                      slug={publishedUniverse.public_slug}
+                      editToken={publishedUniverse.edit_token}
+                      mediaList={mediaList}
+                      onMediaUpdated={handleMediaUpdated}
+                      onMediaDeleted={handleMediaDeleted}
+                      onMediaReordered={handleMediaReordered}
+                    />
+                  </div>
+
                   {/* Bottom Action Buttons */}
                   <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
                     <Link
@@ -727,6 +847,7 @@ export default function CreationStudioPage() {
                 </motion.div>
               )}
             </AnimatePresence>
+            )}
           </div>
         )}
       </main>

@@ -67,3 +67,18 @@ class UniverseMediaResponse(BaseModel):
     width: Optional[int] = None
     height: Optional[int] = None
     created_at: datetime
+
+
+class MediaUpdateRequest(BaseModel):
+    caption: Optional[str] = Field(None, max_length=255, description="Updated caption for the photo")
+    display_order: Optional[int] = Field(None, ge=0, description="Updated display order index")
+
+
+class MediaReorderItem(BaseModel):
+    id: uuid.UUID = Field(..., description="Unique media identifier")
+    display_order: int = Field(..., ge=0, description="Target display order index")
+
+
+class MediaReorderRequest(BaseModel):
+    items: List[MediaReorderItem] = Field(..., description="Ordered list of media identifiers with display indexes")
+

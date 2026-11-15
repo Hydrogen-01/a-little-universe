@@ -15,8 +15,10 @@ import {
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import Countdown from "../components/Countdown";
+import MemoryGallery from "../components/MemoryGallery";
 import { getTheme } from "../config/themes";
 import platformConfig from "../config/platformConfig";
+import universeApi from "../api/universeApi";
 
 /**
  * Gentle romantic chime synthesizer using Web Audio API
@@ -90,6 +92,8 @@ const audioSynth = new ChimeSynthesizer();
 export default function BirthdayUniversePage() {
   const { slug } = useParams();
   const [universe, setUniverse] = useState(null);
+  const [media, setMedia] = useState([]);
+  const [loadingMedia, setLoadingMedia] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isLetterOpen, setIsLetterOpen] = useState(false);
@@ -98,28 +102,24 @@ export default function BirthdayUniversePage() {
 
   useEffect(() => {
     let isMounted = true;
-    setLoading(true);
-    setError(null);
 
-    const apiBase = platformConfig?.api?.baseUrl || "http://localhost:8000";
-    fetch(`${apiBase}/api/v1/universes/${slug}`)
-      .then((res) => {
-        if (!res.ok) {
-          if (res.status === 404) throw new Error("This birthday universe was not found or is no longer published.");
-          throw new Error("Unable to load this birthday universe. Please try again.");
-        }
-        return res.json();
-      })
-      .then((data) => {
+    Promise.all([
+      universeApi.getUniverse(slug),
+      universeApi.getUniverseMedia(slug).catch(() => []),
+    ])
+      .then(([uData, mData]) => {
         if (isMounted) {
-          setUniverse(data);
+          setUniverse(uData);
+          setMedia(mData || []);
           setLoading(false);
+          setLoadingMedia(false);
         }
       })
       .catch((err) => {
         if (isMounted) {
-          setError(err.message);
+          setError(err.message || "Failed to load birthday universe");
           setLoading(false);
+          setLoadingMedia(false);
         }
       });
 
@@ -323,6 +323,14 @@ export default function BirthdayUniversePage() {
           )}
         </motion.div>
       </main>
+
+      {/* Memory Constellation Gallery */}
+      <MemoryGallery
+        media={media}
+        loading={loadingMedia}
+        recipientName={universe.recipient_name}
+        themeConfig={themeConfig}
+      />
 
       {/* Love Letter Modal */}
       <AnimatePresence>

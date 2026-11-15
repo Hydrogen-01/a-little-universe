@@ -1,0 +1,224 @@
+import axios from "axios";
+import platformConfig from "../config/platformConfig";
+
+const API_BASE_URL = platformConfig?.api?.baseUrl || "http://localhost:8000";
+
+// Reusable Axios instance for application backend
+const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    "Content-Type": "application/json",
+  },
+  timeout: 30000,
+});
+
+/**
+ * Extract user-friendly error message from Axios errors.
+ */
+function extractErrorMessage(err, fallback = "An unexpected error occurred.") {
+  if (err.response?.data?.detail) {
+    if (typeof err.response.data.detail === "string") {
+      return err.response.data.detail;
+    }
+    if (Array.isArray(err.response.data.detail)) {
+      return err.response.data.detail.map((d) => d.msg || d).join(", ");
+    }
+  }
+  return err.message || fallback;
+}
+
+export const universeApi = {
+  /**
+   * Fetch a published universe by public slug.
+   */
+  async getUniverse(slug) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}`);
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load universe"), { cause: err });
+    }
+  },
+
+  /**
+   * Create a new birthday universe.
+   */
+  async createUniverse(payload) {
+    try {
+      const response = await apiClient.post("/api/v1/universes", payload);
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to create universe"), { cause: err });
+    }
+  },
+
+  /**
+   * Update an existing universe using creator's secret edit token.
+   */
+  async updateUniverse(slug, payload, editToken) {
+    try {
+      const response = await apiClient.put(`/api/v1/universes/${slug}`, payload, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update universe"), { cause: err });
+    }
+  },
+
+  /**
+   * Delete an existing universe using creator's secret edit token.
+   */
+  async deleteUniverse(slug, editToken) {
+    try {
+      const response = await apiClient.delete(`/api/v1/universes/${slug}`, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete universe"), { cause: err });
+    }
+  },
+
+  /**
+   * Regenerate secret edit token.
+   */
+  async regenerateToken(slug, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/regenerate-token`,
+        {},
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to regenerate token"), { cause: err });
+    }
+  },
+
+  /**
+   * List public media assets for a universe.
+   */
+  async getUniverseMedia(slug) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/media`);
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load media"), { cause: err });
+    }
+  },
+
+  /**
+   * Request signed Cloudinary upload parameters from backend.
+   */
+  async getMediaUploadSignature(slug, mimeType, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/media/signature`,
+        { mime_type: mimeType },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to obtain upload authorization"), { cause: err });
+    }
+  },
+
+  /**
+   * Direct client-side upload to Cloudinary using signed parameters.
+   * Tracks upload progress via onProgress callback (0 to 100).
+   */
+  async uploadToCloudinary(signatureData, file, onProgress) {
+    const { cloud_name, api_key, timestamp, signature, folder, public_id } = signatureData;
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${cloud_name}/image/upload`;
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("api_key", api_key);
+    formData.append("timestamp", timestamp);
+    formData.append("signature", signature);
+    formData.append("folder", folder);
+    formData.append("public_id", public_id);
+
+    try {
+      const response = await axios.post(uploadUrl, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total && onProgress) {
+            const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            onProgress(percent);
+          }
+        },
+      });
+      return response.data;
+    } catch (err) {
+      const cError = err.response?.data?.error?.message || err.message || "Cloudinary upload failed";
+      throw new Error(`Upload to cloud storage failed: ${cError}`, { cause: err });
+    }
+  },
+
+  /**
+   * Verify and register uploaded Cloudinary resource with backend.
+   */
+  async verifyMedia(slug, payload, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/media/verify`,
+        payload,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Asset verification failed"), { cause: err });
+    }
+  },
+
+  /**
+   * Update photo caption and/or display order.
+   */
+  async updateMedia(slug, mediaId, payload, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/media/${mediaId}`,
+        payload,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update media caption"), { cause: err });
+    }
+  },
+
+  /**
+   * Permanently delete a photo.
+   */
+  async deleteMedia(slug, mediaId, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/media/${mediaId}`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete media"), { cause: err });
+    }
+  },
+
+  /**
+   * Batch reorder media items.
+   */
+  async reorderMedia(slug, items, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/media/reorder`,
+        { items },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to reorder media items"), { cause: err });
+    }
+  },
+};
+
+export default universeApi;

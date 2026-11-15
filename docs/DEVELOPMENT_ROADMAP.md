@@ -13,8 +13,8 @@ flowchart LR
     P21 --> P31["Phase 3.1: Neon PostgreSQL Migration (Done)"]
     P31 --> P31A["Phase 3.1A: Migration & Test Audit (Done)"]
     P31A --> P32A["Phase 3.2A: Cloudinary Backend Foundation (Done)"]
-    P32A --> P32B["Phase 3.2B: Studio & Gallery Frontend (Next)"]
-    P32B --> P4["Phase 4: Dynamic Surprises & Audio"]
+    P32A --> P32B["Phase 3.2B: Studio & Gallery Frontend (Done)"]
+    P32B --> P4["Phase 4: Dynamic Surprises & Audio (Next)"]
     P4 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
 
@@ -94,12 +94,14 @@ flowchart LR
 
 ---
 
-### Phase 3.2B: Creation Studio & Recipient Gallery Frontend (Next)
-- [ ] Add visual photo uploader component to Creation Studio (`/create`).
-- [ ] Connect client-side signed upload flow using `/media/signature` and direct Cloudinary dispatch.
-- [ ] Implement upload progress bar, thumbnail preview, and photo captioning.
-- [ ] Build interactive memory gallery and constellation photo timeline in recipient view (`/birthday/:slug`).
-- [ ] Implement creator photo management (caption editing, reordering, deletion) with `X-Edit-Token`.
+### Phase 3.2B: Creation Studio & Recipient Gallery Frontend (Completed ✅)
+- [x] **Visual Media Uploader**: Built `MediaUploader.jsx` with drag-and-drop, file picker fallback, format/size validation (JPEG, PNG, WebP, max 10MB), preview cards, and individual progress bars.
+- [x] **Direct Cloudinary Signed Pipeline**: Integrated client upload pipeline via `universeApi.uploadToCloudinary` directly to Cloudinary using backend-signed signatures.
+- [x] **Authoritative Verification & Persistence**: Connected client flow with `POST /api/v1/universes/{slug}/media/verify` ensuring zero unverified assets appear in the UI.
+- [x] **Creator Photo Management**: Built `MediaManager.jsx` enabling creators to edit photo captions, reorder items, view upload details, and safely delete photos with confirmation modals.
+- [x] **Backend Media Extensions**: Implemented `PATCH /{slug}/media/reorder`, `PATCH /{slug}/media/{media_id}`, and `DELETE /{slug}/media/{media_id}` with Cloudinary asset cleanup and `X-Edit-Token` authorization.
+- [x] **Recipient Memory Gallery**: Built `MemoryGallery.jsx` on `/birthday/:slug` featuring dreamy celestial constellation styling, responsive card grids, lazy loading, romantic empty state, and high-res lightbox modal with keyboard navigation.
+- [x] **Creation Studio Integration**: Embedded media upload and management in Creation Studio for both editing existing universes and immediately after publishing new universes.
 
 ---
 
