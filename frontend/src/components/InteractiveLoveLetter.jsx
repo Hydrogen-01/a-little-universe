@@ -1,0 +1,493 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { Sparkles, Heart, X, RotateCcw, Volume2, VolumeX, Check } from "lucide-react";
+import { getTheme } from "../config/themes";
+
+/**
+ * Romantic harp chime synthesizer using Web Audio API for seal breaking feedback
+ */
+class SealChimeAudio {
+  constructor() {
+    this.ctx = null;
+  }
+
+  init() {
+    if (!this.ctx && typeof window !== "undefined") {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume();
+    }
+  }
+
+  playSealBreakChime() {
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      // Arpeggiated angelic chime (E5, G#5, B5, E6)
+      const notes = [659.25, 830.61, 987.77, 1318.51];
+      notes.forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.07, now + idx * 0.08 + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 1.2);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 1.25);
+      });
+    } catch {
+      // Audio playback restrictions fallback
+    }
+  }
+}
+
+const sealAudio = new SealChimeAudio();
+
+export default function InteractiveLoveLetter({
+  recipientName = "My Love",
+  senderName = "",
+  message = "",
+  themeId = "celestial-blush",
+  isOpen = true,
+  onClose,
+  standalone = false,
+}) {
+  const prefersReducedMotion = useReducedMotion();
+  const theme = getTheme(themeId);
+  const envelopeTokens = theme.envelope || {
+    sealBg: "from-rose-500 via-pink-600 to-rose-700",
+    sealBorder: "border-rose-300",
+    sealGlow: "shadow-[0_8px_25px_rgba(225,29,72,0.4)]",
+    envelopeBody: "from-[#fff6f8] via-[#fcecee] to-[#fbe5ea]",
+    envelopeFlap: "from-[#fde2e7] to-[#fcecee]",
+    envelopeBorder: "border-pink-200",
+    parchmentBg: "from-[#fffefc] via-[#fffbf7] to-[#fff7f4]",
+    parchmentBorder: "border-pink-150",
+    letterHeader: "text-pink-900",
+    letterBody: "text-[#4a2835]",
+    letterMuted: "text-pink-800/70",
+    signature: "text-pink-600",
+  };
+
+  // Interaction state: "sealed" -> "breaking" -> "unfolding" -> "open"
+  const [letterState, setLetterState] = useState("sealed");
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [particles, setParticles] = useState([]);
+  const [audioMuted, setAudioMuted] = useState(false);
+  const sealButtonRef = useRef(null);
+
+  // Reseal Letter to allow repeating the experience
+  const handleReseal = useCallback(() => {
+    if (isTransitioning) return;
+    setIsTransitioning(true);
+    setLetterState("sealed");
+    setTimeout(() => {
+      setIsTransitioning(false);
+    }, 400);
+  }, [isTransitioning]);
+
+  // Break Wax Seal & Trigger Unfolding
+  const handleBreakSeal = useCallback(() => {
+    if (isTransitioning || letterState !== "sealed") return;
+    setIsTransitioning(true);
+
+    if (!audioMuted) {
+      sealAudio.playSealBreakChime();
+    }
+
+    if (prefersReducedMotion) {
+      setLetterState("open");
+      setIsTransitioning(false);
+      return;
+    }
+
+    // Generate burst particles around the wax seal
+    const newParticles = Array.from({ length: 16 }, (_, i) => {
+      const angle = (i / 16) * 2 * Math.PI;
+      const dist = Math.random() * 80 + 40;
+      return {
+        id: i,
+        x: Math.cos(angle) * dist,
+        y: Math.sin(angle) * dist,
+        scale: Math.random() * 0.7 + 0.6,
+        rotate: Math.random() * 90 - 45,
+        color: i % 2 === 0 ? "rgba(251, 191, 36, 0.9)" : "rgba(244, 114, 182, 0.9)",
+      };
+    });
+    setParticles(newParticles);
+    setLetterState("breaking");
+
+    // Transition to unfolding
+    setTimeout(() => {
+      setLetterState("unfolding");
+    }, 450);
+
+    // Transition to fully opened letter
+    setTimeout(() => {
+      setLetterState("open");
+      setIsTransitioning(false);
+      setParticles([]);
+    }, 1100);
+  }, [isTransitioning, letterState, audioMuted, prefersReducedMotion]);
+
+  // Handle ESC key to close modal or reseal
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        if (letterState === "open" && standalone) {
+          handleReseal();
+        } else if (onClose) {
+          onClose();
+        }
+      }
+    };
+    if (isOpen) {
+      window.addEventListener("keydown", handleKeyDown);
+    }
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, letterState, standalone, onClose, handleReseal]);
+
+  if (!isOpen) return null;
+
+  const content = (
+    <div className="relative w-full max-w-xl mx-auto flex flex-col items-center">
+      <AnimatePresence mode="wait">
+        {letterState !== "open" ? (
+          /* ========================================================================= */
+          /* STAGE 1 & 2: CLOSED / UNSEALING ENVELOPE                                  */
+          /* ========================================================================= */
+          <motion.div
+            key="sealed-envelope"
+            initial={{ opacity: 0, scale: 0.92, y: 15 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.9, y: -20 }}
+            transition={{ duration: 0.45, ease: "easeOut" }}
+            className="w-full flex flex-col items-center select-none"
+          >
+            {/* Opening Instruction Banner */}
+            <div className="mb-4 text-center">
+              <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/80 backdrop-blur-md border border-pink-200/80 shadow-sm text-xs font-medium text-pink-800 animate-pulse">
+                <Sparkles className="w-3.5 h-3.5 text-pink-500" />
+                <span>Tap the wax seal to open your letter</span>
+              </span>
+            </div>
+
+            {/* Realistic Envelope Body */}
+            <div className="relative w-full aspect-[1.48/1] max-w-[460px] rounded-2xl shadow-[0_20px_50px_rgba(224,122,153,0.22)] border border-white/60 p-1 flex items-center justify-center overflow-hidden">
+              {/* Envelope Back / Interior Wall */}
+              <div
+                className={`absolute inset-0 rounded-2xl bg-gradient-to-b ${envelopeTokens.envelopeBody} border ${envelopeTokens.envelopeBorder}`}
+              >
+                {/* Subtle Interior Pattern / Shading */}
+                <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#ec4899_1px,transparent_1px)] [background-size:16px_16px]" />
+              </div>
+
+              {/* Top Flap (Triangular fold that flips open) */}
+              <motion.div
+                className="absolute inset-x-0 top-0 h-1/2 z-20 origin-top overflow-visible"
+                style={{
+                  perspective: 1000,
+                  transformStyle: "preserve-3d",
+                }}
+                animate={
+                  letterState === "unfolding"
+                    ? { rotateX: -160, transition: { duration: 0.6, ease: "easeInOut" } }
+                    : { rotateX: 0 }
+                }
+              >
+                <svg
+                  viewBox="0 0 460 160"
+                  className="w-full h-full drop-shadow-[0_4px_8px_rgba(0,0,0,0.06)]"
+                  preserveAspectRatio="none"
+                >
+                  <polygon
+                    points="0,0 460,0 230,155"
+                    className="fill-current text-[#fff0f3]/95 stroke-pink-200/60"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+              </motion.div>
+
+              {/* Bottom & Side Pocket Folds */}
+              <div className="absolute inset-0 z-10 pointer-events-none">
+                <svg
+                  viewBox="0 0 460 310"
+                  className="w-full h-full drop-shadow-[0_-2px_10px_rgba(0,0,0,0.04)]"
+                  preserveAspectRatio="none"
+                >
+                  {/* Left flap */}
+                  <polygon
+                    points="0,0 200,165 0,310"
+                    className="fill-current text-[#fff3f6]/90 stroke-pink-200/50"
+                    strokeWidth="1"
+                  />
+                  {/* Right flap */}
+                  <polygon
+                    points="460,0 260,165 460,310"
+                    className="fill-current text-[#fff3f6]/90 stroke-pink-200/50"
+                    strokeWidth="1"
+                  />
+                  {/* Bottom triangular pocket fold */}
+                  <polygon
+                    points="0,310 460,310 230,135"
+                    className="fill-current text-[#ffedf1] stroke-pink-200/70"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+              </div>
+
+              {/* Envelope Recipient Address (Calligraphy label on front) */}
+              <div className="relative z-15 text-center px-6 py-4 pointer-events-none mt-12 sm:mt-16">
+                <p className="text-[10px] sm:text-xs uppercase tracking-[0.2em] text-pink-700/70 font-semibold mb-1">
+                  Private & Personal
+                </p>
+                <h3 className="font-script text-2xl sm:text-4xl text-gray-800 tracking-wide font-normal">
+                  Dearest {recipientName}
+                </h3>
+                <div className="w-16 h-0.5 bg-gradient-to-r from-transparent via-pink-300 to-transparent mx-auto mt-2" />
+              </div>
+
+              {/* Interactive Wax Seal Button */}
+              <motion.div
+                className="absolute z-30 cursor-pointer top-[44%] sm:top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2"
+                whileHover={letterState === "sealed" ? { scale: 1.08, y: -2 } : {}}
+                whileTap={letterState === "sealed" ? { scale: 0.94 } : {}}
+                animate={
+                  letterState === "breaking"
+                    ? {
+                        scale: [1, 1.25, 0],
+                        rotate: [0, -10, 15, 0],
+                        opacity: [1, 1, 0],
+                        transition: { duration: 0.45 },
+                      }
+                    : {}
+                }
+              >
+                <button
+                  ref={sealButtonRef}
+                  type="button"
+                  onClick={handleBreakSeal}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleBreakSeal();
+                    }
+                  }}
+                  disabled={isTransitioning}
+                  aria-label="Break wax seal and open love letter"
+                  className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br ${envelopeTokens.sealBg} border-2 ${envelopeTokens.sealBorder} ${envelopeTokens.sealGlow} flex items-center justify-center p-2 group transition-transform focus:outline-none focus:ring-4 focus:ring-pink-300/60`}
+                >
+                  {/* Organic Wavy Wax Rim Texture */}
+                  <div className="absolute inset-1 rounded-full border border-white/40 opacity-70" />
+                  <div className="absolute inset-2 rounded-full border border-black/15 shadow-inner" />
+
+                  {/* Embossed Center Medallion */}
+                  <div className="relative flex flex-col items-center justify-center text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
+                    <Heart className="w-6 h-6 sm:w-7 sm:h-7 fill-white/90 text-white/90 transform group-hover:scale-110 transition-transform duration-300" />
+                    <Sparkles className="w-3 h-3 text-amber-200 absolute -top-1 -right-1 animate-pulse" />
+                  </div>
+
+                  {/* Gentle hover pulse indicator */}
+                  <span className="absolute -inset-1 rounded-full border-2 border-pink-400/40 animate-ping pointer-events-none" />
+                </button>
+              </motion.div>
+
+              {/* Dynamic Sparkle / Heart Burst Particles upon seal break */}
+              {particles.map((p) => (
+                <motion.div
+                  key={p.id}
+                  className="absolute z-40 top-1/2 left-1/2 pointer-events-none"
+                  initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
+                  animate={{
+                    x: p.x,
+                    y: p.y,
+                    scale: [0, p.scale, 0],
+                    opacity: [1, 1, 0],
+                    rotate: p.rotate,
+                  }}
+                  transition={{ duration: 0.65, ease: "easeOut" }}
+                >
+                  {p.id % 2 === 0 ? (
+                    <Heart className="w-4 h-4 fill-pink-500 text-pink-500 filter drop-shadow-[0_0_6px_rgba(244,114,182,0.8)]" />
+                  ) : (
+                    <Sparkles className="w-4 h-4 text-amber-400 filter drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]" />
+                  )}
+                </motion.div>
+              ))}
+            </div>
+
+            {/* Instruction footnote */}
+            <p className="mt-4 text-xs text-gray-500 font-light flex items-center gap-1">
+              <span>Sealed with love</span>
+              <Heart className="w-3 h-3 text-pink-400 fill-pink-400" />
+              <span>Click the seal to read</span>
+            </p>
+          </motion.div>
+        ) : (
+          /* ========================================================================= */
+          /* STAGE 3: FULLY UNFOLDED PARCHMENT LOVE LETTER                             */
+          /* ========================================================================= */
+          <motion.div
+            key="open-letter"
+            initial={{ opacity: 0, y: 30, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.95 }}
+            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+            className={`relative w-full max-w-xl rounded-3xl p-6 sm:p-10 shadow-[0_25px_65px_-12px_rgba(224,122,153,0.3)] bg-gradient-to-b ${envelopeTokens.parchmentBg} border ${envelopeTokens.parchmentBorder} text-left overflow-hidden`}
+          >
+            {/* Subtle Parchment Paper Crease & Watermark Lines */}
+            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-pink-200/60 to-transparent" />
+            <div className="absolute top-1/3 inset-x-8 h-px bg-pink-100/40 pointer-events-none" />
+            <div className="absolute top-2/3 inset-x-8 h-px bg-pink-100/40 pointer-events-none" />
+
+            {/* Top Toolbar / Flourish */}
+            <div className="flex items-center justify-between pb-4 mb-4 border-b border-pink-100/80">
+              <div className="inline-flex items-center gap-2">
+                <span className="w-7 h-7 rounded-full bg-pink-100/80 flex items-center justify-center text-pink-600">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+                <span className={`font-serif text-xs uppercase tracking-widest font-semibold ${envelopeTokens.letterMuted}`}>
+                  Birthday Love Letter
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {/* Audio Toggle Button */}
+                <button
+                  type="button"
+                  onClick={() => setAudioMuted(!audioMuted)}
+                  title={audioMuted ? "Unmute chime" : "Mute chime"}
+                  className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-pink-600 transition-colors"
+                >
+                  {audioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-pink-500" />}
+                </button>
+
+                {/* Reseal Envelope Button */}
+                <button
+                  type="button"
+                  onClick={handleReseal}
+                  title="Fold and reseal the letter"
+                  className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-pink-600 transition-colors"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+
+                {/* Close Button (if modal) */}
+                {onClose && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    title="Close letter"
+                    className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-gray-700 transition-colors"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Dearest Greeting */}
+            <div className="mb-6 space-y-1">
+              <h2 className={`text-2xl sm:text-3xl font-serif font-light ${envelopeTokens.letterHeader} tracking-tight`}>
+                Dearest <span className="font-normal italic">{recipientName}</span>,
+              </h2>
+              <div className="w-12 h-0.5 bg-gradient-to-r from-pink-400 to-transparent" />
+            </div>
+
+            {/* Letter Body Text */}
+            <div className="max-h-[55vh] sm:max-h-[60vh] overflow-y-auto pr-2 space-y-4">
+              <div
+                className={`font-sans text-sm sm:text-base leading-relaxed whitespace-pre-wrap ${envelopeTokens.letterBody} font-light tracking-wide`}
+              >
+                {message ? (
+                  message
+                ) : (
+                  <span className="italic opacity-60">
+                    No message was attached to this letter, but every star in this universe shines with endless love for you.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Signature & Closing */}
+            <div className="mt-8 pt-6 border-t border-pink-100/80 flex flex-col items-end">
+              <span className={`text-xs font-serif italic ${envelopeTokens.letterMuted}`}>
+                With all my love & warmest wishes,
+              </span>
+              <p
+                className={`text-2xl sm:text-4xl font-script font-normal ${envelopeTokens.signature} tracking-wide mt-1`}
+              >
+                {senderName ? senderName : "Yours Always ❤️"}
+              </p>
+            </div>
+
+            {/* Bottom Actions */}
+            <div className="mt-8 pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={handleReseal}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs font-medium text-pink-700 bg-pink-50 hover:bg-pink-100/80 border border-pink-200 transition-all cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Fold & Reseal Envelope</span>
+              </button>
+
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 shadow-md transition-all cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Close & Treasure</span>
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+
+  // If in standalone mode (e.g. previewing on page), render container directly
+  if (standalone) {
+    return (
+      <div className="w-full py-4 flex items-center justify-center">
+        {content}
+      </div>
+    );
+  }
+
+  // Otherwise, render within accessible floating modal dialog
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`A Birthday Letter For ${recipientName}`}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+    >
+      {/* Blurred Backdrop */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-black/45 backdrop-blur-md"
+      />
+
+      {/* Modal Dialog Content */}
+      <div className="relative z-10 my-auto w-full max-w-xl">
+        {content}
+      </div>
+    </div>
+  );
+}

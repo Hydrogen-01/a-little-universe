@@ -7,7 +7,6 @@ import {
   Mail,
   Volume2,
   VolumeX,
-  X,
   ArrowLeft,
   Calendar,
   Share2,
@@ -16,6 +15,7 @@ import {
 import FloatingParticles from "../components/FloatingParticles";
 import Countdown from "../components/Countdown";
 import MemoryGallery from "../components/MemoryGallery";
+import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
 import { getTheme } from "../config/themes";
 import platformConfig from "../config/platformConfig";
 import universeApi from "../api/universeApi";
@@ -332,71 +332,18 @@ export default function BirthdayUniversePage() {
         themeConfig={themeConfig}
       />
 
-      {/* Love Letter Modal */}
+      {/* Interactive Wax-Sealed Love Letter Experience */}
       <AnimatePresence>
         {isLetterOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsLetterOpen(false)}
-              className="fixed inset-0 bg-black/40 backdrop-blur-md"
-            />
-
-            {/* Modal Card */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              transition={{ type: "spring", stiffness: 300, damping: 26 }}
-              className="relative w-full max-w-xl bg-gradient-to-b from-[#fffefe] via-[#fff9fa] to-[#fbf2f6] rounded-3xl p-6 sm:p-10 shadow-2xl border border-pink-100 z-10 my-auto text-left"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between mb-6 pb-3 border-b border-pink-100">
-                <div className="flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-pink-500" />
-                  <span className="font-serif text-lg font-bold text-pink-900">
-                    A Birthday Letter For {universe.recipient_name} 💌
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsLetterOpen(false)}
-                  className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-gray-700 transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Message Body */}
-              <div className="space-y-4 font-sans text-sm sm:text-base text-gray-700 leading-relaxed whitespace-pre-wrap">
-                {universe.personal_message}
-              </div>
-
-              {/* Signature */}
-              <div className="pt-6 mt-6 border-t border-pink-100/80 flex flex-col items-end">
-                <span className="text-xs text-pink-800/80 italic font-serif">
-                  With all my love & warmest wishes,
-                </span>
-                <span className="text-lg sm:text-xl font-script text-pink-600 font-semibold tracking-wide mt-1">
-                  {universe.sender_name || "Yours Always ❤️"}
-                </span>
-              </div>
-
-              {/* Dismiss Button */}
-              <div className="mt-8 text-center">
-                <button
-                  type="button"
-                  onClick={() => setIsLetterOpen(false)}
-                  className="w-full sm:w-auto px-8 py-2.5 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 text-white text-xs sm:text-sm font-medium shadow-md hover:from-pink-600 hover:to-rose-600 transition-all cursor-pointer"
-                >
-                  Close & Treasure This Moment ✨
-                </button>
-              </div>
-            </motion.div>
-          </div>
+          <InteractiveLoveLetter
+            recipientName={universe.recipient_name}
+            senderName={universe.sender_name}
+            message={universe.personal_message}
+            themeId={universe.theme}
+            isOpen={isLetterOpen}
+            onClose={() => setIsLetterOpen(false)}
+            standalone={false}
+          />
         )}
       </AnimatePresence>
 

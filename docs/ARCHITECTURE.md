@@ -284,3 +284,34 @@ To shield the Neon PostgreSQL serverless tier from redundant queries and reduce 
 | `/dashboard` | `DashboardPage` | Dedicated standalone creator dashboard view | Uses `localStorage` + session tokens |
 | `/create` | `CreationStudioPage` | 5-step wizard to create or edit a universe | Parses `#edit=...`, scrubs history immediately |
 | `/birthday/:slug` | `BirthdayUniversePage` | Recipient-facing live birthday universe experience | Public view; tokens never requested or exposed |
+
+---
+
+## 7. Interactive Love Letter Architecture (`InteractiveLoveLetter.jsx`)
+
+### 1. State Machine Mechanics
+The interactive love letter employs a deterministic 4-stage state machine:
+- `sealed`: Realistic 3D parchment envelope with folded geometry, recipient calligraphy address, and centered wax seal medallion.
+- `breaking`: Wax seal button interaction triggers audio synthesis, 16-point particle burst, and button scale/fade sequence (450ms).
+- `unfolding`: Top envelope flap swings backward in 3D space (`perspective: 1000px`, `rotateX: -160deg`, `transformOrigin: top`) for 650ms.
+- `open`: Full parchment letter unfolds into view with deckle-edge borders, recipient greeting, formatted text, and sender signature.
+- `resealing`: "Fold & Reseal Envelope" transitions state directly back to `sealed` (400ms), resetting the experience for replayability.
+
+### 2. Audio Synthesis (`SealChimeAudio`)
+Zero-dependency Web Audio API synthesizer generates an arpeggiated romantic harp chime upon wax seal break:
+- Frequencies: $E_5$ (659.25 Hz), $G^\sharp_5$ (830.61 Hz), $B_5$ (987.77 Hz), $E_6$ (1318.51 Hz).
+- Individual sine oscillator per note with exponential gain envelope ramp (`0.0001 -> 0.07 -> 0.0001` over 1.25s).
+- Audio toggle button allows recipients to mute or unmute synthesized feedback at any time.
+
+### 3. Theme Design Tokens
+Each theme in `themes.js` defines an `envelope` token group with 12 distinct styling variables:
+- `sealBg`, `sealBorder`, `sealGlow`: Gradient and shadow for the wax seal medallion.
+- `envelopeBody`, `envelopeFlap`, `envelopeBorder`: Background gradients and borders for envelope folds.
+- `parchmentBg`, `parchmentBorder`: Inner letter texture and borders.
+- `letterHeader`, `letterBody`, `letterMuted`, `signature`: Typography colors matching theme palettes.
+
+### 4. Accessibility & Motion Preferences
+- Semantic `role="dialog"`, `aria-modal="true"`, and descriptive `aria-label`.
+- Wax seal operates as a keyboard-accessible button (`tabIndex={0}`, responds to `Enter` and `Space`).
+- `Escape` key closes the modal or reseals the envelope.
+- `prefers-reduced-motion` detection bypasses the 3D flap swing and particle burst, fading immediately into the open letter.

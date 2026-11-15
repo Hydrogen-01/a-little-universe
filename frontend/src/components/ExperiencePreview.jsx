@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, Heart, Clock, Mail, Image, Eye, Lock } from "lucide-react";
+import InteractiveLoveLetter from "./InteractiveLoveLetter";
 
 export default function ExperiencePreview() {
   const [activeTab, setActiveTab] = useState("countdown");
@@ -151,30 +152,16 @@ export default function ExperiencePreview() {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.96 }}
                   transition={{ duration: 0.35 }}
-                  className="w-full max-w-lg glass-panel-subtle rounded-3xl p-6 sm:p-8 border border-pink-200/80 shadow-lg text-left space-y-4"
+                  className="w-full flex items-center justify-center"
                 >
-                  <div className="flex items-center justify-between border-b border-pink-100 pb-3">
-                    <div className="flex items-center gap-2 text-pink-800 font-serif font-bold text-lg">
-                      <Mail className="w-4 h-4 text-pink-500" />
-                      <span>A Secret Love Letter 💌</span>
-                    </div>
-                    <span className="text-[10px] uppercase tracking-wider text-pink-600 font-semibold bg-pink-50 px-2.5 py-0.5 rounded-full">
-                      Interactive Unfold
-                    </span>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-gray-700 leading-relaxed font-sans">
-                    "When your recipient clicks the surprise button, a beautifully animated wax-sealed envelope unfolds your intimate message, written with all the love in your heart..."
-                  </p>
-
-                  <div className="pt-2 border-t border-pink-100 text-right">
-                    <span className="text-xs font-serif italic text-pink-800">
-                      Forever Yours,
-                    </span>
-                    <p className="font-script text-pink-600 text-base font-semibold">
-                      [Your Signature]
-                    </p>
-                  </div>
+                  <InteractiveLoveLetter
+                    recipientName="Elena"
+                    senderName="Julian ✨"
+                    message="Happy Birthday my dearest Elena!\n\nEvery day with you is a gift more precious than all the constellations in the sky. May your year ahead be as radiant, joyful, and magical as the light you bring into my life."
+                    themeId="celestial-blush"
+                    isOpen={true}
+                    standalone={true}
+                  />
                 </motion.div>
               )}
 

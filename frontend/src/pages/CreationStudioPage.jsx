@@ -25,6 +25,7 @@ import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
 import universeApi from "../api/universeApi";
 import creatorHistoryService from "../services/creatorHistoryService";
+import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
 
 /**
  * Safely parse credentials from the client-side URL fragment (#edit=TOKEN&slug=SLUG)
@@ -695,15 +696,29 @@ export default function CreationStudioPage() {
                       </p>
                     </div>
 
-                    {formData.personal_message && (
-                      <div className="p-4 rounded-xl bg-white/70 backdrop-blur-md border border-white text-xs sm:text-sm text-gray-700 space-y-2">
-                        <p className="italic text-gray-500 text-[11px]">Personal Letter Preview:</p>
-                        <p className="line-clamp-3">{formData.personal_message}</p>
-                        {formData.sender_name && (
-                          <p className="text-right font-script text-pink-600 font-semibold pt-1">
-                            — {formData.sender_name}
-                          </p>
-                        )}
+                    {formData.personal_message ? (
+                      <div className="space-y-3 pt-2 text-left">
+                        <div className="flex items-center justify-between border-t border-pink-100/60 pt-3">
+                          <span className="text-xs font-semibold text-pink-700 uppercase tracking-wider flex items-center gap-1.5">
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>Interactive Love Letter Experience</span>
+                          </span>
+                          <span className="text-[10px] text-gray-400">Test Wax Seal & Unfolding</span>
+                        </div>
+                        <div className="rounded-2xl p-3 sm:p-5 bg-white/60 backdrop-blur-md border border-pink-100 shadow-sm flex items-center justify-center">
+                          <InteractiveLoveLetter
+                            recipientName={formData.recipient_name || "My Love"}
+                            senderName={formData.sender_name}
+                            message={formData.personal_message}
+                            themeId={formData.theme}
+                            isOpen={true}
+                            standalone={true}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl bg-white/50 border border-dashed border-pink-200 text-center text-xs text-gray-500">
+                        No personal letter added (optional). You can add one in Step 2.
                       </div>
                     )}
                   </div>
