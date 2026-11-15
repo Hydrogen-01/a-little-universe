@@ -2,10 +2,18 @@ import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Sparkles, Menu, X, ArrowRight } from "lucide-react";
 import platformConfig from "../config/platformConfig";
+import creatorHistoryService from "../services/creatorHistoryService";
 
 export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [historyCount, setHistoryCount] = useState(() => {
+    try {
+      return creatorHistoryService.getStoredUniverses().length;
+    } catch {
+      return 0;
+    }
+  });
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -15,6 +23,29 @@ export default function Navbar() {
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
+
+  useEffect(() => {
+    const updateCount = () => {
+      try {
+        setHistoryCount(creatorHistoryService.getStoredUniverses().length);
+      } catch {
+        setHistoryCount(0);
+      }
+    };
+    window.addEventListener("alu_history_updated", updateCount);
+    return () => window.removeEventListener("alu_history_updated", updateCount);
+  }, []);
+
+  const handleMyUniversesClick = (e) => {
+    if (window.location.pathname === "/") {
+      const el = document.getElementById("my-universes");
+      if (el) {
+        e.preventDefault();
+        el.scrollIntoView({ behavior: "smooth" });
+        return;
+      }
+    }
+  };
 
   return (
     <header
@@ -56,6 +87,18 @@ export default function Navbar() {
                 {item.label}
               </a>
             ))}
+            <Link
+              to="/dashboard"
+              onClick={handleMyUniversesClick}
+              className="relative inline-flex items-center gap-1.5 hover:text-pink-600 transition-colors group"
+            >
+              <span>My Universes</span>
+              {historyCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full bg-pink-100 text-pink-700 border border-pink-200 group-hover:bg-pink-200 transition-colors">
+                  {historyCount}
+                </span>
+              )}
+            </Link>
           </nav>
 
           {/* Right Action CTA */}
@@ -96,6 +139,21 @@ export default function Navbar() {
                 {item.label}
               </a>
             ))}
+            <Link
+              to="/dashboard"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleMyUniversesClick(e);
+              }}
+              className="px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:text-pink-700 hover:bg-pink-50 transition-colors flex items-center justify-between"
+            >
+              <span>My Universes</span>
+              {historyCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full bg-pink-100 text-pink-700 border border-pink-200">
+                  {historyCount}
+                </span>
+              )}
+            </Link>
             <div className="pt-2 border-t border-pink-100">
               <button
                 type="button"

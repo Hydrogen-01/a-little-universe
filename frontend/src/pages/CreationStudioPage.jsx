@@ -24,26 +24,47 @@ import MediaManager from "../components/MediaManager";
 import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
 import universeApi from "../api/universeApi";
+import creatorHistoryService from "../services/creatorHistoryService";
 
 /**
  * Safely parse credentials from the client-side URL fragment (#edit=TOKEN&slug=SLUG)
+ * or active session memory
  */
 function parseFragmentCredentials() {
-  if (typeof window === "undefined" || !window.location.hash) {
+  if (typeof window === "undefined") {
     return { token: null, slug: null };
   }
-  const hash = window.location.hash.startsWith("#")
-    ? window.location.hash.slice(1)
-    : window.location.hash;
-  const params = new URLSearchParams(hash);
-  return {
-    token: params.get("edit"),
-    slug: params.get("slug"),
-  };
+  if (window.location.hash) {
+    const hash = window.location.hash.startsWith("#")
+      ? window.location.hash.slice(1)
+      : window.location.hash;
+    const params = new URLSearchParams(hash);
+    const token = params.get("edit");
+    const slug = params.get("slug");
+    if (token && slug) {
+      return { token, slug };
+    }
+  }
+
+  // Fallback: check query param and session storage
+  try {
+    const searchParams = new URLSearchParams(window.location.search);
+    const querySlug = searchParams.get("slug");
+    if (querySlug) {
+      const sessionToken = creatorHistoryService.getSessionEditToken(querySlug);
+      if (sessionToken) {
+        return { token: sessionToken, slug: querySlug };
+      }
+    }
+  } catch {
+    // Ignore URLSearchParams error in SSR or edge cases
+  }
+
+  return { token: null, slug: null };
 }
 
 export default function CreationStudioPage() {
-  // Capture credentials exclusively from URL fragment (#)
+  // Capture credentials exclusively from URL fragment (#) or active session
   const [editSession, setEditSession] = useState(() => parseFragmentCredentials());
 
   const [step, setStep] = useState(1);
@@ -74,14 +95,16 @@ export default function CreationStudioPage() {
   const [mediaList, setMediaList] = useState([]);
 
   useEffect(() => {
-    const creds = parseFragmentCredentials();
+    const creds = editSession.token && editSession.slug ? editSession : parseFragmentCredentials();
     if (creds.token && creds.slug) {
       // SECURITY: Immediately scrub the secret token fragment from browser address bar and history
       window.history.replaceState(null, "", window.location.pathname);
+      creatorHistoryService.saveSessionEditToken(creds.slug, creds.token);
 
       universeApi
         .getUniverse(creds.slug)
         .then((data) => {
+          creatorHistoryService.saveUniverseToHistory(data);
           const dateStr = data.birthday_date ? data.birthday_date.slice(0, 10) : "";
           setFormData({
             recipient_name: data.recipient_name || "",
@@ -104,7 +127,7 @@ export default function CreationStudioPage() {
         })
         .catch(() => {});
     }
-  }, []);
+  }, [editSession]);
 
   const handleMediaUploaded = (newRecord) => {
     setMediaList((prev) => [...prev, newRecord]);
@@ -184,6 +207,9 @@ export default function CreationStudioPage() {
           editSession.token
         );
 
+        creatorHistoryService.saveUniverseToHistory(data);
+        creatorHistoryService.saveSessionEditToken(data.public_slug, editSession.token);
+
         setPublishedUniverse({
           ...data,
           public_url: `/birthday/${data.public_slug}`,
@@ -194,6 +220,9 @@ export default function CreationStudioPage() {
       } else {
         // Create new universe
         const data = await universeApi.createUniverse(payload);
+        creatorHistoryService.saveUniverseToHistory(data);
+        creatorHistoryService.saveSessionEditToken(data.public_slug, data.edit_token);
+
         setPublishedUniverse(data);
         setEditSession({ token: data.edit_token, slug: data.public_slug });
         setStep(5);

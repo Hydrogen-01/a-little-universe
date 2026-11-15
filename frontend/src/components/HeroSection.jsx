@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import { Sparkles, ArrowRight, Heart, Star, ShieldCheck, Clock } from "lucide-react";
+import { Sparkles, ArrowRight, Heart, Star } from "lucide-react";
 import platformConfig from "../config/platformConfig";
 
 export default function HeroSection() {

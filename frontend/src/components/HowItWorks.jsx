@@ -28,7 +28,7 @@ export default function HowItWorks() {
 
         {/* Steps Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 relative">
-          {platformConfig.howItWorksSteps.map((step, idx) => {
+          {platformConfig.howItWorksSteps.map((step) => {
             const Icon = ICONS[step.icon] || Sparkles;
 
             return (

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sparkles, Heart, Clock, Mail, Music, Image, Eye, Lock } from "lucide-react";
+import { Sparkles, Heart, Clock, Mail, Image, Eye, Lock } from "lucide-react";
 
 export default function ExperiencePreview() {
   const [activeTab, setActiveTab] = useState("countdown");

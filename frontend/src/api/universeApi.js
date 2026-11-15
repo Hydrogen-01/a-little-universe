@@ -29,6 +29,21 @@ function extractErrorMessage(err, fallback = "An unexpected error occurred.") {
 
 export const universeApi = {
   /**
+   * Fetch public summaries for multiple universe slugs in a single batch request.
+   */
+  async batchGetUniverses(slugs) {
+    if (!slugs || slugs.length === 0) {
+      return { universes: [], unavailable_slugs: [] };
+    }
+    try {
+      const response = await apiClient.post("/api/v1/universes/batch", { slugs });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load universe batch"), { cause: err });
+    }
+  },
+
+  /**
    * Fetch a published universe by public slug.
    */
   async getUniverse(slug) {

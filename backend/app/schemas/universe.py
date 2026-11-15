@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
@@ -123,3 +123,23 @@ class UniverseDeleteResponse(BaseModel):
     success: bool = True
     message: str
     deleted_slug: str
+
+
+class UniverseBatchRequest(BaseModel):
+    slugs: List[str] = Field(..., max_length=50, description="List of public slugs to fetch")
+
+    @field_validator("slugs")
+    @classmethod
+    def clean_slugs(cls, v: List[str]) -> List[str]:
+        cleaned = []
+        for s in v:
+            cs = s.strip().lower()
+            if cs and re.match(r"^[a-z0-9-]+$", cs) and cs not in cleaned:
+                cleaned.append(cs)
+        return cleaned[:50]
+
+
+class UniverseBatchResponse(BaseModel):
+    universes: List[UniversePublicResponse]
+    unavailable_slugs: List[str] = []
+

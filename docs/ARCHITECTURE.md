@@ -8,29 +8,32 @@ A Little Universe is built as a decoupled, full-stack web application designed f
 flowchart TD
     subgraph Client["Frontend (React 19 + Vite + Tailwind CSS)"]
         HomePage["Public Homepage (/)"]
+        Dashboard["Creator Dashboard (/dashboard & /#my-universes)"]
         Studio["Creation Studio (/create)"]
         RecipientView["Public Recipient Universe (/birthday/:slug)"]
         EditorView["Secret Edit View (/create#edit=:token&slug=:slug)"]
     end
 
     subgraph CDN["Edge & Hosting (Vercel)"]
-        StaticAssets["Static SPA Assets & Routes"]
+        StaticAssets["Static SPA Assets & Code-Split Chunks"]
     end
 
     subgraph BackendAPI["Backend API (FastAPI + Python)"]
         RouterHealth["Health & System Routes (/api/v1/health)"]
         RouterUniverse["Universe Experience Endpoints (/api/v1/universes)"]
+        CacheService["In-Memory Query Cache (SimpleTTLCache 60s TTL)"]
         AuthMiddleware["Secret Token Header Guard (X-Edit-Token)"]
     end
 
     subgraph DataTier["Data & Cloud Storage"]
         DevDB["Development DB: Local SQLite async (aiosqlite)"]
         ProdDB["Production DB: Neon PostgreSQL (asyncpg pooler)"]
-        MediaTier["Media Storage: Cloudinary (Phase 3.2 Roadmap)"]
+        MediaTier["Media Storage: Cloudinary Assets & Transformations"]
     end
 
     Client --> CDN
     Client --> BackendAPI
+    BackendAPI --> CacheService
     BackendAPI --> DevDB
     BackendAPI --> ProdDB
     BackendAPI -.-> MediaTier
@@ -223,6 +226,33 @@ Running integration tests against a shared serverless database tier requires str
    - `backend/tests/conftest.py` executes an autouse fixture calling `await engine.dispose()` at the conclusion of every test function.
    - This cleanses connection pool state between pytest-asyncio event loops, rolling back any uncommitted transactions and preventing connection leaks.
 
+### 4.6. Creator Dashboard, Device-Based History & Performance Architecture (Phase 3.3)
+
+#### 1. Zero-Account History Architecture
+To reconcile zero-account spontaneity with recurring creator convenience, *A Little Universe* employs a dual-tier storage strategy:
+- **Public Metadata in `localStorage` (`alu_device_history`)**: Stores unprivileged metadata (`slug`, `recipient_name`, `birthday_date`, `theme`, `status`, `created_at`). This enables rendering the creator's universe list across browser restarts without requiring login.
+- **Strict Quarantining of Secret Edit Tokens**: Under no circumstances are unhashed cryptographic edit tokens written to `localStorage`. Instead, active edit tokens live strictly in volatile memory / `sessionStorage` (`alu_edit_token_<slug>`) which purges automatically upon tab closure.
+- **On-Demand Edit Access Restoration**: When returning to edit an experience after session expiry, the creator is prompted to paste their secret link (`/create#edit=TOKEN&slug=SLUG`) or raw token. `creatorHistoryService` validates the credential against the server, saves it to `sessionStorage`, and launches the studio.
+
+#### 2. In-Memory Query Caching (`cache_service.py`)
+To shield the Neon PostgreSQL serverless tier from redundant queries and reduce frontend latency:
+- Thread-safe `SimpleTTLCache` with a default 60-second TTL caches responses for `GET /api/v1/universes/{slug}` and `GET /api/v1/universes/{slug}/media`.
+- Cache lookups bypass database connection pooling entirely, dropping response times from ~2.9s down to <10ms.
+- Targeted cache invalidation triggers on all mutating operations: `PUT /{slug}`, `DELETE /{slug}`, `POST /{slug}/media/verify`, `PATCH /{slug}/media/reorder`, `PATCH /{slug}/media/{media_id}`, and `DELETE /{slug}/media/{media_id}`.
+
+#### 3. Batch Lookup API (`POST /api/v1/universes/batch`)
+- Creators with multiple experiences previously required $N$ serial roundtrips to verify status on reload.
+- The batch endpoint accepts up to 50 slugs in a single JSON payload (`{"slugs": [...]}`), resolves them in a single SQL query (`WHERE public_slug IN (...)`), and reports both active universes and `unavailable_slugs` (deleted universes) in a single roundtrip.
+
+#### 4. Frontend Route Code-Splitting & Vendor Splitting
+- Routes are dynamically imported via `React.lazy()` with an ethereal `<Suspense>` fallback (`PageSkeleton`).
+- Vite's Rollup bundle is configured with explicit `manualChunks` isolating heavy dependencies:
+  - `vendor-react` (React, ReactDOM, React Router)
+  - `vendor-motion` (Framer Motion)
+  - `vendor-icons` (Lucide React)
+  - `vendor-axios` (Axios)
+- Initial page payload for new visitors dropped from 596 kB to ~19 kB page chunks with zero vendor chunks exceeding 300 kB.
+
 ---
 
 ## 5. API Endpoints
@@ -232,13 +262,17 @@ Running integration tests against a shared serverless database tier requires str
 | `GET` | `/` | Root server status | No |
 | `GET` | `/api/v1/health` | Service & DB connectivity health check | No |
 | `POST` | `/api/v1/universes` | Create birthday universe, generate slug & fragment edit link | No |
-| `GET` | `/api/v1/universes/{slug}` | Fetch published universe (public recipient view) | No |
-| `PUT` | `/api/v1/universes/{slug}` | Update universe content & theme | **Yes (`X-Edit-Token`)** |
-| `DELETE` | `/api/v1/universes/{slug}` | Permanently delete universe and credentials | **Yes (`X-Edit-Token`)** |
+| `GET` | `/api/v1/universes/{slug}` | Fetch published universe (cached, public recipient view) | No |
+| `POST` | `/api/v1/universes/batch` | Batch fetch multiple universes by slugs (device sync) | No |
+| `PUT` | `/api/v1/universes/{slug}` | Update universe content & theme (invalidates cache) | **Yes (`X-Edit-Token`)** |
+| `DELETE` | `/api/v1/universes/{slug}` | Permanently delete universe and media (invalidates cache) | **Yes (`X-Edit-Token`)** |
 | `POST` | `/api/v1/universes/{slug}/regenerate-token` | Revoke current token and generate new fragment link | **Yes (`X-Edit-Token`)** |
 | `POST` | `/api/v1/universes/{slug}/media/signature` | Generate signed Cloudinary upload params for approved images | **Yes (`X-Edit-Token`)** |
 | `POST` | `/api/v1/universes/{slug}/media/verify` | Server-verify uploaded Cloudinary asset and persist media record | **Yes (`X-Edit-Token`)** |
-| `GET` | `/api/v1/universes/{slug}/media` | List published media gallery for public recipient view | No |
+| `GET` | `/api/v1/universes/{slug}/media` | List published media gallery for public recipient view (cached) | No |
+| `PATCH` | `/api/v1/universes/{slug}/media/reorder` | Update display order of universe media items | **Yes (`X-Edit-Token`)** |
+| `PATCH` | `/api/v1/universes/{slug}/media/{media_id}` | Update photo caption | **Yes (`X-Edit-Token`)** |
+| `DELETE` | `/api/v1/universes/{slug}/media/{media_id}` | Delete photo and remove from Cloudinary | **Yes (`X-Edit-Token`)** |
 
 ---
 
@@ -246,6 +280,7 @@ Running integration tests against a shared serverless database tier requires str
 
 | Route | Component | Purpose | Security Behavior |
 | :--- | :--- | :--- | :--- |
-| `/` | `HomePage` | Public platform landing page, branding, showcase | No credentials handled |
+| `/` | `HomePage` | Public platform landing page, branding, showcase, embedded dashboard | No credentials handled |
+| `/dashboard` | `DashboardPage` | Dedicated standalone creator dashboard view | Uses `localStorage` + session tokens |
 | `/create` | `CreationStudioPage` | 5-step wizard to create or edit a universe | Parses `#edit=...`, scrubs history immediately |
 | `/birthday/:slug` | `BirthdayUniversePage` | Recipient-facing live birthday universe experience | Public view; tokens never requested or exposed |

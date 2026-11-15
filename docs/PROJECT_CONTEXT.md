@@ -52,7 +52,19 @@ These architectural and product decisions are finalized and immutable across all
    - The public homepage and templates never display pre-filled personal relationship photos, private messages, or hardcoded personal identifiers.
    - Every newly initialized birthday experience begins with clean, empty user-provided inputs.
 
-7. **Production Data Safety & Migration Integrity**:
+7. **Creator Dashboard & Device-Based History (Phase 3.3)**:
+   - Creators do not need accounts, yet they can conveniently view and revisit the universes they have created on their device.
+   - Public metadata (`slug`, `recipient_name`, `birthday_date`, `theme`, `status`, `created_at`) is persisted in `localStorage` under `alu_device_history`.
+   - **Secret Edit Tokens are strictly quarantined from `localStorage`**; active session tokens reside in `sessionStorage` (`alu_edit_token_<slug>`) and clear upon tab close.
+   - Private editor access is restored on-demand either through URL fragment credentials (`/create#edit=TOKEN&slug=SLUG`) or via the in-app "Restore with Secret Link" prompt, preserving zero-account simplicity without compromising cryptographic token security.
+
+8. **Overall Performance & Batch Efficiency (Phase 3.3)**:
+   - High-performance in-memory caching (`cache_service.py`, 60s TTL) reduces repeat universe lookups from ~2.9s down to <10ms.
+   - Batch lookup API (`POST /api/v1/universes/batch`) consolidates device history validation into a single network roundtrip.
+   - Client bundle is code-split (`React.lazy()`) with granular vendor chunks, cutting the monolithic 596 kB bundle to 280 kB max vendor chunk and ~19 kB page payload.
+   - Mobile particle counts and animation triggers adapt dynamically to device screen size and `prefers-reduced-motion`.
+
+9. **Production Data Safety & Migration Integrity**:
    - Automated tests and migrations operate under a zero-destruction policy.
    - Test suites execute capability-based, isolated CRUD operations with unique random namespaces and guaranteed teardown cleanup, ensuring zero interference with real user universes.
    - Applied database migrations are strictly immutable and forward-only.

@@ -1,6 +1,7 @@
 import FloatingParticles from "../components/FloatingParticles";
 import Navbar from "../components/Navbar";
 import HeroSection from "../components/HeroSection";
+import MyUniversesDashboard from "../components/MyUniversesDashboard";
 import ExperiencePreview from "../components/ExperiencePreview";
 import HowItWorks from "../components/HowItWorks";
 import FeaturesGrid from "../components/FeaturesGrid";
@@ -19,6 +20,9 @@ export default function HomePage() {
       {/* Section 1: Hero */}
       <main>
         <HeroSection />
+
+        {/* Creator History Dashboard */}
+        <MyUniversesDashboard standalone={false} />
 
         {/* Section 2: Experience Preview */}
         <ExperiencePreview />

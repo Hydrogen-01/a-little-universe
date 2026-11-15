@@ -217,3 +217,70 @@ async def test_input_validation_and_sanitization():
             },
         )
         assert resp_date.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_batch_lookup_and_caching():
+    """Verify batch universe lookup endpoint and high-performance in-memory cache lifecycle."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        tag = secrets.token_hex(4)
+        bday = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+
+        # Create two test universes
+        res1 = await client.post(
+            "/api/v1/universes",
+            json={"recipient_name": f"Batch Honoree 1 {tag}", "birthday_date": bday, "theme": "celestial-blush"},
+        )
+        assert res1.status_code == 201
+        u1 = res1.json()
+
+        res2 = await client.post(
+            "/api/v1/universes",
+            json={"recipient_name": f"Batch Honoree 2 {tag}", "birthday_date": bday, "theme": "lavender-dream"},
+        )
+        assert res2.status_code == 201
+        u2 = res2.json()
+
+        try:
+            # Test batch lookup with existing and missing slugs
+            batch_resp = await client.post(
+                "/api/v1/universes/batch",
+                json={"slugs": [u1["public_slug"], u2["public_slug"], "ghost-slug-not-real"]},
+            )
+            assert batch_resp.status_code == 200
+            data = batch_resp.json()
+            assert len(data["universes"]) == 2
+            assert "ghost-slug-not-real" in data["unavailable_slugs"]
+            returned_slugs = {u["public_slug"] for u in data["universes"]}
+            assert u1["public_slug"] in returned_slugs
+            assert u2["public_slug"] in returned_slugs
+
+            # Test cache hit on individual GET
+            get_resp = await client.get(f"/api/v1/universes/{u1['public_slug']}")
+            assert get_resp.status_code == 200
+            assert get_resp.json()["recipient_name"] == f"Batch Honoree 1 {tag}"
+
+            # Test cache invalidation on PUT
+            put_resp = await client.put(
+                f"/api/v1/universes/{u1['public_slug']}",
+                headers={"X-Edit-Token": u1["edit_token"]},
+                json={"recipient_name": f"Updated Batch Honoree {tag}"},
+            )
+            assert put_resp.status_code == 200
+
+            # Fresh GET reflects updated name
+            get_fresh = await client.get(f"/api/v1/universes/{u1['public_slug']}")
+            assert get_fresh.status_code == 200
+            assert get_fresh.json()["recipient_name"] == f"Updated Batch Honoree {tag}"
+
+        finally:
+            try:
+                await client.delete(f"/api/v1/universes/{u1['public_slug']}", headers={"X-Edit-Token": u1["edit_token"]})
+            except Exception:
+                pass
+            try:
+                await client.delete(f"/api/v1/universes/{u2['public_slug']}", headers={"X-Edit-Token": u2["edit_token"]})
+            except Exception:
+                pass
+

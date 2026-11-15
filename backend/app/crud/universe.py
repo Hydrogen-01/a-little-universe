@@ -122,6 +122,27 @@ async def get_universe_by_slug(
     return result.scalar_one_or_none()
 
 
+async def get_universes_by_slugs(
+    db: AsyncSession, slugs: List[str]
+) -> List[Universe]:
+    """Retrieve multiple published universes by public slugs in a single query."""
+    if not slugs:
+        return []
+    clean_slugs = [s.strip().lower() for s in slugs if s]
+    stmt = (
+        select(Universe)
+        .where(
+            and_(
+                Universe.public_slug.in_(clean_slugs),
+                Universe.status == "published",
+            )
+        )
+        .order_by(Universe.created_at.desc())
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
 async def update_universe(
     db: AsyncSession, universe: Universe, obj_in: UniverseUpdate
 ) -> Universe:

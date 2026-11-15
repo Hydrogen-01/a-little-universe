@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Sparkles, Heart } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import platformConfig from "../config/platformConfig";
 import BackendStatus from "./BackendStatus";
 

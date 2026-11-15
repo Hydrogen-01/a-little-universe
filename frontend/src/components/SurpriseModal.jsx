@@ -90,18 +90,24 @@ export default function SurpriseModal({ isOpen, onClose, config }) {
   // Generate little confetti hearts burst when opened
   useEffect(() => {
     if (isOpen) {
-      const hearts = Array.from({ length: 14 }, (_, i) => ({
-        id: i,
-        x: (Math.random() - 0.5) * 320,
-        y: -(Math.random() * 220 + 80),
-        scale: Math.random() * 0.6 + 0.6,
-        rotate: Math.random() * 60 - 30,
-      }));
-      setBurstHearts(hearts);
+      const timer = setTimeout(() => {
+        const hearts = Array.from({ length: 14 }, (_, i) => ({
+          id: i,
+          x: (Math.random() - 0.5) * 320,
+          y: -(Math.random() * 220 + 80),
+          scale: Math.random() * 0.6 + 0.6,
+          rotate: Math.random() * 60 - 30,
+        }));
+        setBurstHearts(hearts);
+      }, 0);
+      return () => clearTimeout(timer);
     } else {
-      setBurstHearts([]);
       audioSynthesizer.stopMelody();
-      setIsMusicPlaying(false);
+      const timer = setTimeout(() => {
+        setBurstHearts([]);
+        setIsMusicPlaying(false);
+      }, 0);
+      return () => clearTimeout(timer);
     }
   }, [isOpen]);
 

@@ -39,9 +39,6 @@ export default function Countdown({ targetDate, recipientName }) {
   const [timeLeft, setTimeLeft] = useState(() => calculateTimeRemaining(targetDate));
 
   useEffect(() => {
-    // Initial immediate calculation
-    setTimeLeft(calculateTimeRemaining(targetDate));
-
     const interval = setInterval(() => {
       setTimeLeft(calculateTimeRemaining(targetDate));
     }, 1000);

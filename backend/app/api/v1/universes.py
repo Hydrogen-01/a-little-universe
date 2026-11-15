@@ -11,6 +11,8 @@ from app.schemas.universe import (
     UniverseCreatedResponse,
     TokenRegenerateResponse,
     UniverseDeleteResponse,
+    UniverseBatchRequest,
+    UniverseBatchResponse,
 )
 from app.schemas.media import (
     MediaSignatureRequest,
@@ -23,6 +25,7 @@ from app.schemas.media import (
 from app.crud.universe import (
     create_universe,
     get_universe_by_slug,
+    get_universes_by_slugs,
     update_universe,
     delete_universe,
     verify_edit_token,
@@ -38,6 +41,7 @@ from app.services.cloudinary_service import (
     generate_upload_signature,
     validate_and_get_resource,
 )
+from app.services.cache_service import cache_service
 
 router = APIRouter(prefix="/universes", tags=["universes"])
 
@@ -92,6 +96,48 @@ async def create_new_universe(
     )
 
 
+@router.post(
+    "/batch",
+    response_model=UniverseBatchResponse,
+    summary="Batch lookup of published universes",
+    description="Fetch public summaries for multiple universe slugs in a single optimized query. Missing or unavailable slugs are reported gracefully.",
+)
+async def batch_get_universes(
+    batch_req: UniverseBatchRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    if not batch_req.slugs:
+        return UniverseBatchResponse(universes=[], unavailable_slugs=[])
+
+    found_universes = []
+    missing_slugs = []
+
+    for s in batch_req.slugs:
+        cached = cache_service.get(f"universe:{s}")
+        if cached:
+            found_universes.append(cached)
+        else:
+            missing_slugs.append(s)
+
+    if missing_slugs:
+        db_universes = await get_universes_by_slugs(db, missing_slugs)
+        found_slug_set = set()
+        for u in db_universes:
+            resp_item = UniversePublicResponse.model_validate(u)
+            cache_service.set(f"universe:{u.public_slug}", resp_item, ttl_seconds=60)
+            found_universes.append(resp_item)
+            found_slug_set.add(u.public_slug)
+
+        unavailable = [s for s in missing_slugs if s not in found_slug_set]
+    else:
+        unavailable = []
+
+    return UniverseBatchResponse(
+        universes=found_universes,
+        unavailable_slugs=unavailable,
+    )
+
+
 @router.get(
     "/{slug}",
     response_model=UniversePublicResponse,
@@ -102,13 +148,20 @@ async def get_public_universe(
     slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
     db: AsyncSession = Depends(get_db),
 ):
-    universe = await get_universe_by_slug(db, slug)
+    clean_slug = slug.strip().lower()
+    cached = cache_service.get(f"universe:{clean_slug}")
+    if cached is not None:
+        return cached
+
+    universe = await get_universe_by_slug(db, clean_slug)
     if not universe or universe.status != "published":
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Birthday universe not found or unpublished",
         )
-    return universe
+    resp = UniversePublicResponse.model_validate(universe)
+    cache_service.set(f"universe:{clean_slug}", resp, ttl_seconds=60)
+    return resp
 
 
 @router.put(
@@ -144,6 +197,7 @@ async def update_existing_universe(
         )
 
     updated = await update_universe(db, universe, universe_in)
+    cache_service.invalidate_universe(universe.public_slug)
     return updated
 
 
@@ -180,6 +234,7 @@ async def delete_existing_universe(
 
     deleted_slug = universe.public_slug
     await delete_universe(db, universe)
+    cache_service.invalidate_universe(deleted_slug)
     return UniverseDeleteResponse(
         success=True,
         message="Birthday universe and its credentials were deleted permanently.",
@@ -330,7 +385,7 @@ async def verify_and_register_media(
         caption=verify_req.caption,
         display_order=verify_req.display_order,
     )
-
+    cache_service.invalidate_universe(slug)
     return media
 
 
@@ -344,7 +399,12 @@ async def list_public_universe_media(
     slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
     db: AsyncSession = Depends(get_db),
 ):
-    universe = await get_universe_by_slug(db, slug)
+    clean_slug = slug.strip().lower()
+    cached = cache_service.get(f"media:{clean_slug}")
+    if cached is not None:
+        return cached
+
+    universe = await get_universe_by_slug(db, clean_slug)
     if not universe or universe.status != "published":
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -352,7 +412,9 @@ async def list_public_universe_media(
         )
 
     media_list = await get_universe_media_list(db, universe.id)
-    return media_list
+    resp = [UniverseMediaResponse.model_validate(m) for m in media_list]
+    cache_service.set(f"media:{clean_slug}", resp, ttl_seconds=60)
+    return resp
 
 
 @router.patch(
@@ -392,6 +454,7 @@ async def reorder_media(
         universe_id=universe.id,
         items=reorder_req.items,
     )
+    cache_service.invalidate_universe(slug)
     return updated_media
 
 
@@ -441,6 +504,7 @@ async def update_media_item(
         caption=update_req.caption,
         display_order=update_req.display_order,
     )
+    cache_service.invalidate_universe(slug)
     return updated
 
 
@@ -483,5 +547,6 @@ async def delete_media_item(
         )
 
     await delete_universe_media(db, media)
+    cache_service.invalidate_universe(slug)
     return {"status": "deleted", "id": str(media_id)}
 
