@@ -16,6 +16,7 @@ import FloatingParticles from "../components/FloatingParticles";
 import Countdown from "../components/Countdown";
 import MemoryGallery from "../components/MemoryGallery";
 import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
+import BirthdayAudioPlayer from "../components/BirthdayAudioPlayer";
 import { getTheme } from "../config/themes";
 import platformConfig from "../config/platformConfig";
 import universeApi from "../api/universeApi";
@@ -93,6 +94,7 @@ export default function BirthdayUniversePage() {
   const { slug } = useParams();
   const [universe, setUniverse] = useState(null);
   const [media, setMedia] = useState([]);
+  const [soundtrack, setSoundtrack] = useState(null);
   const [loadingMedia, setLoadingMedia] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -106,11 +108,13 @@ export default function BirthdayUniversePage() {
     Promise.all([
       universeApi.getUniverse(slug),
       universeApi.getUniverseMedia(slug).catch(() => []),
+      universeApi.getUniverseAudio(slug).catch(() => null),
     ])
-      .then(([uData, mData]) => {
+      .then(([uData, mData, aData]) => {
         if (isMounted) {
           setUniverse(uData);
           setMedia(mData || []);
+          setSoundtrack(aData);
           setLoading(false);
           setLoadingMedia(false);
         }
@@ -223,25 +227,27 @@ export default function BirthdayUniversePage() {
         </Link>
 
         <div className="flex items-center gap-2">
-          {/* Audio Chime Button */}
-          <button
-            type="button"
-            onClick={toggleMusic}
-            title={isMusicPlaying ? "Mute ambient melody" : "Play ambient melody"}
-            className="p-2 rounded-full bg-white/70 backdrop-blur-md border border-white/80 text-xs shadow-sm hover:bg-white transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            {isMusicPlaying ? (
-              <>
-                <Volume2 className="w-4 h-4 text-pink-600 animate-pulse" />
-                <span className="hidden sm:inline text-[11px] font-medium text-pink-700">Melody Playing</span>
-              </>
-            ) : (
-              <>
-                <VolumeX className="w-4 h-4 text-gray-500" />
-                <span className="hidden sm:inline text-[11px] font-medium text-gray-600">Play Melody</span>
-              </>
-            )}
-          </button>
+          {/* Audio Chime Button (active when custom soundtrack is not configured) */}
+          {(!soundtrack || !soundtrack.is_enabled || !soundtrack.audio_url) && (
+            <button
+              type="button"
+              onClick={toggleMusic}
+              title={isMusicPlaying ? "Mute ambient melody" : "Play ambient melody"}
+              className="p-2 rounded-full bg-white/70 backdrop-blur-md border border-white/80 text-xs shadow-sm hover:bg-white transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              {isMusicPlaying ? (
+                <>
+                  <Volume2 className="w-4 h-4 text-pink-600 animate-pulse" />
+                  <span className="hidden sm:inline text-[11px] font-medium text-pink-700">Melody Playing</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="w-4 h-4 text-gray-500" />
+                  <span className="hidden sm:inline text-[11px] font-medium text-gray-600">Play Melody</span>
+                </>
+              )}
+            </button>
+          )}
 
           {/* Share Link Button */}
           <button
@@ -346,6 +352,12 @@ export default function BirthdayUniversePage() {
           />
         )}
       </AnimatePresence>
+
+      {/* Recipient Birthday Music Player */}
+      <BirthdayAudioPlayer
+        soundtrack={soundtrack}
+        themeConfig={themeConfig}
+      />
 
       {/* Footer Attribution */}
       <footer className="relative z-10 w-full py-6 px-4 border-t border-white/50 bg-white/30 backdrop-blur-sm text-center text-xs">

@@ -234,6 +234,125 @@ export const universeApi = {
       throw new Error(extractErrorMessage(err, "Failed to reorder media items"), { cause: err });
     }
   },
+
+  /**
+   * Fetch curated catalog of built-in royalty-free platform music.
+   */
+  async getAudioLibrary() {
+    try {
+      const response = await apiClient.get("/api/v1/audio/library");
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load audio library"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch public soundtrack configuration for a universe.
+   */
+  async getUniverseAudio(slug) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/audio`);
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load universe soundtrack"), { cause: err });
+    }
+  },
+
+  /**
+   * Update active soundtrack configuration (requires X-Edit-Token).
+   */
+  async updateUniverseAudio(slug, audioData, editToken) {
+    try {
+      const response = await apiClient.put(
+        `/api/v1/universes/${slug}/audio`,
+        audioData,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update soundtrack configuration"), { cause: err });
+    }
+  },
+
+  /**
+   * Generate signed upload parameters for personal audio MP3.
+   */
+  async getAudioUploadSignature(slug, mimeType, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/audio/signature`,
+        { mime_type: mimeType },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate audio upload signature"), { cause: err });
+    }
+  },
+
+  /**
+   * Upload audio file directly to Cloudinary using signed parameters.
+   */
+  async uploadAudioToCloudinary(file, signatureData, onProgress) {
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${signatureData.cloud_name}/video/upload`;
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("api_key", signatureData.api_key);
+    formData.append("timestamp", signatureData.timestamp);
+    formData.append("signature", signatureData.signature);
+    formData.append("folder", signatureData.folder);
+    formData.append("public_id", signatureData.public_id);
+
+    try {
+      const response = await axios.post(uploadUrl, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (progressEvent) => {
+          if (onProgress && progressEvent.total) {
+            const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            onProgress(percent);
+          }
+        },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(
+        err.response?.data?.error?.message || err.message || "Failed to upload audio to Cloudinary",
+        { cause: err }
+      );
+    }
+  },
+
+  /**
+   * Server-verify uploaded Cloudinary audio and activate soundtrack.
+   */
+  async verifyAudio(slug, verifyData, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/audio/verify`,
+        verifyData,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to verify audio upload"), { cause: err });
+    }
+  },
+
+  /**
+   * Remove universe soundtrack and delete uploaded audio asset.
+   */
+  async deleteUniverseAudio(slug, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/audio`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to remove soundtrack"), { cause: err });
+    }
+  },
 };
 
 export default universeApi;

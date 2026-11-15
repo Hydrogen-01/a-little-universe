@@ -6,6 +6,8 @@ from sqlalchemy import (
     Text,
     DateTime,
     Integer,
+    Float,
+    Boolean,
     ForeignKey,
     Index,
 )
@@ -75,6 +77,13 @@ class Universe(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    soundtrack = relationship(
+        "UniverseSoundtrack",
+        back_populates="universe",
+        uselist=False,
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
 
     def __repr__(self):
         return f"<Universe(id={self.id}, slug={self.public_slug}, recipient={self.recipient_name})>"
@@ -118,8 +127,31 @@ class UniverseMedia(Base):
     bytes = Column(Integer, nullable=True)
     width = Column(Integer, nullable=True)
     height = Column(Integer, nullable=True)
+    duration = Column(Float, nullable=True)  # Duration in seconds (for audio/video assets)
 
     universe = relationship("Universe", back_populates="media")
 
     def __repr__(self):
         return f"<UniverseMedia(id={self.id}, universe_id={self.universe_id}, type={self.media_type})>"
+
+
+class UniverseSoundtrack(Base):
+    __tablename__ = "universe_soundtracks"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    universe_id = Column(GUID, ForeignKey("universes.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    audio_source = Column(String(30), nullable=False, default="builtin")  # 'builtin', 'upload'
+    builtin_track_id = Column(String(100), nullable=True)
+    uploaded_media_id = Column(GUID, ForeignKey("universe_media.id", ondelete="SET NULL"), nullable=True, index=True)
+    title = Column(String(150), nullable=True)
+    artist = Column(String(150), nullable=True)
+    duration_seconds = Column(Float, nullable=True)
+    is_enabled = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    universe = relationship("Universe", back_populates="soundtrack")
+    uploaded_media = relationship("UniverseMedia", foreign_keys=[uploaded_media_id], lazy="selectin")
+
+    def __repr__(self):
+        return f"<UniverseSoundtrack(id={self.id}, universe_id={self.universe_id}, source={self.audio_source})>"

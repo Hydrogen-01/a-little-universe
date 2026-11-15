@@ -273,6 +273,12 @@ To shield the Neon PostgreSQL serverless tier from redundant queries and reduce 
 | `PATCH` | `/api/v1/universes/{slug}/media/reorder` | Update display order of universe media items | **Yes (`X-Edit-Token`)** |
 | `PATCH` | `/api/v1/universes/{slug}/media/{media_id}` | Update photo caption | **Yes (`X-Edit-Token`)** |
 | `DELETE` | `/api/v1/universes/{slug}/media/{media_id}` | Delete photo and remove from Cloudinary | **Yes (`X-Edit-Token`)** |
+| `GET` | `/api/v1/audio/library` | Curated platform audio catalog with duration & license info | No |
+| `GET` | `/api/v1/universes/{slug}/audio` | Fetch active soundtrack configuration for universe | No |
+| `PUT` | `/api/v1/universes/{slug}/audio` | Configure or toggle universe soundtrack (builtin or upload) | **Yes (`X-Edit-Token`)** |
+| `POST` | `/api/v1/universes/{slug}/audio/signature` | Generate signed Cloudinary upload params for audio (`video` type) | **Yes (`X-Edit-Token`)** |
+| `POST` | `/api/v1/universes/{slug}/audio/verify` | Server-verify Cloudinary audio upload and link to universe | **Yes (`X-Edit-Token`)** |
+| `DELETE` | `/api/v1/universes/{slug}/audio` | Remove soundtrack from universe and delete Cloudinary asset | **Yes (`X-Edit-Token`)** |
 
 ---
 
@@ -319,3 +325,42 @@ Each theme in `themes.js` defines an `envelope` token group with 12 distinct sty
 - `Escape` key closes the modal or reseals the envelope with `stopPropagation()`.
 - `prefers-reduced-motion` detection bypasses the 3D flap swing and particle burst, fading immediately into the open letter.
 - Standalone preview mode is completely excluded from focus trapping and focus restoration to protect parent page navigation.
+
+---
+
+## 8. Birthday Audio Experience Architecture (Phase 4.2)
+
+### 8.1. Audio Subsystem Design Principles
+1. **Strict Zero-Autoplay Enforcement**:
+   - Modern browsers block unprompted audio autoplay, and sudden background music causes negative emotional surprise.
+   - The audio player (`BirthdayAudioPlayer.jsx`) never initiates playback automatically. Recipient playback strictly awaits an explicit user interaction (clicking the floating play button).
+2. **Dual-Source Architecture**:
+   - Built-in Platform Library: Curated collection of 6 platform-owned ambient tracks (`/audio/library/*.m4a`), categorized by mood (Romantic, Ambient, Lofi, Orchestral, Cosmic, Joyful), bundled with authentic metadata and verified licenses.
+   - Personal MP3 Uploads: Creators can upload a personal MP3 track (up to 15 MB and 10 minutes) stored securely on Cloudinary.
+3. **Cloudinary Audio Handling Mechanics**:
+   - Cloudinary manages audio files under the `video` resource type (`resource_type="video"`).
+   - Direct signed upload target: `https://api.cloudinary.com/v1_1/<cloud_name>/video/upload`.
+   - Asset inspection & verification: `cloudinary.api.resource(public_id, resource_type="video")`.
+   - Asset destruction on delete: `cloudinary.uploader.destroy(public_id, resource_type="video")`.
+   - Folder isolation: `universes/{universe_id}/audio/`.
+4. **Authoritative Server Verification**:
+   - Client upload signatures are strictly signed on the backend requiring `X-Edit-Token`.
+   - Post-upload, `POST /api/v1/universes/{slug}/audio/verify` queries the Cloudinary Admin API server-to-server to inspect the real file size, format (`mp3`), and duration ($< 600\text{s}$) before persisting the record in the database.
+5. **Forward-Only Database Migration (`universe_soundtracks`)**:
+   - Migration `4b1e5a8721c0` introduces the `universe_soundtracks` table:
+     - `universe_id` (UUID FK with `ondelete="CASCADE"`, unique constraint enforcing 1:1 soundtrack relationship).
+     - `audio_source` (`builtin` or `upload`).
+     - `builtin_track_id` (String nullable).
+     - `uploaded_media_id` (UUID FK to `universe_media`, nullable).
+     - `title`, `artist`, `duration_seconds` (Metadata).
+     - `is_enabled` (Boolean creator master toggle).
+     - `created_at`, `updated_at`.
+   - Also adds `duration` (`Float`, nullable) to `universe_media`.
+6. **Recipient Player Experience (`BirthdayAudioPlayer.jsx`)**:
+   - Floating theme-aware pill positioned at the bottom right.
+   - Vinyl spin indicator synced with playback state.
+   - Collapsible controls with volume slider, mute toggle, and time-scrubbing progress bar.
+   - HTML5 `Audio` element with robust lifecycle event listeners (`loadedmetadata`, `timeupdate`, `waiting`, `playing`, `pause`, `ended`, `error`).
+   - Accessible keyboard controls and ARIA attributes.
+7. **Cache Invalidation Integration**:
+   - `SimpleTTLCache` in `cache_service.py` tracks `audio:{slug}` and invalidates immediately whenever a soundtrack is updated, uploaded, toggled, or deleted.

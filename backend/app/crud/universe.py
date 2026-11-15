@@ -8,11 +8,20 @@ import uuid
 from sqlalchemy import select, and_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.universe import Universe, UniverseEditCredential, UniverseMedia
+from app.models.universe import (
+    Universe,
+    UniverseEditCredential,
+    UniverseMedia,
+    UniverseSoundtrack,
+)
 from app.schemas.universe import UniverseCreate, UniverseUpdate
 from app.services.cloudinary_service import (
     delete_universe_media_folder,
     delete_cloudinary_resource,
+)
+from app.services.audio_service import (
+    delete_cloudinary_audio_resource,
+    delete_universe_audio_folder,
 )
 
 
@@ -163,6 +172,10 @@ async def delete_universe(db: AsyncSession, universe: Universe) -> None:
         delete_universe_media_folder(universe.id)
     except Exception:
         pass
+    try:
+        delete_universe_audio_folder(universe.id)
+    except Exception:
+        pass
 
     await db.delete(universe)
     await db.commit()
@@ -308,3 +321,78 @@ async def regenerate_edit_token(
     await db.commit()
 
     return new_raw_token
+
+
+async def get_universe_soundtrack(
+    db: AsyncSession, universe_id: uuid.UUID
+) -> Optional[UniverseSoundtrack]:
+    """Retrieve the soundtrack configuration for a universe."""
+    stmt = select(UniverseSoundtrack).where(UniverseSoundtrack.universe_id == universe_id)
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def upsert_universe_soundtrack(
+    db: AsyncSession,
+    universe_id: uuid.UUID,
+    audio_source: str,
+    is_enabled: bool = True,
+    builtin_track_id: Optional[str] = None,
+    uploaded_media_id: Optional[uuid.UUID] = None,
+    title: Optional[str] = None,
+    artist: Optional[str] = None,
+    duration_seconds: Optional[float] = None,
+) -> UniverseSoundtrack:
+    """Create or update soundtrack configuration for a universe."""
+    soundtrack = await get_universe_soundtrack(db, universe_id)
+
+    if soundtrack:
+        soundtrack.audio_source = audio_source
+        soundtrack.is_enabled = is_enabled
+        soundtrack.builtin_track_id = builtin_track_id
+        soundtrack.uploaded_media_id = uploaded_media_id
+        soundtrack.title = title
+        soundtrack.artist = artist
+        if duration_seconds is not None:
+            soundtrack.duration_seconds = duration_seconds
+    else:
+        soundtrack = UniverseSoundtrack(
+            universe_id=universe_id,
+            audio_source=audio_source,
+            is_enabled=is_enabled,
+            builtin_track_id=builtin_track_id,
+            uploaded_media_id=uploaded_media_id,
+            title=title,
+            artist=artist,
+            duration_seconds=duration_seconds,
+        )
+        db.add(soundtrack)
+
+    await db.commit()
+    await db.refresh(soundtrack)
+    return soundtrack
+
+
+async def delete_universe_soundtrack(
+    db: AsyncSession, universe_id: uuid.UUID
+) -> None:
+    """Remove soundtrack configuration and safely delete uploaded audio asset from Cloudinary."""
+    soundtrack = await get_universe_soundtrack(db, universe_id)
+    if not soundtrack:
+        return
+
+    # If the soundtrack references an uploaded audio file, clean it up
+    if soundtrack.uploaded_media_id:
+        uploaded_media = await get_universe_media_by_id(
+            db, universe_id, soundtrack.uploaded_media_id
+        )
+        if uploaded_media:
+            if uploaded_media.cloudinary_public_id:
+                try:
+                    delete_cloudinary_audio_resource(uploaded_media.cloudinary_public_id)
+                except Exception:
+                    pass
+            await db.delete(uploaded_media)
+
+    await db.delete(soundtrack)
+    await db.commit()

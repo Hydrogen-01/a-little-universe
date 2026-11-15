@@ -22,6 +22,13 @@ from app.schemas.media import (
     MediaUpdateRequest,
     MediaReorderRequest,
 )
+from app.schemas.audio import (
+    UniverseAudioResponse,
+    AudioSignatureRequest,
+    AudioSignatureResponse,
+    AudioVerifyRequest,
+    AudioConfigurationUpdate,
+)
 from app.crud.universe import (
     create_universe,
     get_universe_by_slug,
@@ -36,10 +43,19 @@ from app.crud.universe import (
     update_universe_media,
     delete_universe_media,
     reorder_universe_media,
+    get_universe_soundtrack,
+    upsert_universe_soundtrack,
+    delete_universe_soundtrack,
 )
 from app.services.cloudinary_service import (
     generate_upload_signature,
     validate_and_get_resource,
+)
+from app.services.audio_service import (
+    generate_audio_upload_signature,
+    validate_and_get_audio_resource,
+    delete_cloudinary_audio_resource,
+    get_builtin_track_by_id,
 )
 from app.services.cache_service import cache_service
 
@@ -549,4 +565,350 @@ async def delete_media_item(
     await delete_universe_media(db, media)
     cache_service.invalidate_universe(slug)
     return {"status": "deleted", "id": str(media_id)}
+
+
+async def _resolve_soundtrack_response(
+    db: AsyncSession, universe, soundtrack
+) -> UniverseAudioResponse:
+    """Helper to assemble a clean, public-safe UniverseAudioResponse."""
+    if not soundtrack or not soundtrack.is_enabled:
+        return UniverseAudioResponse(
+            is_configured=soundtrack is not None,
+            is_enabled=soundtrack.is_enabled if soundtrack else False,
+            audio_source=soundtrack.audio_source if soundtrack else None,
+            builtin_track_id=soundtrack.builtin_track_id if soundtrack else None,
+            uploaded_media_id=soundtrack.uploaded_media_id if soundtrack else None,
+            title=soundtrack.title if soundtrack else None,
+            artist=soundtrack.artist if soundtrack else None,
+            duration=soundtrack.duration_seconds if soundtrack else None,
+            audio_url=None,
+            category=None,
+        )
+
+    if soundtrack.audio_source == "builtin":
+        track = get_builtin_track_by_id(soundtrack.builtin_track_id or "")
+        audio_url = track["audio_url"] if track else None
+        title = soundtrack.title or (track["title"] if track else "Untitled")
+        artist = soundtrack.artist or (track["artist"] if track else "Platform Artist")
+        duration = soundtrack.duration_seconds or (track["duration"] if track else None)
+        category = track.get("category") if track else None
+    elif soundtrack.audio_source == "upload" and soundtrack.uploaded_media_id:
+        media = await get_universe_media_by_id(db, universe.id, soundtrack.uploaded_media_id)
+        audio_url = media.secure_url if media else None
+        title = soundtrack.title or "Personal Soundtrack"
+        artist = soundtrack.artist or universe.sender_name or "Personal Upload"
+        duration = soundtrack.duration_seconds or (media.duration if media else None)
+        category = "personal"
+    else:
+        audio_url = None
+        title = soundtrack.title
+        artist = soundtrack.artist
+        duration = soundtrack.duration_seconds
+        category = None
+
+    return UniverseAudioResponse(
+        is_configured=True,
+        is_enabled=soundtrack.is_enabled,
+        audio_source=soundtrack.audio_source,
+        builtin_track_id=soundtrack.builtin_track_id,
+        uploaded_media_id=soundtrack.uploaded_media_id,
+        title=title,
+        artist=artist,
+        duration=duration,
+        audio_url=audio_url,
+        category=category,
+    )
+
+
+@router.get(
+    "/{slug}/audio",
+    response_model=UniverseAudioResponse,
+    summary="Get public soundtrack configuration",
+    description="Retrieve the public-safe audio soundtrack configuration for a universe without exposing secrets or credentials.",
+)
+async def get_universe_audio(
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    db: AsyncSession = Depends(get_db),
+):
+    clean_slug = slug.strip().lower()
+    cached = cache_service.get(f"audio:{clean_slug}")
+    if cached is not None:
+        return cached
+
+    universe = await get_universe_by_slug(db, clean_slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    soundtrack = await get_universe_soundtrack(db, universe.id)
+    response_data = await _resolve_soundtrack_response(db, universe, soundtrack)
+    cache_service.set(f"audio:{clean_slug}", response_data)
+    return response_data
+
+
+@router.put(
+    "/{slug}/audio",
+    response_model=UniverseAudioResponse,
+    summary="Update universe soundtrack configuration",
+    description="Configure or update the active soundtrack for a universe. Requires valid creator secret editing token.",
+)
+async def update_universe_soundtrack_config(
+    audio_update: AudioConfigurationUpdate,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    db: AsyncSession = Depends(get_db),
+    raw_token: Optional[str] = Depends(extract_token),
+):
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Secret editing token is required. Pass via 'X-Edit-Token' header.",
+        )
+
+    is_authorized = await verify_edit_token(db, universe.id, raw_token)
+    if not is_authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or revoked secret editing token.",
+        )
+
+    clean_source = audio_update.audio_source.strip().lower()
+    if clean_source not in ("builtin", "upload"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid audio_source. Must be either 'builtin' or 'upload'.",
+        )
+
+    duration_sec = None
+    title = audio_update.title
+    artist = audio_update.artist
+
+    if clean_source == "builtin":
+        if not audio_update.builtin_track_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="builtin_track_id is required when audio_source is 'builtin'.",
+            )
+        track = get_builtin_track_by_id(audio_update.builtin_track_id)
+        if not track:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Track ID '{audio_update.builtin_track_id}' not found in built-in library.",
+            )
+        title = title or track["title"]
+        artist = artist or track["artist"]
+        duration_sec = float(track["duration"])
+    elif clean_source == "upload":
+        if not audio_update.uploaded_media_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="uploaded_media_id is required when audio_source is 'upload'.",
+            )
+        media = await get_universe_media_by_id(db, universe.id, audio_update.uploaded_media_id)
+        if not media or media.media_type != "audio":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Specified uploaded_media_id not found or is not an audio asset for this universe.",
+            )
+        duration_sec = media.duration
+
+    soundtrack = await upsert_universe_soundtrack(
+        db=db,
+        universe_id=universe.id,
+        audio_source=clean_source,
+        is_enabled=audio_update.is_enabled,
+        builtin_track_id=audio_update.builtin_track_id,
+        uploaded_media_id=audio_update.uploaded_media_id,
+        title=title,
+        artist=artist,
+        duration_seconds=duration_sec,
+    )
+
+    cache_service.invalidate_universe(slug)
+    return await _resolve_soundtrack_response(db, universe, soundtrack)
+
+
+@router.post(
+    "/{slug}/audio/signature",
+    response_model=AudioSignatureResponse,
+    summary="Generate signed upload credentials for audio MP3",
+    description="Generate a short-lived Cloudinary signed upload signature for direct audio upload. Requires valid creator secret editing token.",
+)
+async def create_audio_upload_signature(
+    signature_req: AudioSignatureRequest,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    db: AsyncSession = Depends(get_db),
+    raw_token: Optional[str] = Depends(extract_token),
+):
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Secret editing token is required. Pass via 'X-Edit-Token' header.",
+        )
+
+    is_authorized = await verify_edit_token(db, universe.id, raw_token)
+    if not is_authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or revoked secret editing token.",
+        )
+
+    try:
+        sig_data = generate_audio_upload_signature(
+            universe_id=universe.id,
+            mime_type=signature_req.mime_type,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+
+    return AudioSignatureResponse(**sig_data)
+
+
+@router.post(
+    "/{slug}/audio/verify",
+    response_model=UniverseAudioResponse,
+    summary="Verify uploaded Cloudinary audio and activate soundtrack",
+    description="Server-verify an uploaded Cloudinary MP3 asset, persist its media record, and update the universe soundtrack. Requires valid creator secret editing token.",
+)
+async def verify_and_save_audio(
+    verify_req: AudioVerifyRequest,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    db: AsyncSession = Depends(get_db),
+    raw_token: Optional[str] = Depends(extract_token),
+):
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Secret editing token is required. Pass via 'X-Edit-Token' header.",
+        )
+
+    is_authorized = await verify_edit_token(db, universe.id, raw_token)
+    if not is_authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or revoked secret editing token.",
+        )
+
+    try:
+        metadata = validate_and_get_audio_resource(
+            universe_id=universe.id,
+            public_id=verify_req.public_id,
+        )
+    except PermissionError as pe:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(pe),
+        )
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(ve),
+        )
+
+    # Check if there is an existing uploaded soundtrack to replace and clean up
+    existing_soundtrack = await get_universe_soundtrack(db, universe.id)
+    if existing_soundtrack and existing_soundtrack.audio_source == "upload" and existing_soundtrack.uploaded_media_id:
+        old_media = await get_universe_media_by_id(db, universe.id, existing_soundtrack.uploaded_media_id)
+        if old_media:
+            if old_media.cloudinary_public_id:
+                try:
+                    delete_cloudinary_audio_resource(old_media.cloudinary_public_id)
+                except Exception:
+                    pass
+            await db.delete(old_media)
+
+    # Persist the newly verified audio in universe_media
+    from app.models.universe import UniverseMedia
+    new_media = UniverseMedia(
+        universe_id=universe.id,
+        media_type="audio",
+        storage_path=metadata["secure_url"],
+        cloudinary_public_id=metadata["cloudinary_public_id"],
+        secure_url=metadata["secure_url"],
+        resource_type=metadata.get("resource_type", "video"),
+        format=metadata.get("format", "mp3"),
+        bytes=metadata.get("bytes"),
+        duration=metadata.get("duration"),
+    )
+    db.add(new_media)
+    await db.commit()
+    await db.refresh(new_media)
+
+    title = verify_req.title or "Personal MP3"
+    artist = verify_req.artist or universe.sender_name or "Personal Upload"
+
+    soundtrack = await upsert_universe_soundtrack(
+        db=db,
+        universe_id=universe.id,
+        audio_source="upload",
+        is_enabled=True,
+        uploaded_media_id=new_media.id,
+        title=title,
+        artist=artist,
+        duration_seconds=metadata.get("duration"),
+    )
+
+    cache_service.invalidate_universe(slug)
+    return await _resolve_soundtrack_response(db, universe, soundtrack)
+
+
+@router.delete(
+    "/{slug}/audio",
+    summary="Remove universe soundtrack",
+    description="Remove the soundtrack configuration and safely delete any uploaded audio asset. Requires valid creator secret editing token.",
+)
+async def delete_universe_audio(
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    db: AsyncSession = Depends(get_db),
+    raw_token: Optional[str] = Depends(extract_token),
+):
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Birthday universe not found",
+        )
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Secret editing token is required. Pass via 'X-Edit-Token' header.",
+        )
+
+    is_authorized = await verify_edit_token(db, universe.id, raw_token)
+    if not is_authorized:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or revoked secret editing token.",
+        )
+
+    await delete_universe_soundtrack(db, universe.id)
+    cache_service.invalidate_universe(slug)
+    return {"status": "deleted", "message": "Audio soundtrack configuration removed"}
+
 

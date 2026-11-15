@@ -33,6 +33,7 @@ class SimpleTTLCache:
         clean_slug = slug.strip().lower()
         self.delete(f"universe:{clean_slug}")
         self.delete(f"media:{clean_slug}")
+        self.delete(f"audio:{clean_slug}")
 
 
 # Global singleton cache instance

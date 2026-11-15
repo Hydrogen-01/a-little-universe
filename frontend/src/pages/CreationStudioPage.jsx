@@ -17,10 +17,12 @@ import {
   Loader2,
   Lock,
   Image as ImageIcon,
+  Music,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import MediaUploader from "../components/MediaUploader";
 import MediaManager from "../components/MediaManager";
+import AudioExperienceManager from "../components/AudioExperienceManager";
 import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
 import universeApi from "../api/universeApi";
@@ -92,8 +94,9 @@ export default function CreationStudioPage() {
     const creds = parseFragmentCredentials();
     return Boolean(creds.token && creds.slug);
   });
-  const [activeStudioTab, setActiveStudioTab] = useState("details"); // "details" | "photos"
+  const [activeStudioTab, setActiveStudioTab] = useState("details"); // "details" | "photos" | "audio"
   const [mediaList, setMediaList] = useState([]);
+  const [audioConfig, setAudioConfig] = useState(null);
 
   useEffect(() => {
     const creds = editSession.token && editSession.slug ? editSession : parseFragmentCredentials();
@@ -125,6 +128,13 @@ export default function CreationStudioPage() {
         .getUniverseMedia(creds.slug)
         .then((items) => {
           setMediaList(items || []);
+        })
+        .catch(() => {});
+
+      universeApi
+        .getUniverseAudio(creds.slug)
+        .then((data) => {
+          setAudioConfig(data);
         })
         .catch(() => {});
     }
@@ -320,7 +330,7 @@ export default function CreationStudioPage() {
 
             {/* Studio Mode Switcher (When editing existing universe) */}
             {isEditingExisting && (
-              <div className="flex items-center justify-center p-1 rounded-2xl bg-white/80 border border-pink-100 shadow-sm max-w-sm mx-auto">
+              <div className="flex items-center justify-center p-1 rounded-2xl bg-white/80 border border-pink-100 shadow-sm max-w-md mx-auto">
                 <button
                   type="button"
                   onClick={() => setActiveStudioTab("details")}
@@ -342,12 +352,71 @@ export default function CreationStudioPage() {
                   }`}
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Photos & Memories ({mediaList.length})</span>
+                  <span>Photos ({mediaList.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioTab("audio")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    activeStudioTab === "audio"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>Soundtrack {audioConfig?.is_enabled ? "♪" : ""}</span>
                 </button>
               </div>
             )}
 
-            {isEditingExisting && activeStudioTab === "photos" ? (
+            {isEditingExisting && activeStudioTab === "audio" ? (
+              <motion.div
+                key="audio-studio-tab"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-8"
+              >
+                <div className="space-y-1 text-center sm:text-left">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                    <Music className="w-3.5 h-3.5" />
+                    <span>Birthday Atmosphere Studio</span>
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-serif text-gray-900 font-bold">
+                    Soundtrack for {formData.recipient_name || "Your Loved One"}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-gray-600 font-light">
+                    Choose from our curated music library or upload a custom personal MP3 track. Music will never autoplay, ensuring a thoughtful recipient experience.
+                  </p>
+                </div>
+
+                <AudioExperienceManager
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  currentAudio={audioConfig}
+                  onAudioUpdated={(updated) => setAudioConfig(updated)}
+                  themeConfig={selectedThemeConfig}
+                />
+
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioTab("details")}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                  >
+                    ← Edit Universe Details
+                  </button>
+                  <Link
+                    to={`/birthday/${editSession.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  >
+                    <span>View Public Universe</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+            ) : isEditingExisting && activeStudioTab === "photos" ? (
               <motion.div
                 key="photos-studio-tab"
                 initial={{ opacity: 0, y: 15 }}
@@ -721,6 +790,24 @@ export default function CreationStudioPage() {
                         No personal letter added (optional). You can add one in Step 2.
                       </div>
                     )}
+
+                    {/* Soundtrack Preview Indicator if configured */}
+                    {audioConfig?.is_configured && audioConfig?.is_enabled && (
+                      <div className="flex items-center justify-between p-3.5 rounded-xl bg-white/70 border border-pink-100 text-xs text-gray-700">
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-full bg-pink-100 text-pink-600 flex items-center justify-center">
+                            <Music className="w-3.5 h-3.5" />
+                          </div>
+                          <div>
+                            <p className="font-semibold text-gray-900">{audioConfig.title || "Soundtrack"}</p>
+                            <p className="text-[10px] text-gray-500">{audioConfig.artist || "Ambient Track"}</p>
+                          </div>
+                        </div>
+                        <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-pink-50 text-pink-600 border border-pink-100">
+                          Soundtrack Active
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-4 flex items-center justify-between">
@@ -868,6 +955,30 @@ export default function CreationStudioPage() {
                       onMediaUpdated={handleMediaUpdated}
                       onMediaDeleted={handleMediaDeleted}
                       onMediaReordered={handleMediaReordered}
+                    />
+                  </div>
+
+                  {/* Section: Add Background Music */}
+                  <div className="pt-6 border-t border-pink-100 text-left space-y-6">
+                    <div className="space-y-1 text-center sm:text-left">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                        <Music className="w-3.5 h-3.5" />
+                        <span>Birthday Atmosphere (Optional)</span>
+                      </div>
+                      <h3 className="text-xl sm:text-2xl font-serif text-gray-900 font-bold">
+                        Add Soundtrack for {publishedUniverse.recipient_name}
+                      </h3>
+                      <p className="text-xs text-gray-500 font-light">
+                        Select an ambient track from our curated library or upload a cherished MP3 song. Audio will never autoplay and will wait for your loved one to press play.
+                      </p>
+                    </div>
+
+                    <AudioExperienceManager
+                      slug={publishedUniverse.public_slug}
+                      editToken={publishedUniverse.edit_token}
+                      currentAudio={audioConfig}
+                      onAudioUpdated={(updated) => setAudioConfig(updated)}
+                      themeConfig={selectedThemeConfig}
                     />
                   </div>
 

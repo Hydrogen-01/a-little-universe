@@ -16,8 +16,9 @@ flowchart LR
     P32A --> P32B["Phase 3.2B: Studio & Gallery Frontend (Done)"]
     P32B --> P33["Phase 3.3: Creator Dashboard & Performance (Done)"]
     P33 --> P41["Phase 4.1: Interactive Love Letter Experience (Done)"]
-    P41 --> P42["Phase 4.2: Dynamic Audio & Polish (Next)"]
-    P42 --> P5["Phase 5: Cloud Deployment & QA"]
+    P41 --> P42["Phase 4.2: Birthday Audio Experience (Done)"]
+    P42 --> P43["Phase 4.3: Countdown Celebration & Interactive Polish (Next)"]
+    P43 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
 
 ---
@@ -140,10 +141,32 @@ flowchart LR
 
 ---
 
-### Phase 4.2: Dynamic Audio Tracks & Zero-Hour Countdown Polish (Next)
-- [ ] Integrate selectable background ambient melodies (harp, soft piano, acoustic chimes).
+### Phase 4.2: Birthday Audio Experience — Built-in Library & Personal MP3s (Completed ✅)
+- [x] **Forward-Only Database Migration**: Created and applied `4b1e5a8721c0_add_universe_soundtracks_table.py` adding `universe_soundtracks` table with foreign key constraint, cascade deletion, unique `universe_id`, and `duration` column to `universe_media` on both SQLite and Neon PostgreSQL.
+- [x] **Curated Built-in Audio Library**: Authored 6 platform-original romantic ambient soundtracks with authentic licensing metadata in `audio_service.py` and generated high-fidelity audio assets (`.m4a` and `.wav`) in `frontend/public/audio/library/`:
+  - *Celestial Blush Waltz* (Ethereal ambient waltz with celeste & strings)
+  - *Lavender Twilight* (Dreamy ambient acoustic guitar & soft pads)
+  - *Starlight Serenade* (Lofi romance piano with subtle vinyl texture)
+  - *Heartbeat Constellation* (Warm orchestral cello & ambient piano)
+  - *Midnight Reverie* (Cosmic synth pads & delicate music box)
+  - *Golden Stardust Celebration* (Uplifting acoustic guitar & joyful chimes)
+- [x] **Public Catalog API**: Implemented `GET /api/v1/audio/library` returning structured track listings, audio URLs, durations, and license metadata.
+- [x] **Secure Cloudinary MP3 Audio Infrastructure**:
+  - Implemented `POST /api/v1/universes/{slug}/audio/signature` generating short-lived upload signatures locked to `resource_type="video"` and scoped folder `universes/{universe_id}/audio/`.
+  - Implemented authoritative server-side verification `POST /api/v1/universes/{slug}/audio/verify` using Cloudinary Admin API with audio duration and format validation.
+  - Implemented `PUT /api/v1/universes/{slug}/audio` and `DELETE /api/v1/universes/{slug}/audio` with Cloudinary asset cleanup and `X-Edit-Token` authorization.
+- [x] **Creation Studio Audio Manager**: Built `AudioExperienceManager.jsx` with category filters, inline track previews, master soundtrack enable/disable switch, custom MP3 file uploader with progress tracking, and current soundtrack card.
+- [x] **Studio Integration**: Added "Soundtrack" tab to Creation Studio editor and integrated optional soundtrack setup in Step 5 creation confirmation and Step 4 preview.
+- [x] **Recipient Birthday Audio Player**: Built `BirthdayAudioPlayer.jsx` featuring theme-aware styling, play/pause controls, volume & mute toggles, interactive scrubber seekbar, vinyl spinning animation, mobile collapsible controls, accessible ARIA attributes, and **strict zero-autoplay enforcement** (playback strictly awaits explicit user click).
+- [x] **In-Memory Query Cache Integration**: Added automatic audio cache invalidation (`audio:{slug}`) in `cache_service.py` upon soundtrack updates and deletions.
+- [x] **Automated Audio Test Suite**: Added `backend/tests/test_audio.py` verifying catalog retrieval, signature generation, authorization barriers, and soundtrack CRUD lifecycle.
+
+---
+
+### Phase 4.3: Countdown Celebration & Interactive Polish (Next)
 - [ ] Live countdown zero-hour celebration mode (midnight fireworks & celestial confetti burst).
 - [ ] Interactive wishes / love notes guestbook (optional creator toggle).
+- [ ] Photo memory constellation enhancement.
 
 ---
 
