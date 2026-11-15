@@ -64,6 +64,7 @@ export const creatorHistoryService = {
       slug,
       recipient_name: universe.recipient_name || "My Love",
       birthday_date: universe.birthday_date || new Date().toISOString(),
+      recipient_timezone: universe.recipient_timezone || "Asia/Kolkata",
       theme: universe.theme || "celestial-blush",
       status: universe.status || "published",
       created_at: universe.created_at || (existingIndex >= 0 ? currentList[existingIndex].created_at : new Date().toISOString()),

@@ -19,16 +19,19 @@ import {
   Image as ImageIcon,
   Music,
   Save,
+  Globe,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import MediaUploader from "../components/MediaUploader";
 import MediaManager from "../components/MediaManager";
 import AudioExperienceManager from "../components/AudioExperienceManager";
+import TimezoneSelect from "../components/TimezoneSelect";
 import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
 import universeApi from "../api/universeApi";
 import creatorHistoryService from "../services/creatorHistoryService";
 import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
+import { detectUserTimezone, isValidTimezone } from "../utils/timezoneUtils";
 
 /**
  * Safely parse credentials from client-side URL fragment (#edit=TOKEN&slug=SLUG),
@@ -116,12 +119,33 @@ export default function CreationStudioPage() {
     return "details";
   });
 
-  const [formData, setFormData] = useState({
-    recipient_name: "",
-    birthday_date: "",
-    personal_message: "",
-    sender_name: "",
-    theme: "celestial-blush",
+  const [detectedTz] = useState(() => {
+    const d = detectUserTimezone();
+    return d.isDetected ? d.timezone : null;
+  });
+  const [tzDetectionFailed] = useState(() => {
+    const d = detectUserTimezone();
+    return !d.isDetected;
+  });
+
+  const [formData, setFormData] = useState(() => {
+    const creds = parseFragmentCredentials();
+    const isEditing = Boolean(creds.token && creds.slug);
+    let initialTz = "";
+    if (!isEditing) {
+      const detection = detectUserTimezone();
+      if (detection.isDetected) {
+        initialTz = detection.timezone;
+      }
+    }
+    return {
+      recipient_name: "",
+      birthday_date: "",
+      recipient_timezone: initialTz,
+      personal_message: "",
+      sender_name: "",
+      theme: "celestial-blush",
+    };
   });
 
   const [errors, setErrors] = useState({});
@@ -164,6 +188,7 @@ export default function CreationStudioPage() {
     const isDifferent =
       formData.recipient_name !== serverDataRef.current.recipient_name ||
       formData.birthday_date !== serverDataRef.current.birthday_date ||
+      formData.recipient_timezone !== serverDataRef.current.recipient_timezone ||
       formData.personal_message !== serverDataRef.current.personal_message ||
       formData.sender_name !== serverDataRef.current.sender_name ||
       formData.theme !== serverDataRef.current.theme;
@@ -196,6 +221,7 @@ export default function CreationStudioPage() {
           const serverState = {
             recipient_name: data.recipient_name || "",
             birthday_date: dateStr,
+            recipient_timezone: data.recipient_timezone || "Asia/Kolkata",
             personal_message: data.personal_message || "",
             sender_name: data.sender_name || "",
             theme: data.theme || "celestial-blush",
@@ -209,6 +235,7 @@ export default function CreationStudioPage() {
             const isDifferent =
               draft.recipient_name !== serverState.recipient_name ||
               draft.birthday_date !== serverState.birthday_date ||
+              draft.recipient_timezone !== serverState.recipient_timezone ||
               draft.personal_message !== serverState.personal_message ||
               draft.sender_name !== serverState.sender_name ||
               draft.theme !== serverState.theme;
@@ -252,6 +279,11 @@ export default function CreationStudioPage() {
       setFormData({
         recipient_name: recoveredDraft.recipient_name || "",
         birthday_date: recoveredDraft.birthday_date || "",
+        recipient_timezone:
+          recoveredDraft.recipient_timezone ||
+          serverDataRef.current?.recipient_timezone ||
+          detectedTz ||
+          "Asia/Kolkata",
         personal_message: recoveredDraft.personal_message || "",
         sender_name: recoveredDraft.sender_name || "",
         theme: recoveredDraft.theme || "celestial-blush",
@@ -307,6 +339,12 @@ export default function CreationStudioPage() {
           newErrors.birthday_date = "Please enter a valid birthday date.";
         }
       }
+
+      if (!formData.recipient_timezone) {
+        newErrors.recipient_timezone = "Please select the recipient's timezone.";
+      } else if (!isValidTimezone(formData.recipient_timezone)) {
+        newErrors.recipient_timezone = "Please select a valid IANA timezone.";
+      }
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -337,10 +375,13 @@ export default function CreationStudioPage() {
     setSaveMessage("Saving your changes to the universe...");
     setApiError(null);
 
-    const isoDate = new Date(formData.birthday_date).toISOString();
+    const birthdayDateStr = formData.birthday_date.includes("T")
+      ? formData.birthday_date.slice(0, 10)
+      : formData.birthday_date;
     const payload = {
       recipient_name: formData.recipient_name.trim(),
-      birthday_date: isoDate,
+      birthday_date: birthdayDateStr,
+      recipient_timezone: formData.recipient_timezone,
       personal_message: formData.personal_message ? formData.personal_message.trim() : null,
       sender_name: formData.sender_name ? formData.sender_name.trim() : null,
       theme: formData.theme,
@@ -357,6 +398,7 @@ export default function CreationStudioPage() {
       serverDataRef.current = {
         recipient_name: data.recipient_name || "",
         birthday_date: dateStr,
+        recipient_timezone: data.recipient_timezone || "Asia/Kolkata",
         personal_message: data.personal_message || "",
         sender_name: data.sender_name || "",
         theme: data.theme || "celestial-blush",
@@ -395,10 +437,13 @@ export default function CreationStudioPage() {
     setIsSubmitting(true);
     setApiError(null);
 
-    const isoDate = new Date(formData.birthday_date).toISOString();
+    const birthdayDateStr = formData.birthday_date.includes("T")
+      ? formData.birthday_date.slice(0, 10)
+      : formData.birthday_date;
     const payload = {
       recipient_name: formData.recipient_name.trim(),
-      birthday_date: isoDate,
+      birthday_date: birthdayDateStr,
+      recipient_timezone: formData.recipient_timezone,
       personal_message: formData.personal_message.trim() || null,
       sender_name: formData.sender_name.trim() || null,
       theme: formData.theme,
@@ -799,6 +844,22 @@ export default function CreationStudioPage() {
                         <p className="mt-1.5 text-xs text-rose-600 font-medium">{errors.birthday_date}</p>
                       )}
                     </div>
+
+                    <div>
+                      <TimezoneSelect
+                        id="recipient_timezone"
+                        value={formData.recipient_timezone}
+                        onChange={(tz) => {
+                          setFormData({ ...formData, recipient_timezone: tz });
+                          if (errors.recipient_timezone) {
+                            setErrors({ ...errors, recipient_timezone: null });
+                          }
+                        }}
+                        detectedTimezone={detectedTz}
+                        detectionFailed={tzDetectionFailed}
+                        error={errors.recipient_timezone}
+                      />
+                    </div>
                   </div>
 
                   <div className="pt-4 flex items-center justify-between">
@@ -1097,9 +1158,18 @@ export default function CreationStudioPage() {
                           {formData.recipient_name || "My Love"}
                         </span>
                       </h3>
-                      <p className="text-xs text-gray-500 font-medium">
-                        Target Date: {formData.birthday_date || "Upcoming"}
-                      </p>
+                      <div className="flex items-center justify-center gap-2 text-xs text-gray-500 font-medium">
+                        <span>Target Date: {formData.birthday_date || "Upcoming"}</span>
+                        {formData.recipient_timezone && (
+                          <>
+                            <span className="text-gray-300">•</span>
+                            <span className="inline-flex items-center gap-1 text-pink-600 font-normal">
+                              <Globe className="w-3 h-3" />
+                              <span>{formData.recipient_timezone.replace(/_/g, " ")}</span>
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     {formData.personal_message ? (
