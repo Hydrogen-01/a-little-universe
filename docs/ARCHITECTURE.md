@@ -365,3 +365,6 @@ Each theme in `themes.js` defines an `envelope` token group with 12 distinct sty
    - Accessible keyboard controls and ARIA attributes.
 7. **Cache Invalidation Integration**:
    - `SimpleTTLCache` in `cache_service.py` tracks `audio:{slug}` and invalidates immediately whenever a soundtrack is updated, uploaded, toggled, or deleted.
+8. **Secret Edit Key Regeneration & Owner Recovery Architecture**:
+   - **In-App Regeneration Flow (`MyUniversesDashboard.jsx`)**: Authenticated creators can regenerate their secret key directly from the dashboard. The client invokes `POST /api/v1/universes/{slug}/regenerate-token` with the active `X-Edit-Token`. The backend generates a fresh 256-bit token via `secrets.token_urlsafe(32)`, sets `revoked_at` on existing credentials in Neon PostgreSQL, stores only `SHA-256(new_token)`, and returns the raw token and new fragment link (`/create#edit=TOKEN&slug=SLUG`) once. Active `sessionStorage` credentials and local device history are updated in lockstep.
+   - **Administrative Disaster Recovery CLI (`backend/app/scripts/recover_universe_token.py`)**: Designed for forgotten secret keys when creators still possess owner verification. Performs atomic credential rotation in Neon PostgreSQL without data loss, verifying the new token and returning the raw `#edit=` fragment link securely.

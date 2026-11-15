@@ -153,13 +153,36 @@ flowchart LR
 - [x] **Public Catalog API**: Implemented `GET /api/v1/audio/library` returning structured track listings, audio URLs, durations, and license metadata.
 - [x] **Secure Cloudinary MP3 Audio Infrastructure**:
   - Implemented `POST /api/v1/universes/{slug}/audio/signature` generating short-lived upload signatures locked to `resource_type="video"` and scoped folder `universes/{universe_id}/audio/`.
+  - Resolved Cloudinary signature mismatch (`c2adfe1`) by strictly excluding `resource_type` from signed parameter hash per Cloudinary specification.
   - Implemented authoritative server-side verification `POST /api/v1/universes/{slug}/audio/verify` using Cloudinary Admin API with audio duration and format validation.
   - Implemented `PUT /api/v1/universes/{slug}/audio` and `DELETE /api/v1/universes/{slug}/audio` with Cloudinary asset cleanup and `X-Edit-Token` authorization.
 - [x] **Creation Studio Audio Manager**: Built `AudioExperienceManager.jsx` with category filters, inline track previews, master soundtrack enable/disable switch, custom MP3 file uploader with progress tracking, and current soundtrack card.
 - [x] **Studio Integration**: Added "Soundtrack" tab to Creation Studio editor and integrated optional soundtrack setup in Step 5 creation confirmation and Step 4 preview.
 - [x] **Recipient Birthday Audio Player**: Built `BirthdayAudioPlayer.jsx` featuring theme-aware styling, play/pause controls, volume & mute toggles, interactive scrubber seekbar, vinyl spinning animation, mobile collapsible controls, accessible ARIA attributes, and **strict zero-autoplay enforcement** (playback strictly awaits explicit user click).
 - [x] **In-Memory Query Cache Integration**: Added automatic audio cache invalidation (`audio:{slug}`) in `cache_service.py` upon soundtrack updates and deletions.
-- [x] **Automated Audio Test Suite**: Added `backend/tests/test_audio.py` verifying catalog retrieval, signature generation, authorization barriers, and soundtrack CRUD lifecycle.
+- [x] **Secret Edit Key Regeneration & Owner Recovery (`f54d537`)**: Added in-app dual-auth key rotation in `MyUniversesDashboard.jsx` and administrative disaster recovery CLI tool `recover_universe_token.py`.
+- [x] **Automated Audio Test Suite**: Added `backend/tests/test_audio.py` verifying catalog retrieval, signature generation, authorization barriers, and soundtrack CRUD lifecycle (13 passed, 2 skipped in 0.62s).
+- [x] **Frontend Quality & Build**: 0 ESLint errors/warnings; production Vite build passes cleanly (2.20s).
+
+#### Phase 4.2 Confirmed Manual Acceptance Results
+The project owner personally executed and verified all 8 manual browser checks:
+1. Opened the Creation Studio.
+2. Selected built-in music and previewed it successfully.
+3. Uploaded a personal MP3 successfully.
+4. Confirmed the uploaded track appeared as selected.
+5. Opened the public birthday page.
+6. Started playback manually.
+7. Tested pause, volume, mute, and progress controls successfully.
+8. Confirmed the Interactive Love Letter and Photo Gallery continued working correctly.
+
+**Status: 8/8 PASSED.**
+
+#### Known Limitations & Production-Readiness Requirements
+1. **Audio Format Scope**: Platform catalog uses `.m4a` and `.wav`; creator uploads are strictly constrained to `.mp3` format (MIME `audio/mpeg` or `audio/mp3`, max 15MB, max 600 seconds). Future enhancements may add client-side transcoding or broader container support (`.m4a`, `.ogg`).
+2. **Cloudinary Resource Management**: Audio files are indexed under Cloudinary's `video` resource type. Bandwidth and storage track against standard Cloudinary account quotas.
+3. **Zero-Autoplay Guarantee**: Strict browser autoplay policy compliance is enforced; music will never autoplay without a direct recipient gesture.
+4. **Mobile Audio Lifecycle**: On iOS/Android mobile browsers, HTML5 audio playback requires an active tap gesture and may pause when the screen is locked or browser tab is backgrounded.
+5. **Cache Architecture**: Server-side `SimpleTTLCache` operates in-memory on the active process. For future multi-instance production deployments (e.g., Render autoscaling), a distributed Redis instance should back `cache_service.py`.
 
 ---
 

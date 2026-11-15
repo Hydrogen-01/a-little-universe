@@ -69,6 +69,19 @@ These architectural and product decisions are finalized and immutable across all
    - Test suites execute capability-based, isolated CRUD operations with unique random namespaces and guaranteed teardown cleanup, ensuring zero interference with real user universes.
    - Applied database migrations are strictly immutable and forward-only.
 
+10. **Interactive Love Letter & Accessible Modal Polish (Phase 4.1 & Phase 4.1.1)**:
+    - Personal messages unfold through a tactile digital envelope with 3D flap physics, an arpeggiated Web Audio harp chime, glowing stardust particle burst, and calligraphic recipient addressing.
+    - Full keyboard accessibility and focus management: initial focus moves directly to the wax seal button on open, focus is strictly trapped inside the dialog during viewing, and focus automatically restores to the triggering button upon dismissal.
+
+11. **Birthday Audio Experience & Zero-Autoplay Guarantee (Phase 4.2)**:
+    - Dual-source musical atmosphere: curated platform library of 6 ambient tracks (`/audio/library/`) plus personal MP3 uploads (up to 15 MB, 10 min) powered by Cloudinary.
+    - **Strict Zero-Autoplay Guarantee**: In strict compliance with browser autoplay policies and emotional comfort, recipient background audio never starts unprompted. Playback strictly awaits explicit user interaction with the floating player (`BirthdayAudioPlayer.jsx`).
+    - Cascade database lifecycle: 1:1 `UniverseSoundtrack` relationship with automatic asset cleanup on universe deletion.
+
+12. **Secret Edit Key Regeneration & Administrative Owner Recovery (Phase 4.2 Hardening)**:
+    - In-app token rotation for authenticated creators in `MyUniversesDashboard.jsx`: generates a new cryptographically secure 256-bit token, revokes previous credentials, stores only the SHA-256 hash, and emits a single-use private `#edit=` link.
+    - Administrative recovery CLI (`backend/app/scripts/recover_universe_token.py`) for disaster recovery of forgotten keys without deleting or recreating universes or losing media assets.
+
 ---
 
 ## 4. Target Audience & Use Cases
