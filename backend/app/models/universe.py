@@ -110,6 +110,15 @@ class UniverseMedia(Base):
     display_order = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
+    # Cloudinary Structured Metadata (Phase 3.2)
+    cloudinary_public_id = Column(String(255), nullable=True, index=True)
+    secure_url = Column(String(1024), nullable=True)
+    resource_type = Column(String(30), nullable=True)  # 'image', 'video', 'raw'
+    format = Column(String(20), nullable=True)          # 'jpg', 'png', 'webp', etc.
+    bytes = Column(Integer, nullable=True)
+    width = Column(Integer, nullable=True)
+    height = Column(Integer, nullable=True)
+
     universe = relationship("Universe", back_populates="media")
 
     def __repr__(self):

@@ -11,6 +11,7 @@ python-dotenv>=1.2.0
 python-multipart>=0.0.20
 supabase>=2.33.0
 cryptography>=44.0.0
+cloudinary>=1.40.0
 pytest>=8.0.0
 pytest-asyncio>=0.23.0
 httpx>=0.28.0

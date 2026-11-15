@@ -12,8 +12,9 @@ flowchart LR
     P2 --> P21["Phase 2.1: Security Audit & Hardening (Done)"]
     P21 --> P31["Phase 3.1: Neon PostgreSQL Migration (Done)"]
     P31 --> P31A["Phase 3.1A: Migration & Test Audit (Done)"]
-    P31A --> P32["Phase 3.2: Cloudinary Media Constellation (Next)"]
-    P32 --> P4["Phase 4: Dynamic Surprises & Audio"]
+    P31A --> P32A["Phase 3.2A: Cloudinary Backend Foundation (Done)"]
+    P32A --> P32B["Phase 3.2B: Studio & Gallery Frontend (Next)"]
+    P32B --> P4["Phase 4: Dynamic Surprises & Audio"]
     P4 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
 
@@ -79,14 +80,26 @@ flowchart LR
 
 ---
 
-### Phase 3.2: Cloudinary Media Constellation (Next)
-- [ ] Connect Cloudinary account via environment variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`).
-- [ ] Implement backend upload signature generation (`POST /api/v1/universes/{slug}/media/signature`) requiring `X-Edit-Token`.
-- [ ] Support photo uploads (JPEG, PNG, WebP) and background audio tracks (MP3, M4A, OGG).
-- [ ] Organize assets in Cloudinary folder hierarchy: `universes/{universe_id}/media/`.
-- [ ] Build interactive memory gallery and timeline component in recipient view (`/birthday/:slug`).
-- [ ] Add creator media management (upload, captioning, ordering, delete) in `/create#edit=:token`.
-- [ ] Implement cascade deletion of Cloudinary assets upon universe deletion.
+### Phase 3.2A: Cloudinary Backend Integration & Secure Media Foundation (Completed ✅)
+- [x] **SDK & Config**: Installed official Cloudinary Python SDK (`cloudinary>=1.40.0`) and added backend settings with zero secret exposure.
+- [x] **Service Layer**: Created modular `app/services/cloudinary_service.py` for signature generation, asset validation, and folder cleanup.
+- [x] **Signed Upload API**: Implemented `POST /api/v1/universes/{slug}/media/signature` requiring valid `X-Edit-Token`.
+- [x] **MIME Whitelist**: Restricted uploads strictly to approved image formats (`image/jpeg`, `image/png`, `image/webp`).
+- [x] **Scoped Storage**: Locked upload targets to dedicated universe folder structure (`universes/{universe_id}/media/`).
+- [x] **Authoritative Server Validation**: Implemented `POST /api/v1/universes/{slug}/media/verify` querying Cloudinary Admin API server-to-server to prevent forged metadata.
+- [x] **Forward-Only Database Migration**: Created and applied new Alembic migration `3f6d1b95919e` adding Cloudinary metadata fields to `universe_media` on Neon PostgreSQL and SQLite.
+- [x] **Public Gallery API**: Implemented `GET /api/v1/universes/{slug}/media` for public recipient view.
+- [x] **Automated Security Tests**: Added `backend/tests/test_cloudinary_media.py` covering config, signatures, token auth, MIME validation, cross-universe rejection, and mock persistence.
+- [x] **Live Cloudinary Verification**: Successfully verified real signed upload, server-side retrieval, and teardown cleanup against live Cloudinary infrastructure.
+
+---
+
+### Phase 3.2B: Creation Studio & Recipient Gallery Frontend (Next)
+- [ ] Add visual photo uploader component to Creation Studio (`/create`).
+- [ ] Connect client-side signed upload flow using `/media/signature` and direct Cloudinary dispatch.
+- [ ] Implement upload progress bar, thumbnail preview, and photo captioning.
+- [ ] Build interactive memory gallery and constellation photo timeline in recipient view (`/birthday/:slug`).
+- [ ] Implement creator photo management (caption editing, reordering, deletion) with `X-Edit-Token`.
 
 ---
 

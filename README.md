@@ -3,7 +3,7 @@
 > *"Every person deserves their own little universe."*  
 > **Created by Sudip Saha**
 
-[![Status: Phase 3.1 Complete](https://img.shields.io/badge/Status-Phase%203.1%20Complete-emerald.svg)](docs/DEVELOPMENT_ROADMAP.md)
+[![Status: Phase 3.2A Complete](https://img.shields.io/badge/Status-Phase%203.2A%20Complete-emerald.svg)](docs/DEVELOPMENT_ROADMAP.md)
 [![License: Private](https://img.shields.io/badge/License-Proprietary-purple.svg)]()
 
 ---
@@ -43,10 +43,11 @@ Designed with an aesthetic of **dreamy romantic minimalism**, the platform combi
 - **Pydantic v2** validation & Pydantic Settings
 - **asyncpg** PostgreSQL driver with SSL mode normalization
 - **aiosqlite** SQLite driver for local offline testing
+- **cloudinary** Official Python SDK for signed uploads and asset verification
 
 ### Cloud & Infrastructure
 - **Database**: Neon Serverless PostgreSQL (`a-little-universe`, connection pooling)
-- **Media Storage**: Cloudinary (Dedicated account; Phase 3.2 roadmap)
+- **Media Storage**: Cloudinary (Direct client signed uploads, server-side asset verification)
 - **Deployment**: Vercel (Frontend) & Render (Backend)
 
 ---

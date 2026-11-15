@@ -161,29 +161,36 @@ erDiagram
     }
 ```
 
-### 4.3. Cloudinary Integration Architecture (Phase 3.2 Blueprint)
+### 4.3. Cloudinary Integration Architecture (Phase 3.2A Implemented Foundation)
 
-Media preservation is a core product promise. The media architecture for Phase 3.2 connects the existing `UniverseMedia` entity with Cloudinary:
+Media preservation is a core product promise. The media architecture connects `universe_media` with Cloudinary for secure asset storage and accelerated CDN delivery:
 
-1. **Required Environment Variables**:
+1. **Backend-Only Environment Variables**:
    ```bash
    CLOUDINARY_CLOUD_NAME=your_cloud_name
    CLOUDINARY_API_KEY=your_api_key
    CLOUDINARY_API_SECRET=your_api_secret
    ```
-2. **Target Media Types**:
-   - `photo`: Relationship photographs, memory snapshots (formats: `image/jpeg`, `image/png`, `image/webp`).
-   - `audio`: Ambient romantic background songs and melodic chimes (formats: `audio/mpeg`, `audio/mp4`, `audio/ogg`).
-3. **Storage Hierarchy & Naming Convention**:
-   - Cloudinary Folder: `universes/{universe_id}/media/`
-   - Public ID: `universes/{universe_id}/media/{media_id}_{timestamp}`
-   - Guarantees strict multi-tenant asset isolation and easy batch management per universe.
-4. **Security & Authorization Model**:
-   - **Signed Upload Signatures**: Backend generates time-limited HMAC signatures (`POST /api/v1/universes/{slug}/media/signature`).
-   - **Creator Verification**: The backend strictly validates `X-Edit-Token` before issuing upload credentials or creating media records.
-   - **Zero Public Uploads**: Unsigned uploads are strictly disabled in Cloudinary upload presets.
+   - Managed securely via `app/config.py` with zero client-side exposure.
+   - `Settings.get_masked_cloudinary_config()` redacts API keys and completely suppresses `CLOUDINARY_API_SECRET`.
+2. **Approved Image Formats**:
+   - Strictly restricted to `image/jpeg`, `image/png`, `image/webp`.
+   - Extensions whitelist: `.jpg`, `.jpeg`, `.png`, `.webp`.
+   - Audio tracks (ambient melodies) will follow in Phase 4.
+3. **Storage Hierarchy & Scoped Isolation**:
+   - Cloudinary Folder: `universes/{universe_id}/media`
+   - Generated Asset Name: `{media_id}_{timestamp}`
+   - Full Scoped Public ID: `universes/{universe_id}/media/{media_id}_{timestamp}`
+   - Guarantees strict multi-tenant isolation and prevents cross-universe access.
+4. **Signed Upload Flow & Resource Validation**:
+   - **Step 1 — Signature Request**: Creator sends `POST /api/v1/universes/{slug}/media/signature` with `X-Edit-Token` and `mime_type`. Server verifies token and returns signed params (`signature`, `timestamp`, `folder`, `public_id`, `api_key`, `cloud_name`).
+   - **Step 2 — Direct Upload**: Client dispatches `multipart/form-data` directly to Cloudinary upload endpoint without routing heavy image bytes through the FastAPI application server.
+   - **Step 3 — Server Verification & Registration**: Creator posts `POST /api/v1/universes/{slug}/media/verify` with `public_id`. The server verifies that the public ID strictly belongs to that universe and queries Cloudinary Admin API server-to-server (`cloudinary.api.resource`) to validate MIME format, dimensions, byte size, and HTTPS secure URL before writing the `universe_media` record.
 5. **Cascade Deletion Lifecycle**:
-   - When a creator deletes their universe (`DELETE /api/v1/universes/{slug}`), the backend triggers a background task or synchronous call to Cloudinary Admin API (`api.delete_resources_by_prefix(f"universes/{universe_id}/")`) before removing records from `universes` and `universe_media`.
+   - When a universe is deleted (`DELETE /api/v1/universes/{slug}`), the backend invokes `delete_universe_media_folder(universe.id)` which removes all Cloudinary assets and deletes the folder before deleting database rows.
+6. **Implementation Limitations (Phase 3.2A)**:
+   - Backend service layer and secure endpoints are fully operational.
+   - Frontend gallery UI and visual upload component in Creation Studio will be implemented in Phase 3.2B.
 
 ### 4.4. Alembic Migration Immutability & Forward-Only Policy (Phase 3.1A)
 
@@ -229,6 +236,9 @@ Running integration tests against a shared serverless database tier requires str
 | `PUT` | `/api/v1/universes/{slug}` | Update universe content & theme | **Yes (`X-Edit-Token`)** |
 | `DELETE` | `/api/v1/universes/{slug}` | Permanently delete universe and credentials | **Yes (`X-Edit-Token`)** |
 | `POST` | `/api/v1/universes/{slug}/regenerate-token` | Revoke current token and generate new fragment link | **Yes (`X-Edit-Token`)** |
+| `POST` | `/api/v1/universes/{slug}/media/signature` | Generate signed Cloudinary upload params for approved images | **Yes (`X-Edit-Token`)** |
+| `POST` | `/api/v1/universes/{slug}/media/verify` | Server-verify uploaded Cloudinary asset and persist media record | **Yes (`X-Edit-Token`)** |
+| `GET` | `/api/v1/universes/{slug}/media` | List published media gallery for public recipient view | No |
 
 ---
 

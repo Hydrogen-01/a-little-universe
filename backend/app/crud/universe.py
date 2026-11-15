@@ -3,12 +3,14 @@ import secrets
 import hashlib
 import hmac
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from typing import Optional, Tuple, List
+import uuid
 from sqlalchemy import select, and_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.universe import Universe, UniverseEditCredential
+from app.models.universe import Universe, UniverseEditCredential, UniverseMedia
 from app.schemas.universe import UniverseCreate, UniverseUpdate
+from app.services.cloudinary_service import delete_universe_media_folder
 
 
 def generate_secure_token() -> str:
@@ -131,9 +133,56 @@ async def update_universe(
 
 
 async def delete_universe(db: AsyncSession, universe: Universe) -> None:
-    """Delete universe and cascade to credentials and media."""
+    """Delete universe, trigger Cloudinary asset folder deletion, and cascade DB entities."""
+    # Attempt Cloudinary folder cleanup safely
+    try:
+        delete_universe_media_folder(universe.id)
+    except Exception:
+        pass
+
     await db.delete(universe)
     await db.commit()
+
+
+async def create_universe_media(
+    db: AsyncSession,
+    universe_id: uuid.UUID,
+    metadata: dict,
+    caption: Optional[str] = None,
+    display_order: int = 0,
+) -> UniverseMedia:
+    """Persist verified Cloudinary media record associated with a universe."""
+    media = UniverseMedia(
+        universe_id=universe_id,
+        media_type="photo",
+        storage_path=metadata["secure_url"],
+        cloudinary_public_id=metadata["cloudinary_public_id"],
+        secure_url=metadata["secure_url"],
+        resource_type=metadata.get("resource_type", "image"),
+        format=metadata.get("format"),
+        bytes=metadata.get("bytes"),
+        width=metadata.get("width"),
+        height=metadata.get("height"),
+        caption=caption.strip() if caption else None,
+        display_order=display_order,
+    )
+    db.add(media)
+    await db.commit()
+    await db.refresh(media)
+    return media
+
+
+async def get_universe_media_list(
+    db: AsyncSession, universe_id: uuid.UUID
+) -> List[UniverseMedia]:
+    """Retrieve all media assets belonging to a universe sorted by display order."""
+    stmt = (
+        select(UniverseMedia)
+        .where(UniverseMedia.universe_id == universe_id)
+        .order_by(UniverseMedia.display_order.asc(), UniverseMedia.created_at.asc())
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
 
 
 async def regenerate_edit_token(

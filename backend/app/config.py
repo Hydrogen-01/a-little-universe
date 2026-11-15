@@ -70,6 +70,20 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
 
+    # Cloudinary Media Configuration
+    CLOUDINARY_CLOUD_NAME: Optional[str] = Field(
+        default=None,
+        validation_alias="CLOUDINARY_CLOUD_NAME",
+    )
+    CLOUDINARY_API_KEY: Optional[str] = Field(
+        default=None,
+        validation_alias="CLOUDINARY_API_KEY",
+    )
+    CLOUDINARY_API_SECRET: Optional[str] = Field(
+        default=None,
+        validation_alias="CLOUDINARY_API_SECRET",
+    )
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v):
@@ -112,6 +126,45 @@ class Settings(BaseSettings):
             return self.raw_database_url
         except Exception:
             return "[masked]"
+
+    @property
+    def is_cloudinary_configured(self) -> bool:
+        """Check whether all required Cloudinary credentials are provided and non-empty."""
+        return bool(
+            self.CLOUDINARY_CLOUD_NAME
+            and self.CLOUDINARY_CLOUD_NAME.strip()
+            and self.CLOUDINARY_API_KEY
+            and self.CLOUDINARY_API_KEY.strip()
+            and self.CLOUDINARY_API_SECRET
+            and self.CLOUDINARY_API_SECRET.strip()
+        )
+
+    def validate_cloudinary_configuration(self) -> None:
+        """Verify that Cloudinary credentials are fully configured, raising a safe exception if not."""
+        missing = []
+        if not self.CLOUDINARY_CLOUD_NAME or not self.CLOUDINARY_CLOUD_NAME.strip():
+            missing.append("CLOUDINARY_CLOUD_NAME")
+        if not self.CLOUDINARY_API_KEY or not self.CLOUDINARY_API_KEY.strip():
+            missing.append("CLOUDINARY_API_KEY")
+        if not self.CLOUDINARY_API_SECRET or not self.CLOUDINARY_API_SECRET.strip():
+            missing.append("CLOUDINARY_API_SECRET")
+
+        if missing:
+            raise ValueError(f"Cloudinary media configuration incomplete. Missing: {', '.join(missing)}")
+
+    def get_masked_cloudinary_config(self) -> dict:
+        """Return a sanitized dictionary for diagnostics with zero secret exposure."""
+        api_key_masked = None
+        if self.CLOUDINARY_API_KEY and len(self.CLOUDINARY_API_KEY) >= 4:
+            api_key_masked = f"{self.CLOUDINARY_API_KEY[:4]}***"
+        elif self.CLOUDINARY_API_KEY:
+            api_key_masked = "***"
+
+        return {
+            "cloud_name": self.CLOUDINARY_CLOUD_NAME,
+            "api_key": api_key_masked,
+            "configured": self.is_cloudinary_configured,
+        }
 
 
 settings = Settings()

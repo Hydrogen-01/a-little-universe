@@ -43,7 +43,7 @@ These architectural and product decisions are finalized and immutable across all
 4. **Persistent Media Storage**:
    - All uploaded photographs, audio tracks, and custom assets remain safely preserved in cloud storage until explicitly deleted by the creator.
    - Primary database tier is powered by **Neon PostgreSQL** (serverless async connection pooling).
-   - High-performance asset delivery and media storage is slated for **Cloudinary** (Phase 3.2), with scoped folder hierarchies (`universes/{universe_id}/media/`) and signed upload authorizations.
+   - High-performance asset delivery and media storage is powered by **Cloudinary** (Phase 3.2A backend integration), with scoped folder hierarchies (`universes/{universe_id}/media/`), signed upload authorizations, and server-side metadata validation.
 
 5. **Creator Attribution**:
    - Every public page, footer, and branding element carries clear attribution: *"Created by Sudip Saha"*.
