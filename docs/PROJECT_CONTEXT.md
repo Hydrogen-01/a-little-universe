@@ -87,6 +87,16 @@ These architectural and product decisions are finalized and immutable across all
     - Automatic annual rollover for birthdays that have already passed in the current calendar year.
     - February 29 leap-day birthdays observe celebration on March 1 in non-leap years.
 
+14. **Strict Media Type Isolation & Creator Studio Persistence Integrity (Critical Bugfix)**:
+    - **Polymorphic Media Repository**: The `universe_media` database table acts as a shared repository for both photos and audio assets, differentiated by the `media_type` column (`"photo"` vs `"audio"`).
+    - **Strict Query Isolation**: Photo listings (`get_universe_media_list`) strictly default to `media_type="photo"`. Audio assets are queried exclusively through dedicated soundtrack endpoints (`/audio`).
+    - **Endpoint Guardrails**: Photo mutation and deletion endpoints (`PATCH` / `DELETE /api/v1/universes/{slug}/media/{media_id}`) strictly reject non-photo media with HTTP 400 Bad Request, preventing accidental deletion of soundtracks.
+    - **Decoupled Deletion Lifecycle**: Photo deletions never touch soundtrack associations or clear `uploaded_media_id`.
+    - **Transactional Safe Replacement**: Uploading or switching audio tracks validates and commits the new Cloudinary asset before deleting any obsolete asset, preventing data loss on failed uploads.
+    - **Client-Side Defense**: Frontend components (`CreationStudioPage.jsx`, `MediaManager.jsx`, `MemoryGallery.jsx`) strictly filter media arrays to `item.media_type === "photo"`.
+    - **Session & In-Tab Recovery**: The Creation Studio retains public slug query parameters (`/create?slug=PUBLIC_SLUG`) upon reload, maintains session tokens in `sessionStorage`, tracks in-tab recovery via `alu_active_edit_slug`, and preserves wizard step and tab state across reloads with an omnipresent Save Changes action.
+    - **Production Restoration (`kuheli-birthday-02c7`)**: Restored the verified production soundtrack ("Khat Navjot Ahuja 128 Kbps") linked to Cloudinary asset `audio_7a1cf4ac_1794773075` with exactly 11 confirmed photos; preserved three historical Cloudinary audio assets pending separate administrative cleanup.
+
 ---
 
 ## 4. Target Audience & Use Cases

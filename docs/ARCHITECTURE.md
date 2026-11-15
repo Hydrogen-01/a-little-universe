@@ -131,6 +131,8 @@ To ensure that editing access is strictly capability-based without creating user
 erDiagram
     universes ||--o{ universe_edit_credentials : has
     universes ||--o{ universe_media : contains
+    universes ||--o| universe_soundtracks : configures
+    universe_media ||--o| universe_soundtracks : referenced_by
 
     universes {
         uuid id PK
@@ -156,11 +158,33 @@ erDiagram
     universe_media {
         uuid id PK
         uuid universe_id FK "Cascade Delete, Indexed"
-        string media_type "photo | audio"
+        string media_type "photo | audio, Indexed"
         string storage_path
         string caption
         int display_order
+        string cloudinary_public_id "Nullable, Indexed"
+        string secure_url
+        string resource_type "image | video"
+        string format "jpg, png, webp, mp3"
+        int bytes
+        int width "Nullable"
+        int height "Nullable"
+        float duration "Nullable"
         timestamp created_at
+    }
+
+    universe_soundtracks {
+        uuid id PK
+        uuid universe_id FK "Cascade Delete, UK"
+        string audio_source "builtin | upload"
+        string builtin_track_id "Nullable"
+        uuid uploaded_media_id FK "Nullable, references universe_media"
+        string title "Not Null"
+        string artist "Nullable"
+        float duration_seconds "Nullable"
+        boolean is_enabled "Default True"
+        timestamp created_at
+        timestamp updated_at
     }
 ```
 
@@ -368,6 +392,60 @@ Each theme in `themes.js` defines an `envelope` token group with 12 distinct sty
 8. **Secret Edit Key Regeneration & Owner Recovery Architecture**:
    - **In-App Regeneration Flow (`MyUniversesDashboard.jsx`)**: Authenticated creators can regenerate their secret key directly from the dashboard. The client invokes `POST /api/v1/universes/{slug}/regenerate-token` with the active `X-Edit-Token`. The backend generates a fresh 256-bit token via `secrets.token_urlsafe(32)`, sets `revoked_at` on existing credentials in Neon PostgreSQL, stores only `SHA-256(new_token)`, and returns the raw token and new fragment link (`/create#edit=TOKEN&slug=SLUG`) once. Active `sessionStorage` credentials and local device history are updated in lockstep.
    - **Administrative Disaster Recovery CLI (`backend/app/scripts/recover_universe_token.py`)**: Designed for forgotten secret keys when creators still possess owner verification. Performs atomic credential rotation in Neon PostgreSQL without data loss, verifying the new token and returning the raw `#edit=` fragment link securely.
+
+### 8.2. Media Isolation & Persistence Integrity Architecture (Critical Bugfix)
+
+#### 1. Root-Cause Analysis: The 12th Photo & Inconsistent Persistence Defect
+During Phase 4.2 testing on existing universes with 11 photos, creators observed an unexpected 12th photo item in the studio gallery. Deleting this phantom item caused the soundtrack to vanish upon reload, leading to an inconsistent flip-flop:
+- `12 photos + soundtrack present`, OR
+- `11 photos + soundtrack missing`.
+
+**Root Cause**:
+1. The `universe_media` table is polymorphic, housing both photo uploads (`media_type="photo"`) and custom MP3 audio tracks (`media_type="audio"`).
+2. The CRUD helper `get_universe_media_list(universe_id)` queried `UniverseMedia.universe_id == universe_id` with **no filter on `media_type`**.
+3. Consequently, `GET /api/v1/universes/{slug}/media` returned 11 photos + 1 audio record = 12 items.
+4. The frontend media manager rendered the audio record as a broken/placeholder photo card.
+5. When the creator clicked delete on the 12th card, `DELETE /api/v1/universes/{slug}/media/{media_id}` deleted the underlying audio row and set `UniverseSoundtrack.uploaded_media_id = None`.
+6. Subsequent reloads restored the 11 photos but left the soundtrack unlinked.
+
+#### 2. Architectural Resolution & Isolation Invariants
+To permanently guarantee data integrity across both media types:
+
+1. **Strict Query Type Filtering**:
+   - `get_universe_media_list(db, universe_id, media_type="photo")` strictly defaults to filtering by `UniverseMedia.media_type == media_type`.
+   - Audio records are strictly isolated from photo gallery endpoints and queries.
+2. **Endpoint Validation Guardrails**:
+   - `DELETE /api/v1/universes/{slug}/media/{media_id}` verifies that the target media item has `media_type == "photo"`. If an audio ID is supplied, the API aborts with `HTTP 400 Bad Request ("Only photo media items can be deleted via this endpoint")`.
+   - `PATCH /api/v1/universes/{slug}/media/{media_id}` similarly verifies `media_type == "photo"`, rejecting audio caption updates.
+3. **Decoupled Deletion Lifecycles**:
+   - In `delete_universe_media`, soundtrack foreign key unlinking (`soundtrack.uploaded_media_id = None`) executes **only if `media_type == "audio"`**.
+   - Deleting a photo never touches or nullifies soundtrack configuration.
+4. **Transactional Safe Replacement**:
+   - Audio update and upload flows (`PUT /{slug}/audio` and `POST /{slug}/audio/verify`) commit the new track record to the database **before** issuing Cloudinary deletion requests for the replaced asset.
+   - If Cloudinary verification or database writes fail, the existing soundtrack record and cloud asset remain completely untouched.
+5. **Multi-Layer Frontend Defensive Filtering**:
+   - `CreationStudioPage.jsx`: `getUniverseMedia`, `handleMediaUploaded`, and `handleMediaUpdated` defensively filter incoming arrays with `item.media_type === "photo"`.
+   - `MediaManager.jsx`: Filters `safeMediaList` for `item.media_type === "photo"`.
+   - `MemoryGallery.jsx`: Recipient gallery strictly filters `photoList` to photos only.
+6. **Cloudinary Resource Type Enforcement**:
+   - All Cloudinary API invocations explicitly specify the exact resource type:
+     - Photos: `resource_type="image"`
+     - Audio: `resource_type="video"`
+7. **Orphaned Media Scrubber Tooling**:
+   - Created standalone utility `backend/app/scripts/cleanup_orphaned_media.py` which scans `UniverseMedia` records where `media_type="audio"` not linked to any active `UniverseSoundtrack` row and performs safe reconciliation without risking active photos or active tracks.
+8. **Automated Regression Test Suite**:
+   - Authored `backend/tests/test_media_isolation_regression.py` covering 6 deterministic tests:
+     - `test_a_photo_deletion_does_not_affect_soundtrack`: Deleting photos leaves uploaded MP3 soundtrack linked and playable.
+     - `test_b_audio_upload_does_not_increment_photo_count`: Uploading an MP3 does not increase photo count from 11 to 12.
+     - `test_c_combined_operations_persistence`: Deleting photos, updating captions, reordering, and switching soundtracks maintain full integrity simultaneously.
+     - `test_d_failed_audio_replacement_preserves_assets`: Failed replacements preserve original assets without premature deletion.
+     - `test_e_dashboard_persistence_simulation`: Multi-step save, reload, and navigation cycles preserve both 11 photos and active soundtrack.
+     - `test_f_strict_isolation_and_security`: Rejection of audio IDs on photo endpoints with HTTP 400.
+9. **Production State & Verification (`kuheli-birthday-02c7`)**:
+   - Target universe: `kuheli-birthday-02c7` (ID: `7c943a08-c4f2-484e-b553-9593b7aa5cc1`).
+   - Neon PostgreSQL restored: Exactly 11 photos present; soundtrack configured with `title = "Khat Navjot Ahuja 128 Kbps"`, `audio_source = "upload"`, `is_enabled = True`, linked to `UniverseMedia` record `828bc575-3999-42de-82f5-4ce17d7e0ac0` and Cloudinary asset `audio_7a1cf4ac_1794773075`.
+   - Verified active HTTPS streaming: HTTP 200, 4,763,554 bytes, `audio/mpeg`.
+   - Three older Cloudinary audio assets (`audio_249312c4_1794771926`, `audio_04e3ef60_1794772816`, `audio_034785de_1794776937`) intentionally preserved untouched pending separate administrative review.
 
 ---
 

@@ -17,7 +17,8 @@ flowchart LR
     P32B --> P33["Phase 3.3: Creator Dashboard & Performance (Done)"]
     P33 --> P41["Phase 4.1: Interactive Love Letter Experience (Done)"]
     P41 --> P42["Phase 4.2: Birthday Audio Experience (Done)"]
-    P42 --> P43["Phase 4.3: Countdown Celebration & Interactive Polish (Next)"]
+    P42 --> P421["Critical Bugfix: Media Integrity & Editor Persistence (Done)"]
+    P421 --> P43["Phase 4.3: Countdown Celebration & Interactive Polish (Next)"]
     P43 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
 
@@ -186,9 +187,48 @@ The project owner personally executed and verified all 8 manual browser checks:
 
 ---
 
-### Phase 4.3: Countdown Celebration & Interactive Polish (Planned — Implementation Paused for Critical Editing Bugfix)
+### Critical Bugfix: Media Data-Integrity, Strict Isolation & Creation Studio Persistence (Completed ✅)
+
+#### Background & Root-Cause Diagnosis
+During live verification of existing universes, creators encountered an unexpected 12th photo card in universes configured with 11 photos. Deleting this phantom card caused the selected soundtrack to vanish upon reload, leading to an unstable flip-flop (12 photos with audio, or 11 photos without audio). Furthermore, reloading `/create` reset the editor wizard to Step 1 because client-side URL scrubbing stripped both the secret fragment and public slug.
+
+**Confirmed Root Causes**:
+1. **Polymorphic Table Query Leak**: `UniverseMedia` stores both photos (`media_type="photo"`) and custom audio (`media_type="audio"`). The backend function `get_universe_media_list` queried `UniverseMedia.universe_id == universe_id` without filtering on `media_type`. Consequently, the uploaded MP3 was included in photo listings, appearing as a 12th photo card.
+2. **Coupled Deletion Side-Effect**: Deleting the unexpected 12th card invoked `DELETE /api/v1/universes/{slug}/media/{id}`, which deleted the audio row from `UniverseMedia` and set `UniverseSoundtrack.uploaded_media_id = None`.
+3. **Studio Reload Context Loss**: The studio scrubbed `/create#edit=TOKEN&slug=SLUG` down to `/create`, leaving no recovery pointer on page refresh.
+
+#### Implementation Summary
+
+- [x] **Commit `47df190` — Session Recovery & Omnipresent Save**:
+  - Preserved public slug in URL as `/create?slug=PUBLIC_SLUG` after scrubbing secret token fragment.
+  - Kept secret tokens strictly in `sessionStorage` (`alu_edit_token_<slug>`) and transmitted them only via secure `X-Edit-Token` headers.
+  - Added tab-scoped recovery pointer `alu_active_edit_slug` in `creatorHistoryService.js`.
+  - Persisted wizard step and active tab in component state, restoring exact position on reload.
+  - Added omnipresent floating "Save Changes" button accessible from any step or tab.
+- [x] **Commit `93231a3` — Safe Cloudinary Replacement & Lifecycle Protection**:
+  - Differentiated Cloudinary resource types (`resource_type="image"` for photos, `resource_type="video"` for audio).
+  - Implemented transactional safe replacement: new audio assets are verified and saved in Neon PostgreSQL before old assets are deleted from Cloudinary.
+  - Authored orphaned media reconciliation script `backend/app/scripts/cleanup_orphaned_media.py`.
+  - Authored automated lifecycle test suite `backend/tests/test_media_lifecycle.py` (5/5 tests passed).
+- [x] **Commit `91e6c98` — Strict Isolation Between Photos and Audio Across API & UI**:
+  - Updated `get_universe_media_list` to enforce `media_type="photo"` by default.
+  - Updated `delete_universe_media` to only clear `soundtrack.uploaded_media_id` if `media_type == "audio"`. Photo deletion never clears soundtrack associations.
+  - Added type guard in `DELETE` and `PATCH /media/{media_id}`, rejecting non-photo IDs with `HTTP 400 Bad Request`.
+  - Enforced client-side filtering in `CreationStudioPage.jsx`, `MediaManager.jsx`, and `MemoryGallery.jsx` (`item.media_type === "photo"`).
+  - Authored comprehensive regression suite `backend/tests/test_media_isolation_regression.py` covering Tests A through F (6/6 passed).
+- [x] **Live Neon Production Restoration & Manual Verification (`kuheli-birthday-02c7`)**:
+  - Target universe: `kuheli-birthday-02c7` (ID: `7c943a08-c4f2-484e-b553-9593b7aa5cc1`).
+  - Restored `UniverseMedia` audio row (`828bc575-3999-42de-82f5-4ce17d7e0ac0`) linked to Cloudinary asset `audio_7a1cf4ac_1794773075`.
+  - Linked `UniverseSoundtrack` with `title = "Khat Navjot Ahuja 128 Kbps"`, `audio_source = "upload"`, `is_enabled = True`.
+  - Verified live API and audio streaming: exactly 11 photos, active soundtrack stream (4,763,554 bytes, `audio/mpeg`).
+  - Preserved three older Cloudinary audio assets (`audio_249312c4_1794771926`, `audio_04e3ef60_1794772816`, `audio_034785de_1794776937`) pending separate administrative review.
+  - Project owner confirmed manual acceptance in browser: exactly 11 photos present, soundtrack enabled and playing, browser reload preserves editing context and all assets.
+
+---
+
+### Phase 4.3: Countdown Celebration & Interactive Polish (Planned — Ready to Resume ✅)
 > [!NOTE]
-> Phase 4.3 pre-implementation audit and architectural planning are complete. Active code changes and migrations are temporarily paused pending a critical existing-universe editing and persistence bugfix.
+> Critical media data-integrity, photo/audio isolation, and editor reload persistence have been fully resolved, tested, and verified in production. Phase 4.3 is now unblocked and ready for implementation.
 
 #### Approved Product Decisions (Task 1: Countdown Engine)
 1. **Decision A — Stored Recipient Timezone (Option 3)**:
