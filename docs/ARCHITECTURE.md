@@ -343,6 +343,7 @@ Each theme in `themes.js` defines an `envelope` token group with 12 distinct sty
    - Asset inspection & verification: `cloudinary.api.resource(public_id, resource_type="video")`.
    - Asset destruction on delete: `cloudinary.uploader.destroy(public_id, resource_type="video")`.
    - Folder isolation: `universes/{universe_id}/audio/`.
+   - Signature parameters: strictly signs `folder`, `public_id`, and `timestamp`, excluding `file`, `api_key`, `resource_type`, and `signature` per Cloudinary upload signature specifications.
 4. **Authoritative Server Verification**:
    - Client upload signatures are strictly signed on the backend requiring `X-Edit-Token`.
    - Post-upload, `POST /api/v1/universes/{slug}/audio/verify` queries the Cloudinary Admin API server-to-server to inspect the real file size, format (`mp3`), and duration ($< 600\text{s}$) before persisting the record in the database.

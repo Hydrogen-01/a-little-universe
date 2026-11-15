@@ -165,7 +165,6 @@ def generate_audio_upload_signature(
     params_to_sign = {
         "folder": folder,
         "public_id": asset_name,
-        "resource_type": "video",
         "timestamp": timestamp,
     }
 

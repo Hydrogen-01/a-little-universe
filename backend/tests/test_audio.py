@@ -134,6 +134,18 @@ async def test_universe_audio_lifecycle():
                 assert sig_data["resource_type"] == "video"
                 assert "audio" in sig_data["folder"]
 
+                # Verify signature matches Cloudinary specification (excluding resource_type)
+                import cloudinary.utils
+                expected_sig = cloudinary.utils.api_sign_request(
+                    {
+                        "folder": sig_data["folder"],
+                        "public_id": sig_data["public_id"],
+                        "timestamp": sig_data["timestamp"],
+                    },
+                    "test-secret",
+                )
+                assert sig_data["signature"] == expected_sig
+
             # 10. Delete / clear soundtrack
             del_resp = await client.delete(
                 f"/api/v1/universes/{slug}/audio",
