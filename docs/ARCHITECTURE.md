@@ -310,8 +310,12 @@ Each theme in `themes.js` defines an `envelope` token group with 12 distinct sty
 - `parchmentBg`, `parchmentBorder`: Inner letter texture and borders.
 - `letterHeader`, `letterBody`, `letterMuted`, `signature`: Typography colors matching theme palettes.
 
-### 4. Accessibility & Motion Preferences
+### 4. Accessibility & Modal Focus Management (Phase 4.1.1)
 - Semantic `role="dialog"`, `aria-modal="true"`, and descriptive `aria-label`.
+- **Initial Focus Management**: Captures triggering element (`previousActiveElementRef`) upon modal open and shifts keyboard focus directly to the interactive wax seal button via `requestAnimationFrame`.
+- **Modal Focus Trap**: Coordinated `handleKeyDown` captures `Tab` / `Shift+Tab`, calculating visible, non-disabled interactive elements and strictly cycling focus inside `dialogRef` without background leakage.
+- **Focus Restoration**: On modal unmount or exit, `restoreFocus` safely returns keyboard focus to the exact triggering element that launched the modal.
 - Wax seal operates as a keyboard-accessible button (`tabIndex={0}`, responds to `Enter` and `Space`).
-- `Escape` key closes the modal or reseals the envelope.
+- `Escape` key closes the modal or reseals the envelope with `stopPropagation()`.
 - `prefers-reduced-motion` detection bypasses the 3D flap swing and particle burst, fading immediately into the open letter.
+- Standalone preview mode is completely excluded from focus trapping and focus restoration to protect parent page navigation.

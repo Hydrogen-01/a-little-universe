@@ -84,6 +84,26 @@ export default function InteractiveLoveLetter({
   const [particles, setParticles] = useState([]);
   const [audioMuted, setAudioMuted] = useState(false);
   const sealButtonRef = useRef(null);
+  const dialogRef = useRef(null);
+  const previousActiveElementRef = useRef(null);
+
+  // Restore focus to original trigger element upon modal dismissal
+  const restoreFocus = useCallback(() => {
+    if (standalone) return;
+    const trigger = previousActiveElementRef.current;
+    if (trigger && typeof trigger.focus === "function") {
+      previousActiveElementRef.current = null;
+      requestAnimationFrame(() => {
+        try {
+          if (typeof document !== "undefined" && document.contains(trigger)) {
+            trigger.focus();
+          }
+        } catch {
+          // Safe fallback if trigger element is no longer focusable
+        }
+      });
+    }
+  }, [standalone]);
 
   // Reseal Letter to allow repeating the experience
   const handleReseal = useCallback(() => {
@@ -92,8 +112,13 @@ export default function InteractiveLoveLetter({
     setLetterState("sealed");
     setTimeout(() => {
       setIsTransitioning(false);
+      if (!standalone) {
+        requestAnimationFrame(() => {
+          sealButtonRef.current?.focus();
+        });
+      }
     }, 400);
-  }, [isTransitioning]);
+  }, [isTransitioning, standalone]);
 
   // Break Wax Seal & Trigger Unfolding
   const handleBreakSeal = useCallback(() => {
@@ -139,22 +164,102 @@ export default function InteractiveLoveLetter({
     }, 1100);
   }, [isTransitioning, letterState, audioMuted, prefersReducedMotion]);
 
-  // Handle ESC key to close modal or reseal
+  // Initial focus management: capture trigger & move focus to wax seal button
   useEffect(() => {
+    if (!isOpen || standalone) return;
+
+    if (typeof document !== "undefined" && document.activeElement && !previousActiveElementRef.current) {
+      previousActiveElementRef.current = document.activeElement;
+    }
+
+    const frameId = requestAnimationFrame(() => {
+      if (sealButtonRef.current && typeof sealButtonRef.current.focus === "function") {
+        sealButtonRef.current.focus();
+      } else if (dialogRef.current && typeof dialogRef.current.focus === "function") {
+        dialogRef.current.focus();
+      }
+    });
+
+    return () => cancelAnimationFrame(frameId);
+  }, [isOpen, standalone]);
+
+  // Focus restoration on unmount / exit
+  useEffect(() => {
+    if (standalone) return;
+    return () => {
+      restoreFocus();
+    };
+  }, [standalone, restoreFocus]);
+
+  // Keep latest state in ref to avoid rebinding window event listener
+  const keyStateRef = useRef({ letterState, standalone, onClose, handleReseal });
+  useEffect(() => {
+    keyStateRef.current = { letterState, standalone, onClose, handleReseal };
+  });
+
+  // Coordinated keyboard management: Escape handling & Modal Focus Trap
+  useEffect(() => {
+    if (!isOpen) return;
+
     const handleKeyDown = (e) => {
+      const { letterState: curState, standalone: isStandalone, onClose: curOnClose, handleReseal: curReseal } = keyStateRef.current;
+
+      // Escape key handling
       if (e.key === "Escape") {
-        if (letterState === "open" && standalone) {
-          handleReseal();
-        } else if (onClose) {
-          onClose();
+        e.preventDefault();
+        e.stopPropagation();
+        if (curState === "open" && isStandalone) {
+          curReseal();
+        } else if (curOnClose) {
+          curOnClose();
+        }
+        return;
+      }
+
+      // Modal focus trap (active only in modal dialog mode)
+      if (e.key === "Tab" && !isStandalone) {
+        const dialogNode = dialogRef.current;
+        if (!dialogNode) return;
+
+        const focusable = Array.from(
+          dialogNode.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])'
+          )
+        ).filter(
+          (el) =>
+            el.offsetWidth > 0 ||
+            el.offsetHeight > 0 ||
+            el.getClientRects().length > 0
+        );
+
+        if (focusable.length === 0) {
+          e.preventDefault();
+          dialogNode.focus();
+          return;
+        }
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (e.shiftKey) {
+          // Shift + Tab (backward focus loop)
+          if (document.activeElement === first || !dialogNode.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          // Tab (forward focus loop)
+          if (document.activeElement === last || !dialogNode.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+          }
         }
       }
     };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
+
+    window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, letterState, standalone, onClose, handleReseal]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -366,7 +471,8 @@ export default function InteractiveLoveLetter({
                   type="button"
                   onClick={() => setAudioMuted(!audioMuted)}
                   title={audioMuted ? "Unmute chime" : "Mute chime"}
-                  className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-pink-600 transition-colors"
+                  aria-label={audioMuted ? "Unmute chime" : "Mute chime"}
+                  className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-pink-600 transition-colors focus:outline-none focus:ring-2 focus:ring-pink-400"
                 >
                   {audioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-pink-500" />}
                 </button>
@@ -376,7 +482,8 @@ export default function InteractiveLoveLetter({
                   type="button"
                   onClick={handleReseal}
                   title="Fold and reseal the letter"
-                  className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-pink-600 transition-colors"
+                  aria-label="Fold and reseal the letter"
+                  className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-pink-600 transition-colors focus:outline-none focus:ring-2 focus:ring-pink-400"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
@@ -387,7 +494,8 @@ export default function InteractiveLoveLetter({
                     type="button"
                     onClick={onClose}
                     title="Close letter"
-                    className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-gray-700 transition-colors"
+                    aria-label="Close letter"
+                    className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-gray-700 transition-colors focus:outline-none focus:ring-2 focus:ring-pink-400"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -435,7 +543,7 @@ export default function InteractiveLoveLetter({
               <button
                 type="button"
                 onClick={handleReseal}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs font-medium text-pink-700 bg-pink-50 hover:bg-pink-100/80 border border-pink-200 transition-all cursor-pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs font-medium text-pink-700 bg-pink-50 hover:bg-pink-100/80 border border-pink-200 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Fold & Reseal Envelope</span>
@@ -445,7 +553,7 @@ export default function InteractiveLoveLetter({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 shadow-md transition-all cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 shadow-md transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>Close & Treasure</span>
@@ -470,10 +578,12 @@ export default function InteractiveLoveLetter({
   // Otherwise, render within accessible floating modal dialog
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={`A Birthday Letter For ${recipientName}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto focus:outline-none"
     >
       {/* Blurred Backdrop */}
       <motion.div

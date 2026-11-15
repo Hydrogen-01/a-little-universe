@@ -132,6 +132,14 @@ flowchart LR
 
 ---
 
+### Phase 4.1.1: Modal Focus Management Accessibility Polish (Completed ✅)
+- [x] **Initial Focus Placement**: Save triggering element before opening and smoothly transfer focus to the wax seal button on modal mount via `requestAnimationFrame`.
+- [x] **Modal Focus Trap**: Coordinated Tab/Shift+Tab focus loop cycling through all visible, non-disabled interactive elements inside the dialog without escaping to background elements.
+- [x] **Focus Restoration**: Automatically restore focus to the exact triggering element after modal dismissal via close button, Escape key, or backdrop click.
+- [x] **Event Safety & Scoping**: Event listeners registered safely with ref-backed state; standalone preview modes isolated from focus trapping.
+
+---
+
 ### Phase 4.2: Dynamic Audio Tracks & Zero-Hour Countdown Polish (Next)
 - [ ] Integrate selectable background ambient melodies (harp, soft piano, acoustic chimes).
 - [ ] Live countdown zero-hour celebration mode (midnight fireworks & celestial confetti burst).
