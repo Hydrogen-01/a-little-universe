@@ -1,0 +1,160 @@
+import re
+import secrets
+import hashlib
+from datetime import datetime, timezone
+from typing import Optional, Tuple
+from sqlalchemy import select, and_, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import func
+
+from app.models.universe import Universe, UniverseEditCredential
+from app.schemas.universe import UniverseCreate, UniverseUpdate
+
+
+def generate_secure_token() -> str:
+    """Generate a 256-bit cryptographically secure URL-safe editing token."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(raw_token: str) -> str:
+    """Hash raw token using SHA-256 for secure database storage."""
+    return hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+
+
+def slugify(text: str) -> str:
+    """Create a clean, URL-safe slug from input string."""
+    text = text.lower().strip()
+    text = re.sub(r"[^\w\s-]", "", text)
+    text = re.sub(r"[\s_-]+", "-", text)
+    return text.strip("-") or "universe"
+
+
+async def generate_unique_slug(db: AsyncSession, recipient_name: str) -> str:
+    """Generate a readable, unique slug with a short random suffix."""
+    base_slug = slugify(recipient_name)
+    for _ in range(10):
+        random_suffix = secrets.token_hex(2)
+        candidate = f"{base_slug}-birthday-{random_suffix}"
+        stmt = select(Universe.id).where(Universe.public_slug == candidate)
+        res = await db.execute(stmt)
+        if not res.first():
+            return candidate
+
+    # Fallback to longer random suffix
+    return f"{base_slug}-{secrets.token_hex(4)}"
+
+
+async def verify_edit_token(
+    db: AsyncSession, universe_id, raw_token: str
+) -> bool:
+    """Verify that the raw token matches an active, non-revoked credential for the universe."""
+    if not raw_token or not raw_token.strip():
+        return False
+
+    token_hash = hash_token(raw_token)
+    stmt = select(UniverseEditCredential).where(
+        and_(
+            UniverseEditCredential.universe_id == universe_id,
+            UniverseEditCredential.token_hash == token_hash,
+            UniverseEditCredential.revoked_at.is_(None),
+        )
+    )
+    result = await db.execute(stmt)
+    credential = result.scalar_one_or_none()
+    return credential is not None
+
+
+async def create_universe(
+    db: AsyncSession, obj_in: UniverseCreate
+) -> Tuple[Universe, str]:
+    """Create a new birthday universe and generate its initial secret edit token."""
+    public_slug = await generate_unique_slug(db, obj_in.recipient_name)
+    raw_token = generate_secure_token()
+    token_h = hash_token(raw_token)
+
+    # Initialize universe record
+    universe = Universe(
+        public_slug=public_slug,
+        recipient_name=obj_in.recipient_name.strip(),
+        birthday_date=obj_in.birthday_date,
+        personal_message=obj_in.personal_message,
+        sender_name=obj_in.sender_name.strip() if obj_in.sender_name else None,
+        theme=obj_in.theme or "celestial-blush",
+        status="published",
+    )
+    db.add(universe)
+    await db.flush()  # populate universe.id
+
+    # Create associated secret edit credential
+    credential = UniverseEditCredential(
+        universe_id=universe.id,
+        token_hash=token_h,
+    )
+    db.add(credential)
+    await db.commit()
+    await db.refresh(universe)
+
+    return universe, raw_token
+
+
+async def get_universe_by_slug(
+    db: AsyncSession, slug: str
+) -> Optional[Universe]:
+    """Retrieve universe by its unique public slug."""
+    stmt = select(Universe).where(Universe.public_slug == slug)
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def update_universe(
+    db: AsyncSession, universe: Universe, obj_in: UniverseUpdate
+) -> Universe:
+    """Update universe fields."""
+    update_data = obj_in.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(universe, field, value)
+
+    await db.commit()
+    await db.refresh(universe)
+    return universe
+
+
+async def delete_universe(db: AsyncSession, universe: Universe) -> None:
+    """Delete universe and cascade to credentials and media."""
+    await db.delete(universe)
+    await db.commit()
+
+
+async def regenerate_edit_token(
+    db: AsyncSession, universe: Universe, current_token: str
+) -> Optional[str]:
+    """Revoke existing tokens and issue a fresh secret edit token."""
+    is_valid = await verify_edit_token(db, universe.id, current_token)
+    if not is_valid:
+        return None
+
+    now = datetime.now(timezone.utc)
+
+    # Revoke all current active credentials
+    stmt = (
+        update(UniverseEditCredential)
+        .where(
+            and_(
+                UniverseEditCredential.universe_id == universe.id,
+                UniverseEditCredential.revoked_at.is_(None),
+            )
+        )
+        .values(revoked_at=now)
+    )
+    await db.execute(stmt)
+
+    # Issue new credential
+    new_raw_token = generate_secure_token()
+    new_credential = UniverseEditCredential(
+        universe_id=universe.id,
+        token_hash=hash_token(new_raw_token),
+    )
+    db.add(new_credential)
+    await db.commit()
+
+    return new_raw_token

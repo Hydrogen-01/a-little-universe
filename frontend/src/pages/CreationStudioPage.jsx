@@ -1,62 +1,202 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { useState, useEffect } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles,
   ArrowLeft,
+  ArrowRight,
   Heart,
-  Clock,
+  Calendar,
   Mail,
-  Image,
+  Palette,
+  Eye,
   Key,
-  ShieldCheck,
-  CheckCircle2,
+  Copy,
+  Check,
+  ExternalLink,
+  AlertCircle,
+  Loader2,
+  ShieldAlert,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import platformConfig from "../config/platformConfig";
-import BackendStatus from "../components/BackendStatus";
+import { THEMES, getTheme } from "../config/themes";
 
 export default function CreationStudioPage() {
-  const navigate = useNavigate();
-  const [recipientPreview, setRecipientPreview] = useState("");
+  const [searchParams] = useSearchParams();
+  const editTokenParam = searchParams.get("edit");
+  const editSlugParam = searchParams.get("slug");
 
-  const stepsPreview = [
-    {
-      num: "01",
-      icon: Clock,
-      title: "Recipient & Horizon",
-      desc: "Specify your loved one's name, choose their birthdate, and generate the live countdown timer.",
-    },
-    {
-      num: "02",
-      icon: Mail,
-      title: "The Love Letter",
-      desc: "Write your intimate love letter, personalized signoff, and configure the interactive envelope reveal.",
-    },
-    {
-      num: "03",
-      icon: Image,
-      title: "Memories & Melody",
-      desc: "Upload cherished photographs to Supabase Storage and pick an ambient celestial soundscape.",
-    },
-    {
-      num: "04",
-      icon: Key,
-      title: "Secret Key & Launch",
-      desc: "Receive your private 256-bit editing link and share the permanent public universe URL with your love.",
-    },
-  ];
+  const [step, setStep] = useState(1);
+  const [formData, setFormData] = useState({
+    recipient_name: "",
+    birthday_date: "",
+    personal_message: "",
+    sender_name: "",
+    theme: "celestial-blush",
+  });
+
+  const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [apiError, setApiError] = useState(null);
+  const [publishedUniverse, setPublishedUniverse] = useState(null);
+
+  // Copy button feedback states
+  const [copiedPublic, setCopiedPublic] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+  // Existing universe editing mode
+  const [isEditingExisting, setIsEditingExisting] = useState(false);
+  const [isLoadingExisting, setIsLoadingExisting] = useState(false);
+
+  useEffect(() => {
+    // If edit query params exist, load the universe details for editing
+    if (editTokenParam && editSlugParam) {
+      setIsEditingExisting(true);
+      setIsLoadingExisting(true);
+      const apiBase = platformConfig?.api?.baseUrl || "http://localhost:8000";
+
+      fetch(`${apiBase}/api/v1/universes/${editSlugParam}`)
+        .then((res) => {
+          if (!res.ok) throw new Error("Could not load universe for editing");
+          return res.json();
+        })
+        .then((data) => {
+          // Format date for date/datetime picker
+          const dateStr = data.birthday_date ? data.birthday_date.slice(0, 10) : "";
+          setFormData({
+            recipient_name: data.recipient_name || "",
+            birthday_date: dateStr,
+            personal_message: data.personal_message || "",
+            sender_name: data.sender_name || "",
+            theme: data.theme || "celestial-blush",
+          });
+          setIsLoadingExisting(false);
+        })
+        .catch((err) => {
+          setApiError(err.message);
+          setIsLoadingExisting(false);
+        });
+    }
+  }, [editTokenParam, editSlugParam]);
+
+  const validateStep = (currentStep) => {
+    const newErrors = {};
+    if (currentStep === 1) {
+      if (!formData.recipient_name.trim()) {
+        newErrors.recipient_name = "Recipient's name is required.";
+      }
+      if (!formData.birthday_date) {
+        newErrors.birthday_date = "Please choose a birthday date.";
+      }
+    }
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleNext = () => {
+    if (validateStep(step)) {
+      setStep((prev) => Math.min(prev + 1, 4));
+    }
+  };
+
+  const handleBack = () => {
+    setStep((prev) => Math.max(prev - 1, 1));
+  };
+
+  const handlePublish = async () => {
+    if (!validateStep(1)) {
+      setStep(1);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setApiError(null);
+
+    const apiBase = platformConfig?.api?.baseUrl || "http://localhost:8000";
+
+    // Ensure ISO date string format
+    const isoDate = new Date(formData.birthday_date).toISOString();
+    const payload = {
+      recipient_name: formData.recipient_name.trim(),
+      birthday_date: isoDate,
+      personal_message: formData.personal_message.trim() || null,
+      sender_name: formData.sender_name.trim() || null,
+      theme: formData.theme,
+    };
+
+    try {
+      if (isEditingExisting && editSlugParam && editTokenParam) {
+        // Update existing universe
+        const res = await fetch(`${apiBase}/api/v1/universes/${editSlugParam}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Edit-Token": editTokenParam,
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Failed to update universe");
+        }
+
+        const data = await res.json();
+        setPublishedUniverse({
+          ...data,
+          public_url: `/birthday/${data.public_slug}`,
+          edit_url: `/create?edit=${editTokenParam}&slug=${data.public_slug}`,
+          edit_token: editTokenParam,
+        });
+        setStep(5);
+      } else {
+        // Create new universe
+        const res = await fetch(`${apiBase}/api/v1/universes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Failed to create universe");
+        }
+
+        const data = await res.json();
+        setPublishedUniverse(data);
+        setStep(5);
+      }
+    } catch (err) {
+      setApiError(err.message || "A network or server error occurred. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const copyToClipboard = (text, type) => {
+    navigator.clipboard.writeText(text);
+    if (type === "public") {
+      setCopiedPublic(true);
+      setTimeout(() => setCopiedPublic(false), 2500);
+    } else {
+      setCopiedSecret(true);
+      setTimeout(() => setCopiedSecret(false), 2500);
+    }
+  };
+
+  const selectedThemeConfig = getTheme(formData.theme);
 
   return (
     <div className="relative min-h-screen bg-gradient-to-b from-[#fff9fa] via-[#fcf1f5] to-[#f6eefc] text-[#4a2835] overflow-x-hidden flex flex-col justify-between selection:bg-pink-200 selection:text-pink-900">
       <FloatingParticles />
 
-      {/* Top Simple Navigation */}
-      <header className="relative z-20 py-6 px-4 sm:px-8 border-b border-pink-100/70 bg-white/60 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
+      {/* Top Header */}
+      <header className="relative z-20 py-4 px-4 sm:px-8 border-b border-pink-100/70 bg-white/70 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto flex items-center justify-between">
           <Link
             to="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-pink-600 transition-colors"
+            className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-gray-600 hover:text-pink-600 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Homepage</span>
@@ -66,147 +206,500 @@ export default function CreationStudioPage() {
             <span className="font-serif text-lg font-semibold text-gray-900">
               {platformConfig.brand.name}
             </span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 font-semibold uppercase tracking-wider">
-              Studio
+            <span className="text-[10px] sm:text-xs px-2.5 py-0.5 rounded-full bg-pink-100 text-pink-700 font-semibold uppercase tracking-wider">
+              {isEditingExisting ? "Editor Studio" : "Creation Studio"}
             </span>
           </div>
 
-          <div className="hidden sm:block">
-            <BackendStatus apiConfig={platformConfig.api} />
+          <div className="w-16 text-right text-xs text-pink-600 font-semibold">
+            {step <= 4 && `Step ${step}/4`}
           </div>
         </div>
       </header>
 
       {/* Main Studio Container */}
-      <main className="relative z-10 flex-1 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="space-y-10"
-        >
-          {/* Header Banner */}
-          <div className="text-center space-y-4">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-pink-100/70 text-xs font-semibold text-pink-800 tracking-wide uppercase border border-pink-200/80">
-              <Sparkles className="w-3.5 h-3.5 text-pink-600" />
-              <span>Creation Studio Blueprint • Phase 2</span>
-            </div>
-
-            <h1 className="text-3xl sm:text-5xl font-serif text-gray-900 font-light tracking-tight">
-              Crafting a personalized universe is coming next.
-            </h1>
-
-            <p className="max-w-2xl mx-auto text-sm sm:text-base text-gray-600 font-light leading-relaxed">
-              Phase 1 establishes the product foundation, branding, and public homepage.
-              In Phase 2, this studio will allow you to generate a permanent universe URL, configure interactive countdowns, and receive your secret editing link.
-            </p>
+      <main className="relative z-10 flex-1 max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 w-full">
+        {isLoadingExisting ? (
+          <div className="py-20 text-center space-y-3">
+            <Loader2 className="w-8 h-8 animate-spin mx-auto text-pink-500" />
+            <p className="text-sm text-gray-600 font-medium">Loading your universe for editing...</p>
           </div>
-
-          {/* Interactive Mock Input Preview */}
-          <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-white shadow-xl space-y-6">
-            <div className="flex items-center justify-between border-b border-pink-100 pb-4">
-              <div className="flex items-center gap-2 text-pink-900 font-serif font-bold text-lg">
-                <Heart className="w-5 h-5 text-pink-500 fill-pink-300" />
-                <span>Interactive Studio Teaser</span>
+        ) : (
+          <div className="space-y-8">
+            {/* Step Progress Bar (Steps 1 to 4) */}
+            {step <= 4 && (
+              <div className="w-full space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-gray-500 px-1">
+                  <span className={step >= 1 ? "text-pink-700" : ""}>1. Recipient</span>
+                  <span className={step >= 2 ? "text-pink-700" : ""}>2. Message</span>
+                  <span className={step >= 3 ? "text-pink-700" : ""}>3. Theme</span>
+                  <span className={step >= 4 ? "text-pink-700" : ""}>4. Preview</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-pink-100/80 overflow-hidden">
+                  <motion.div
+                    className="h-full bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 rounded-full"
+                    initial={{ width: "25%" }}
+                    animate={{ width: `${(step / 4) * 100}%` }}
+                    transition={{ duration: 0.3 }}
+                  />
+                </div>
               </div>
-              <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-3 py-1 rounded-full border border-pink-100">
-                Live Preview Tester
-              </span>
-            </div>
+            )}
 
-            <div className="space-y-3">
-              <label
-                htmlFor="recipient-input"
-                className="block text-xs font-semibold uppercase tracking-wider text-gray-700"
-              >
-                Try typing who you want to celebrate:
-              </label>
-              <input
-                id="recipient-input"
-                type="text"
-                placeholder="e.g. Maya, Alex, Sophia..."
-                value={recipientPreview}
-                onChange={(e) => setRecipientPreview(e.target.value)}
-                className="w-full px-5 py-3.5 rounded-2xl bg-white/90 border border-pink-200 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-pink-400 font-sans text-sm shadow-sm transition-all"
-              />
-            </div>
-
-            {/* Generated Universe Preview Pill */}
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-pink-50 to-purple-50 border border-pink-200/70 space-y-2">
-              <p className="text-xs font-medium text-pink-900">
-                Your future permanent public URL will look like:
-              </p>
-              <div className="flex items-center gap-2 font-mono text-xs text-pink-700 bg-white/80 px-3.5 py-2 rounded-xl border border-pink-200 overflow-x-auto">
-                <span className="text-gray-400">https://</span>
-                <span className="font-semibold text-pink-600">alittleuniverse.com/b/</span>
-                <span className="text-purple-600 font-bold">
-                  {recipientPreview ? recipientPreview.trim().toLowerCase().replace(/\s+/g, "-") : "your-loved-one"}
-                  -birthday
-                </span>
+            {/* Error Banner */}
+            {apiError && (
+              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-600 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-semibold">Unable to complete action</p>
+                  <p>{apiError}</p>
+                </div>
               </div>
-              <p className="text-[11px] text-gray-500">
-                Protected by a 256-bit secret edit link with zero account required.
-              </p>
-            </div>
-          </div>
+            )}
 
-          {/* Workflow Steps Overview */}
-          <div className="space-y-4">
-            <h3 className="text-lg sm:text-xl font-serif text-gray-900 font-medium text-center">
-              What you will configure in Phase 2:
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {stepsPreview.map((s) => {
-                const Icon = s.icon;
-                return (
-                  <div
-                    key={s.num}
-                    className="glass-panel-subtle rounded-2xl p-5 border border-pink-100 flex items-start gap-4"
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-pink-100/80 text-pink-600 flex items-center justify-center flex-shrink-0">
-                      <Icon className="w-5 h-5" />
+            {/* Step Content */}
+            <AnimatePresence mode="wait">
+              {step === 1 && (
+                <motion.div
+                  key="step1"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-6"
+                >
+                  <div className="space-y-1">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>Step 1: The Honoree</span>
                     </div>
+                    <h2 className="text-2xl sm:text-3xl font-serif text-gray-900 font-bold">
+                      Who is this universe for?
+                    </h2>
+                    <p className="text-xs sm:text-sm text-gray-600 font-light">
+                      Enter the name of your loved one and their birthday to generate their unique universe.
+                    </p>
+                  </div>
+
+                  <div className="space-y-5">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold text-pink-600 uppercase">
-                          Step {s.num}
-                        </span>
-                        <h4 className="text-sm font-semibold text-gray-900">
-                          {s.title}
-                        </h4>
-                      </div>
-                      <p className="text-xs text-gray-600 font-light mt-1 leading-relaxed">
-                        {s.desc}
-                      </p>
+                      <label
+                        htmlFor="recipient_name"
+                        className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5"
+                      >
+                        Recipient's Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        id="recipient_name"
+                        type="text"
+                        placeholder="e.g. Maya Lin, Sophia, Alexander"
+                        value={formData.recipient_name}
+                        onChange={(e) => {
+                          setFormData({ ...formData, recipient_name: e.target.value });
+                          if (errors.recipient_name) setErrors({ ...errors, recipient_name: null });
+                        }}
+                        className={`w-full px-4 py-3 rounded-2xl bg-white/90 border ${
+                          errors.recipient_name ? "border-rose-400 focus:ring-rose-400" : "border-pink-200 focus:ring-pink-400"
+                        } text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 shadow-sm transition-all`}
+                      />
+                      {errors.recipient_name && (
+                        <p className="mt-1.5 text-xs text-rose-600 font-medium">{errors.recipient_name}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="birthday_date"
+                        className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5"
+                      >
+                        Birthday Date <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        id="birthday_date"
+                        type="date"
+                        value={formData.birthday_date}
+                        onChange={(e) => {
+                          setFormData({ ...formData, birthday_date: e.target.value });
+                          if (errors.birthday_date) setErrors({ ...errors, birthday_date: null });
+                        }}
+                        className={`w-full px-4 py-3 rounded-2xl bg-white/90 border ${
+                          errors.birthday_date ? "border-rose-400 focus:ring-rose-400" : "border-pink-200 focus:ring-pink-400"
+                        } text-gray-800 text-sm focus:outline-none focus:ring-2 shadow-sm transition-all`}
+                      />
+                      {errors.birthday_date && (
+                        <p className="mt-1.5 text-xs text-rose-600 font-medium">{errors.birthday_date}</p>
+                      )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </div>
 
-          {/* Bottom Actions */}
-          <div className="pt-6 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <button
-              type="button"
-              onClick={() => navigate("/")}
-              className="w-full sm:w-auto px-8 py-3.5 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 shadow-md transition-all cursor-pointer"
-            >
-              Return to Homepage
-            </button>
+                  <div className="pt-4 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
+                    >
+                      <span>Continue to Message</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
 
-            <a
-              href="/#preview"
-              className="w-full sm:w-auto px-6 py-3.5 rounded-full text-sm font-medium text-gray-700 glass-panel hover:bg-white/90 border border-pink-200 text-center"
-            >
-              Explore Sample Preview
-            </a>
+              {step === 2 && (
+                <motion.div
+                  key="step2"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-6"
+                >
+                  <div className="space-y-1">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Step 2: Words From The Heart</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-serif text-gray-900 font-bold">
+                      Pen your personal message
+                    </h2>
+                    <p className="text-xs sm:text-sm text-gray-600 font-light">
+                      This will be tucked inside an interactive digital letter envelope for {formData.recipient_name || "them"}.
+                    </p>
+                  </div>
+
+                  <div className="space-y-5">
+                    <div>
+                      <label
+                        htmlFor="personal_message"
+                        className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5"
+                      >
+                        Personal Letter / Birthday Wishes
+                      </label>
+                      <textarea
+                        id="personal_message"
+                        rows={6}
+                        placeholder="On this special day, I wanted to create a space that reminds you how cherished and adored you are..."
+                        value={formData.personal_message}
+                        onChange={(e) => setFormData({ ...formData, personal_message: e.target.value })}
+                        className="w-full px-4 py-3 rounded-2xl bg-white/90 border border-pink-200 text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400 shadow-sm transition-all"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="sender_name"
+                        className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5"
+                      >
+                        Sender Signature (Display Name)
+                      </label>
+                      <input
+                        id="sender_name"
+                        type="text"
+                        placeholder="e.g. Yours Always, Alex"
+                        value={formData.sender_name}
+                        onChange={(e) => setFormData({ ...formData, sender_name: e.target.value })}
+                        className="w-full px-4 py-3 rounded-2xl bg-white/90 border border-pink-200 text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400 shadow-sm transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-4 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={handleBack}
+                      className="px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
+                    >
+                      <span>Choose Theme</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {step === 3 && (
+                <motion.div
+                  key="step3"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-6"
+                >
+                  <div className="space-y-1">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                      <Palette className="w-3.5 h-3.5" />
+                      <span>Step 3: Visual Atmosphere</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-serif text-gray-900 font-bold">
+                      Select a visual theme
+                    </h2>
+                    <p className="text-xs sm:text-sm text-gray-600 font-light">
+                      Choose an ethereal aesthetic palette to bathe the birthday universe in romance.
+                    </p>
+                  </div>
+
+                  {/* Themes Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {THEMES.map((t) => {
+                      const isSelected = formData.theme === t.id;
+                      return (
+                        <div
+                          key={t.id}
+                          onClick={() => setFormData({ ...formData, theme: t.id })}
+                          className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                            isSelected
+                              ? "border-pink-500 bg-white/95 shadow-md shadow-pink-200/50 scale-[1.02]"
+                              : "border-pink-100/70 bg-white/60 hover:bg-white/80"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="font-serif font-semibold text-gray-900 text-sm">
+                              {t.name}
+                            </span>
+                            <span className="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-pink-50 text-pink-700">
+                              {t.tag}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 font-light mb-3">
+                            {t.description}
+                          </p>
+                          <div className="flex items-center justify-between pt-2 border-t border-pink-100">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="w-4 h-4 rounded-full border border-gray-200 shadow-inner"
+                                style={{ backgroundColor: t.previewColor }}
+                              />
+                              <span className="text-[10px] text-gray-400">Palette Preview</span>
+                            </div>
+                            {isSelected && (
+                              <Check className="w-4 h-4 text-pink-600" />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-4 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={handleBack}
+                      className="px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
+                    >
+                      <span>Preview Universe</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {step === 4 && (
+                <motion.div
+                  key="step4"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-6"
+                >
+                  <div className="space-y-1">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pink-600">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Step 4: Personalized Preview</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-serif text-gray-900 font-bold">
+                      Review & Publish
+                    </h2>
+                    <p className="text-xs sm:text-sm text-gray-600 font-light">
+                      Confirm the personalized details for {formData.recipient_name}.
+                    </p>
+                  </div>
+
+                  {/* Mock Preview Card */}
+                  <div
+                    className={`rounded-2xl p-6 border shadow-sm space-y-4 bg-gradient-to-b ${selectedThemeConfig.bgGradient} ${selectedThemeConfig.textColor}`}
+                  >
+                    <div className="flex items-center justify-between border-b border-pink-100/60 pb-3">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-pink-700">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>A Little Universe Experience</span>
+                      </div>
+                      <span className="text-[10px] uppercase font-semibold text-gray-400">
+                        Theme: {selectedThemeConfig.name}
+                      </span>
+                    </div>
+
+                    <div className="text-center py-4 space-y-2">
+                      <h3 className="text-2xl sm:text-4xl font-serif font-light">
+                        Happy Birthday,{" "}
+                        <span className={`italic font-normal text-transparent bg-clip-text bg-gradient-to-r ${selectedThemeConfig.accentGradient}`}>
+                          {formData.recipient_name || "My Love"}
+                        </span>
+                      </h3>
+                      <p className="text-xs text-gray-500 font-medium">
+                        Target Date: {formData.birthday_date || "Upcoming"}
+                      </p>
+                    </div>
+
+                    {formData.personal_message && (
+                      <div className="p-4 rounded-xl bg-white/70 backdrop-blur-md border border-white text-xs sm:text-sm text-gray-700 space-y-2">
+                        <p className="italic text-gray-500 text-[11px]">Personal Letter Preview:</p>
+                        <p className="line-clamp-3">{formData.personal_message}</p>
+                        {formData.sender_name && (
+                          <p className="text-right font-script text-pink-600 font-semibold pt-1">
+                            — {formData.sender_name}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-4 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={handleBack}
+                      className="px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={handlePublish}
+                      className={`inline-flex items-center gap-2 px-8 py-3.5 rounded-full text-sm font-semibold text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-xl shadow-pink-500/25 transition-all transform hover:-translate-y-0.5 cursor-pointer ${
+                        isSubmitting ? "opacity-75 cursor-not-allowed" : ""
+                      }`}
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Creating Your Universe...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Heart className="w-4 h-4 fill-white" />
+                          <span>{isEditingExisting ? "Save Changes" : "Publish Birthday Universe ✨"}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {step === 5 && publishedUniverse && (
+                <motion.div
+                  key="step5"
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-2xl space-y-8 text-center"
+                >
+                  <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto text-emerald-600 shadow-lg shadow-emerald-200/50">
+                    <Sparkles className="w-8 h-8" />
+                  </div>
+
+                  <div className="space-y-2">
+                    <h2 className="text-3xl sm:text-4xl font-serif text-gray-900 font-bold">
+                      Your Universe is Live! 🎉
+                    </h2>
+                    <p className="text-sm text-gray-600 font-light max-w-md mx-auto">
+                      A personalized birthday space has been created for{" "}
+                      <span className="font-semibold text-pink-700">{publishedUniverse.recipient_name}</span>.
+                    </p>
+                  </div>
+
+                  {/* Public Link Card */}
+                  <div className="p-5 rounded-2xl bg-white/90 border border-pink-100 shadow-sm text-left space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-pink-700">
+                        1. Public Sharing URL (For Recipient)
+                      </span>
+                      <span className="text-[10px] text-gray-400">Share with loved one</span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={`${window.location.origin}${publishedUniverse.public_url}`}
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-pink-50/50 border border-pink-200 font-mono text-xs text-gray-800 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(`${window.location.origin}${publishedUniverse.public_url}`, "public")}
+                        className="px-4 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      >
+                        {copiedPublic ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedPublic ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Secret Editing Link Card */}
+                  <div className="p-5 rounded-2xl bg-purple-50/60 border border-purple-200 text-left space-y-3">
+                    <div className="flex items-center gap-2 text-purple-900">
+                      <ShieldAlert className="w-4 h-4 text-purple-600 flex-shrink-0" />
+                      <span className="text-xs font-bold uppercase tracking-wider">
+                        2. Secret Editing URL (Keep Private!)
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-purple-800/90 leading-relaxed">
+                      Save this link now. Because accounts and passwords are not required, this link contains your 256-bit cryptographic token to edit or delete your universe. It will not be shown again.
+                    </p>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={`${window.location.origin}${publishedUniverse.edit_url}`}
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-purple-200 font-mono text-xs text-purple-900 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(`${window.location.origin}${publishedUniverse.edit_url}`, "secret")}
+                        className="px-4 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      >
+                        {copiedSecret ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedSecret ? "Copied" : "Copy Secret"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Bottom Action Buttons */}
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                    <Link
+                      to={publishedUniverse.public_url}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 shadow-md transition-all cursor-pointer"
+                    >
+                      <span>Visit Your Birthday Universe</span>
+                      <ExternalLink className="w-4 h-4" />
+                    </Link>
+
+                    <Link
+                      to="/"
+                      className="w-full sm:w-auto px-6 py-3.5 rounded-full text-sm font-medium text-gray-700 bg-white/80 border border-pink-200 hover:bg-pink-50 transition-all text-center"
+                    >
+                      Return to Homepage
+                    </Link>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
-        </motion.div>
+        )}
       </main>
 
-      {/* Footer */}
+      {/* Global Footer */}
       <footer className="relative z-20 py-6 px-4 border-t border-pink-100/70 bg-white/40 text-center text-xs text-gray-500">
         <p>
           {platformConfig.brand.name} • {platformConfig.brand.creator}

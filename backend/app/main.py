@@ -1,11 +1,23 @@
-
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from app.database import init_db
+from app.api.v1.universes import router as universes_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Ensure database schema is initialized on startup
+    await init_db()
+    yield
+
 
 app = FastAPI(
     title="Birthday Surprise API",
     description="A Little Universe Made for You ❤️",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -34,3 +46,6 @@ async def health():
         "application": "Birthday Surprise",
     }
 
+
+# Register versioned API routers
+app.include_router(universes_router, prefix="/api/v1")

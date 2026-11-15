@@ -1,0 +1,116 @@
+import uuid
+from datetime import datetime, timezone
+from sqlalchemy import (
+    Column,
+    String,
+    Text,
+    DateTime,
+    Integer,
+    ForeignKey,
+    Index,
+)
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.types import TypeDecorator, CHAR
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+from app.database import Base
+
+
+# Universal UUID type decorator supporting both SQLite (CHAR(36)) and PostgreSQL (native UUID)
+class GUID(TypeDecorator):
+    """Platform-independent GUID type.
+    Uses PostgreSQL's native UUID type, otherwise uses CHAR(36).
+    """
+    impl = CHAR
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(PG_UUID(as_uuid=True))
+        else:
+            return dialect.type_descriptor(CHAR(36))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return value
+        elif dialect.name == "postgresql":
+            return str(value)
+        else:
+            if not isinstance(value, uuid.UUID):
+                return str(uuid.UUID(value))
+            return str(value)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return value
+        if not isinstance(value, uuid.UUID):
+            return uuid.UUID(value)
+        return value
+
+
+class Universe(Base):
+    __tablename__ = "universes"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    public_slug = Column(String(120), unique=True, nullable=False, index=True)
+    recipient_name = Column(String(100), nullable=False)
+    birthday_date = Column(DateTime(timezone=True), nullable=False)
+    personal_message = Column(Text, nullable=True)
+    sender_name = Column(String(100), nullable=True)
+    theme = Column(String(50), nullable=False, default="celestial-blush")
+    status = Column(String(30), nullable=False, default="published")  # 'published', 'draft', 'archived'
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    # Relationships
+    edit_credentials = relationship(
+        "UniverseEditCredential",
+        back_populates="universe",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    media = relationship(
+        "UniverseMedia",
+        back_populates="universe",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    def __repr__(self):
+        return f"<Universe(id={self.id}, slug={self.public_slug}, recipient={self.recipient_name})>"
+
+
+class UniverseEditCredential(Base):
+    __tablename__ = "universe_edit_credentials"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    universe_id = Column(GUID, ForeignKey("universes.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, index=True)  # SHA-256 hex string
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+    universe = relationship("Universe", back_populates="edit_credentials")
+
+    __table_args__ = (
+        Index("ix_credentials_universe_active", "universe_id", "revoked_at"),
+    )
+
+    def __repr__(self):
+        return f"<UniverseEditCredential(id={self.id}, universe_id={self.universe_id}, revoked={self.revoked_at is not None})>"
+
+
+class UniverseMedia(Base):
+    __tablename__ = "universe_media"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    universe_id = Column(GUID, ForeignKey("universes.id", ondelete="CASCADE"), nullable=False, index=True)
+    media_type = Column(String(30), nullable=False)  # 'photo', 'audio'
+    storage_path = Column(String(512), nullable=False)
+    caption = Column(String(255), nullable=True)
+    display_order = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    universe = relationship("Universe", back_populates="media")
+
+    def __repr__(self):
+        return f"<UniverseMedia(id={self.id}, universe_id={self.universe_id}, type={self.media_type})>"

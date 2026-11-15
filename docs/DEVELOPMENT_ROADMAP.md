@@ -4,19 +4,19 @@ This document outlines the multi-phase engineering and product roadmap for **A L
 
 ---
 
-## Roadmap Phases
+## Roadmap Overview
 
 ```mermaid
 flowchart LR
-    P1["Phase 1: Foundation & Homepage"] --> P2["Phase 2: Creation Studio & Data Tier"]
+    P1["Phase 1: Foundation & Homepage (Done)"] --> P2["Phase 2: Studio & Database (Done)"]
     P2 --> P3["Phase 3: Supabase Storage & Media"]
-    P3 --> P4["Phase 4: Public View & Surprises"]
-    P4 --> P5["Phase 5: Cloud Deployment & Polish"]
+    P3 --> P4["Phase 4: Dynamic Surprises & Audio"]
+    P4 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
 
 ---
 
-### Phase 1: Product Foundation, Branding & Public Homepage (Current)
+### Phase 1: Product Foundation, Branding & Public Homepage (Completed ✅)
 - [x] Establish product principles, architecture, and documentation.
 - [x] Define brand identity: "A Little Universe", tagline *"Every person deserves their own little universe."*, and attribution *"Created by Sudip Saha"*.
 - [x] Build premium romantic public homepage with:
@@ -29,41 +29,52 @@ flowchart LR
   - Creator attribution and romantic footer.
   - Backend status indicator preserving FastAPI connectivity (`/api/v1/health`).
 - [x] Setup client-side routing (`/` and `/create` studio placeholder).
-- [x] Verify mobile responsiveness, visual polish, and zero console errors.
 
 ---
 
-### Phase 2: Creation Studio, Backend Schema & Token System
-- [ ] Implement multi-step interactive Creation Studio (`/create`):
-  - Step 1: Recipient details & birthday target date.
-  - Step 2: Romantic theme customization (palette, headline, hero letter).
-  - Step 3: Secret edit key generation & preview confirmation.
-- [ ] Design and apply Alembic migrations on Supabase PostgreSQL for `universes` and `surprise_configs` tables.
-- [ ] Implement FastAPI endpoints:
-  - `POST /api/v1/universes` (create experience, generate `public_slug` and `secret_edit_token`).
-  - `GET /api/v1/universes/:slug` (public read-only experience data).
-  - `PUT /api/v1/universes/:slug` (authorized update via `X-Edit-Token`).
-- [ ] Build `/b/:slug` public universe viewer component.
+### Phase 2: Creation Studio & Database Foundation (Completed ✅)
+- [x] Design standardized database entities (`universes`, `universe_edit_credentials`, `universe_media`) with UUID primary keys and indexes.
+- [x] Configure SQLAlchemy 2.0 async engine and Alembic migrations (`create_universes_and_credentials_tables`).
+- [x] Implement cryptographically secure token generation (`secrets.token_urlsafe(32)`) and SHA-256 token hashing.
+- [x] Implement versioned FastAPI REST endpoints:
+  - `POST /api/v1/universes`: Create universe, generate public slug and secret editing token.
+  - `GET /api/v1/universes/{slug}`: Return published public experience data (never exposes tokens).
+  - `PUT /api/v1/universes/{slug}`: Update universe data after validating `X-Edit-Token`.
+  - `DELETE /api/v1/universes/{slug}`: Delete universe and cascade credentials after validating `X-Edit-Token`.
+  - `POST /api/v1/universes/{slug}/regenerate-token`: Revoke old token and issue fresh credentials.
+- [x] Transform `/create` into a functional 5-step creation wizard:
+  - Step 1: Recipient Information (Name & Birthday Date).
+  - Step 2: Personal Message (Letter & Sender Signature).
+  - Step 3: Visual Theme Selection (Celestial Blush, Lavender Dream, Rose Quartz, Midnight Starlight).
+  - Step 4: Personalized Real-Time Preview.
+  - Step 5: Publish screen with Public URL and Secret Editing Link copy buttons.
+- [x] Build `/birthday/:slug` responsive recipient-facing birthday page:
+  - Dynamic real-time countdown clock (days, hours, minutes, seconds).
+  - Interactive "Open Your Surprise Letter" modal.
+  - Selected visual theme applied dynamically.
+  - Synthesized ambient chime audio player.
+  - Graceful 404 / unpublished fallback.
+- [x] Write and pass automated test suite (`tests/test_universes.py`) for API and security validation.
 
 ---
 
-### Phase 3: Media Uploads & Memory Gallery
+### Phase 3: Supabase Storage & Media Constellation (Next)
 - [ ] Connect Supabase Storage bucket (`universe-media`).
 - [ ] Implement presigned upload URLs or FastAPI multipart upload handler with size and MIME validation.
 - [ ] Create interactive memory timeline / photo gallery component in the recipient view.
-- [ ] Implement deletion and ordering controls for the creator in `/edit/:token`.
+- [ ] Implement deletion and ordering controls for the creator in `/create?edit=:token`.
 
 ---
 
-### Phase 4: Dynamic Surprises, Ambient Audio & Polished Reveals
-- [ ] Add customizable love letter envelope opening animation.
+### Phase 4: Dynamic Surprises, Audio Tracks & Polish
+- [ ] Add customizable wax seal styles and letter unfolding physics.
 - [ ] Integrate background audio ambient track selection (chimes, acoustic guitar, soft piano).
 - [ ] Live countdown zero-hour celebration mode (midnight fireworks / confetti burst).
 - [ ] Interactive wishes / love notes guestbook (optional creator toggle).
 
 ---
 
-### Phase 5: Production Deployment, Monitoring & SEO
+### Phase 5: Cloud Deployment, Monitoring & SEO
 - [ ] Deploy frontend to Vercel with custom domain and OpenGraph previews.
 - [ ] Deploy backend to Render with Uvicorn production worker pool.
 - [ ] Configure Supabase production connection pooling (PgBouncer).
