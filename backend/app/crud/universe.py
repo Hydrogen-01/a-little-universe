@@ -210,12 +210,20 @@ async def create_universe_media(
 
 
 async def get_universe_media_list(
-    db: AsyncSession, universe_id: uuid.UUID
+    db: AsyncSession, universe_id: uuid.UUID, media_type: Optional[str] = "photo"
 ) -> List[UniverseMedia]:
-    """Retrieve all media assets belonging to a universe sorted by display order."""
+    """Retrieve media assets belonging to a universe sorted by display order.
+    
+    Defaults to media_type='photo' to guarantee audio soundtrack assets are never
+    mixed into photo galleries.
+    """
+    conditions = [UniverseMedia.universe_id == universe_id]
+    if media_type is not None:
+        conditions.append(UniverseMedia.media_type == media_type)
+
     stmt = (
         select(UniverseMedia)
-        .where(UniverseMedia.universe_id == universe_id)
+        .where(and_(*conditions))
         .order_by(UniverseMedia.display_order.asc(), UniverseMedia.created_at.asc())
     )
     result = await db.execute(stmt)
@@ -223,15 +231,17 @@ async def get_universe_media_list(
 
 
 async def get_universe_media_by_id(
-    db: AsyncSession, universe_id: uuid.UUID, media_id: uuid.UUID
+    db: AsyncSession, universe_id: uuid.UUID, media_id: uuid.UUID, media_type: Optional[str] = None
 ) -> Optional[UniverseMedia]:
     """Retrieve a specific media asset by ID strictly scoped to a universe."""
-    stmt = select(UniverseMedia).where(
-        and_(
-            UniverseMedia.id == media_id,
-            UniverseMedia.universe_id == universe_id,
-        )
-    )
+    conditions = [
+        UniverseMedia.id == media_id,
+        UniverseMedia.universe_id == universe_id,
+    ]
+    if media_type is not None:
+        conditions.append(UniverseMedia.media_type == media_type)
+
+    stmt = select(UniverseMedia).where(and_(*conditions))
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
@@ -262,13 +272,14 @@ async def delete_universe_media(db: AsyncSession, media: UniverseMedia) -> None:
         except Exception:
             pass
 
-    # Explicitly clear foreign key reference in soundtrack if this media was attached
-    stmt = (
-        update(UniverseSoundtrack)
-        .where(UniverseSoundtrack.uploaded_media_id == media.id)
-        .values(uploaded_media_id=None)
-    )
-    await db.execute(stmt)
+    # Explicitly clear foreign key reference in soundtrack ONLY if this media was attached as audio
+    if getattr(media, "media_type", "photo") == "audio":
+        stmt = (
+            update(UniverseSoundtrack)
+            .where(UniverseSoundtrack.uploaded_media_id == media.id)
+            .values(uploaded_media_id=None)
+        )
+        await db.execute(stmt)
 
     await db.delete(media)
     await db.commit()
@@ -289,13 +300,14 @@ async def reorder_universe_media(
                 and_(
                     UniverseMedia.id == m_id,
                     UniverseMedia.universe_id == universe_id,
+                    UniverseMedia.media_type == "photo",
                 )
             )
             .values(display_order=order)
         )
         await db.execute(stmt)
     await db.commit()
-    return await get_universe_media_list(db, universe_id)
+    return await get_universe_media_list(db, universe_id, media_type="photo")
 
 
 async def regenerate_edit_token(

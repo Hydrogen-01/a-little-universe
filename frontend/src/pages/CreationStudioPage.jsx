@@ -226,11 +226,14 @@ export default function CreationStudioPage() {
           setIsLoadingExisting(false);
         });
 
-      // Fetch latest media list
+      // Fetch latest media list (strictly photos)
       universeApi
         .getUniverseMedia(creds.slug)
         .then((items) => {
-          setMediaList(items || []);
+          const photosOnly = (items || []).filter(
+            (item) => !item.media_type || item.media_type === "photo"
+          );
+          setMediaList(photosOnly);
         })
         .catch(() => {});
 
@@ -265,13 +268,17 @@ export default function CreationStudioPage() {
   };
 
   const handleMediaUploaded = (newRecord) => {
-    setMediaList((prev) => [...prev, newRecord]);
+    if (!newRecord.media_type || newRecord.media_type === "photo") {
+      setMediaList((prev) => [...prev, newRecord]);
+    }
   };
 
   const handleMediaUpdated = (updatedRecord) => {
-    setMediaList((prev) =>
-      prev.map((item) => (item.id === updatedRecord.id ? updatedRecord : item))
-    );
+    if (!updatedRecord.media_type || updatedRecord.media_type === "photo") {
+      setMediaList((prev) =>
+        prev.map((item) => (item.id === updatedRecord.id ? updatedRecord : item))
+      );
+    }
   };
 
   const handleMediaDeleted = (deletedId) => {

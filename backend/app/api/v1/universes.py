@@ -509,11 +509,11 @@ async def update_media_item(
             detail="Invalid or revoked secret editing token.",
         )
 
-    media = await get_universe_media_by_id(db, universe.id, media_id)
+    media = await get_universe_media_by_id(db, universe.id, media_id, media_type="photo")
     if not media:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Media asset not found in this universe",
+            detail="Photo asset not found in this universe",
         )
 
     updated = await update_universe_media(
@@ -562,6 +562,12 @@ async def delete_media_item(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Media asset not found in this universe",
+        )
+
+    if media.media_type != "photo":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only photo media assets can be deleted via this endpoint. To manage soundtracks, use the audio soundtrack endpoint.",
         )
 
     await delete_universe_media(db, media)

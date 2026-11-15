@@ -71,15 +71,19 @@ export default function MediaManager({
   };
 
   // Reordering: Move item up (earlier) or down (later)
+  const safeMediaList = mediaList.filter(
+    (item) => !item.media_type || item.media_type === "photo"
+  );
+
   const moveItem = async (index, direction) => {
     if (!editToken || isReordering) return;
     const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= mediaList.length) return;
+    if (targetIndex < 0 || targetIndex >= safeMediaList.length) return;
 
     setIsReordering(true);
     setActionError(null);
 
-    const newList = [...mediaList];
+    const newList = [...safeMediaList];
     const [moved] = newList.splice(index, 1);
     newList.splice(targetIndex, 0, moved);
 
@@ -121,7 +125,7 @@ export default function MediaManager({
     }
   };
 
-  if (!mediaList || mediaList.length === 0) {
+  if (!safeMediaList || safeMediaList.length === 0) {
     return null;
   }
 
@@ -131,7 +135,7 @@ export default function MediaManager({
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-pink-600" />
           <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-700">
-            Constellation Memories ({mediaList.length})
+            Constellation Memories ({safeMediaList.length})
           </h4>
         </div>
         <span className="text-[11px] text-gray-400">
@@ -148,7 +152,7 @@ export default function MediaManager({
       {/* Grid of Manageable Media Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
         <AnimatePresence>
-          {mediaList.map((item, index) => {
+          {safeMediaList.map((item, index) => {
             const isEditing = editingId === item.id;
             const thumbnailUrl = getOptimizedCloudinaryUrl(item.secure_url || item.storage_path, {
               width: 400,
@@ -191,7 +195,7 @@ export default function MediaManager({
                     </button>
                     <button
                       type="button"
-                      disabled={index === mediaList.length - 1 || isReordering}
+                      disabled={index === safeMediaList.length - 1 || isReordering}
                       onClick={() => moveItem(index, 1)}
                       title="Move later"
                       className="p-1 rounded hover:bg-pink-100 disabled:opacity-30 disabled:hover:bg-transparent text-gray-700 transition-colors cursor-pointer"

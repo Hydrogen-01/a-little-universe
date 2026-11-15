@@ -16,6 +16,9 @@ export default function MemoryGallery({
   recipientName = "Loved One",
   themeConfig = null,
 }) {
+  const photoList = (media || []).filter(
+    (item) => !item.media_type || item.media_type === "photo"
+  );
   const [activePhotoIndex, setActivePhotoIndex] = useState(null);
   const accentGradient = themeConfig?.accentGradient || "from-pink-600 via-rose-500 to-purple-600";
 
@@ -26,12 +29,12 @@ export default function MemoryGallery({
       if (e.key === "Escape") {
         setActivePhotoIndex(null);
       } else if (e.key === "ArrowLeft") {
-        setActivePhotoIndex((prev) => (prev > 0 ? prev - 1 : media.length - 1));
+        setActivePhotoIndex((prev) => (prev > 0 ? prev - 1 : photoList.length - 1));
       } else if (e.key === "ArrowRight") {
-        setActivePhotoIndex((prev) => (prev < media.length - 1 ? prev + 1 : 0));
+        setActivePhotoIndex((prev) => (prev < photoList.length - 1 ? prev + 1 : 0));
       }
     },
-    [activePhotoIndex, media.length]
+    [activePhotoIndex, photoList.length]
   );
 
   useEffect(() => {
@@ -39,7 +42,7 @@ export default function MemoryGallery({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleKeyDown]);
 
-  const activePhoto = activePhotoIndex !== null ? media[activePhotoIndex] : null;
+  const activePhoto = activePhotoIndex !== null ? photoList[activePhotoIndex] : null;
 
   // Loading Skeleton State
   if (loading) {
@@ -71,7 +74,7 @@ export default function MemoryGallery({
   }
 
   // Thoughtful Empty State (Zero Fabricated Content)
-  if (!media || media.length === 0) {
+  if (!photoList || photoList.length === 0) {
     return (
       <section className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-12 sm:py-16 text-center">
         <motion.div
@@ -134,7 +137,7 @@ export default function MemoryGallery({
         layout
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 text-left"
       >
-        {media.map((item, index) => {
+        {photoList.map((item, index) => {
           const cardOptimizedUrl = getOptimizedCloudinaryUrl(
             item.secure_url || item.storage_path,
             { width: 800, quality: "auto" }
@@ -220,7 +223,7 @@ export default function MemoryGallery({
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-pink-600" />
                   <span className="font-serif text-sm font-semibold text-gray-800">
-                    Memory {activePhotoIndex + 1} of {media.length}
+                    Memory {activePhotoIndex + 1} of {photoList.length}
                   </span>
                 </div>
 
@@ -246,13 +249,13 @@ export default function MemoryGallery({
                 />
 
                 {/* Left Arrow Button */}
-                {media.length > 1 && (
+                {photoList.length > 1 && (
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       setActivePhotoIndex((prev) =>
-                        prev > 0 ? prev - 1 : media.length - 1
+                        prev > 0 ? prev - 1 : photoList.length - 1
                       );
                     }}
                     className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-sm transition-all cursor-pointer"
@@ -263,13 +266,13 @@ export default function MemoryGallery({
                 )}
 
                 {/* Right Arrow Button */}
-                {media.length > 1 && (
+                {photoList.length > 1 && (
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       setActivePhotoIndex((prev) =>
-                        prev < media.length - 1 ? prev + 1 : 0
+                        prev < photoList.length - 1 ? prev + 1 : 0
                       );
                     }}
                     className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-sm transition-all cursor-pointer"
