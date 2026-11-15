@@ -1,5 +1,6 @@
 import pytest
 import pytest_asyncio
+import secrets
 from httpx import AsyncClient, ASGITransport
 from datetime import datetime, timezone, timedelta
 
@@ -32,124 +33,144 @@ async def test_full_universe_lifecycle_and_security():
     """Verify complete creation, public viewing, token regeneration, and deletion security."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        unique_id = secrets.token_hex(4)
         birthday_time = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
         payload = {
-            "recipient_name": "Clara Oswald",
+            "recipient_name": f"Test-Clara-{unique_id}",
             "birthday_date": birthday_time,
             "personal_message": "Run you clever boy, and remember. Happy Birthday!",
             "sender_name": "The Doctor",
             "theme": "midnight-starlight",
         }
 
-        # 1. Create Universe
-        create_resp = await client.post("/api/v1/universes", json=payload)
-        assert create_resp.status_code == 201
-        created = create_resp.json()
+        slug = None
+        active_token = None
 
-        assert "public_slug" in created
-        assert "edit_token" in created
-        # Security: URL fragment (#edit=) format enforced
-        assert "#edit=" in created["edit_url"]
-        assert "?edit=" not in created["edit_url"]
+        try:
+            # 1. Create Universe
+            create_resp = await client.post("/api/v1/universes", json=payload)
+            assert create_resp.status_code == 201
+            created = create_resp.json()
 
-        slug = created["public_slug"]
-        edit_token = created["edit_token"]
+            assert "public_slug" in created
+            assert "edit_token" in created
+            # Security: URL fragment (#edit=) format enforced
+            assert "#edit=" in created["edit_url"]
+            assert "?edit=" not in created["edit_url"]
 
-        # 2. Public view check - strict exclusion of secret credentials
-        pub_resp = await client.get(f"/api/v1/universes/{slug}")
-        assert pub_resp.status_code == 200
-        pub_data = pub_resp.json()
-        assert pub_data["recipient_name"] == "Clara Oswald"
-        assert pub_data["theme"] == "midnight-starlight"
-        assert "edit_token" not in pub_data
-        assert "token_hash" not in pub_data
+            slug = created["public_slug"]
+            active_token = created["edit_token"]
 
-        # 3. Security: Query parameter token transmission MUST be rejected
-        query_param_update = await client.put(
-            f"/api/v1/universes/{slug}?token={edit_token}",
-            json={"recipient_name": "Should Fail via Query Param"},
-        )
-        assert query_param_update.status_code == 401
-        assert "Secret editing token is required" in query_param_update.json()["detail"]
+            # 2. Public view check - strict exclusion of secret credentials
+            pub_resp = await client.get(f"/api/v1/universes/{slug}")
+            assert pub_resp.status_code == 200
+            pub_data = pub_resp.json()
+            assert pub_data["recipient_name"] == f"Test-Clara-{unique_id}"
+            assert pub_data["theme"] == "midnight-starlight"
+            assert "edit_token" not in pub_data
+            assert "token_hash" not in pub_data
 
-        # 4. Security: Missing token header must return 401
-        missing_header_update = await client.put(
-            f"/api/v1/universes/{slug}",
-            json={"recipient_name": "Should Fail without Header"},
-        )
-        assert missing_header_update.status_code == 401
+            # 3. Security: Query parameter token transmission MUST be rejected
+            query_param_update = await client.put(
+                f"/api/v1/universes/{slug}?token={active_token}",
+                json={"recipient_name": "Should Fail via Query Param"},
+            )
+            assert query_param_update.status_code == 401
+            assert "Secret editing token is required" in query_param_update.json()["detail"]
 
-        # 5. Security: Invalid token must return 403 Forbidden
-        invalid_token_update = await client.put(
-            f"/api/v1/universes/{slug}",
-            headers={"X-Edit-Token": "bogus_token_1234567890_invalid"},
-            json={"recipient_name": "Should Fail with Invalid Token"},
-        )
-        assert invalid_token_update.status_code == 403
+            # 4. Security: Missing token header must return 401
+            missing_header_update = await client.put(
+                f"/api/v1/universes/{slug}",
+                json={"recipient_name": "Should Fail without Header"},
+            )
+            assert missing_header_update.status_code == 401
 
-        # 6. Authorized Update via X-Edit-Token header
-        valid_update = await client.put(
-            f"/api/v1/universes/{slug}",
-            headers={"X-Edit-Token": edit_token},
-            json={"recipient_name": "Clara Oswald - The Impossible Girl"},
-        )
-        assert valid_update.status_code == 200
-        assert valid_update.json()["recipient_name"] == "Clara Oswald - The Impossible Girl"
+            # 5. Security: Invalid token must return 403 Forbidden
+            invalid_token_update = await client.put(
+                f"/api/v1/universes/{slug}",
+                headers={"X-Edit-Token": "bogus_token_1234567890_invalid"},
+                json={"recipient_name": "Should Fail with Invalid Token"},
+            )
+            assert invalid_token_update.status_code == 403
 
-        # 7. Authorized Update via Authorization: Bearer <token>
-        bearer_update = await client.put(
-            f"/api/v1/universes/{slug}",
-            headers={"Authorization": f"Bearer {edit_token}"},
-            json={"theme": "lavender-dream"},
-        )
-        assert bearer_update.status_code == 200
-        assert bearer_update.json()["theme"] == "lavender-dream"
+            # 6. Authorized Update via X-Edit-Token header
+            valid_update = await client.put(
+                f"/api/v1/universes/{slug}",
+                headers={"X-Edit-Token": active_token},
+                json={"recipient_name": f"Test-Clara-{unique_id}-Updated"},
+            )
+            assert valid_update.status_code == 200
+            assert valid_update.json()["recipient_name"] == f"Test-Clara-{unique_id}-Updated"
 
-        # 8. Token Regeneration & Revocation
-        regen_resp = await client.post(
-            f"/api/v1/universes/{slug}/regenerate-token",
-            headers={"X-Edit-Token": edit_token},
-        )
-        assert regen_resp.status_code == 200
-        regen_data = regen_resp.json()
-        new_token = regen_data["new_edit_token"]
-        assert new_token != edit_token
-        assert "#edit=" in regen_data["edit_url"]
+            # 7. Authorized Update via Authorization: Bearer <token>
+            bearer_update = await client.put(
+                f"/api/v1/universes/{slug}",
+                headers={"Authorization": f"Bearer {active_token}"},
+                json={"theme": "lavender-dream"},
+            )
+            assert bearer_update.status_code == 200
+            assert bearer_update.json()["theme"] == "lavender-dream"
 
-        # 9. Verify old token is now REVOKED and rejected (403)
-        old_token_attempt = await client.put(
-            f"/api/v1/universes/{slug}",
-            headers={"X-Edit-Token": edit_token},
-            json={"recipient_name": "Attempt with Revoked Token"},
-        )
-        assert old_token_attempt.status_code == 403
+            # 8. Token Regeneration & Revocation
+            regen_resp = await client.post(
+                f"/api/v1/universes/{slug}/regenerate-token",
+                headers={"X-Edit-Token": active_token},
+            )
+            assert regen_resp.status_code == 200
+            regen_data = regen_resp.json()
+            new_token = regen_data["new_edit_token"]
+            assert new_token != active_token
+            assert "#edit=" in regen_data["edit_url"]
+            old_token = active_token
+            active_token = new_token
 
-        # 10. Verify new token is accepted (200)
-        new_token_attempt = await client.put(
-            f"/api/v1/universes/{slug}",
-            headers={"X-Edit-Token": new_token},
-            json={"recipient_name": "Clara Oswald - Souffle Girl"},
-        )
-        assert new_token_attempt.status_code == 200
+            # 9. Verify old token is now REVOKED and rejected (403)
+            old_token_attempt = await client.put(
+                f"/api/v1/universes/{slug}",
+                headers={"X-Edit-Token": old_token},
+                json={"recipient_name": "Attempt with Revoked Token"},
+            )
+            assert old_token_attempt.status_code == 403
 
-        # 11. Unauthorized Deletion rejection
-        unauth_del = await client.delete(
-            f"/api/v1/universes/{slug}",
-            headers={"X-Edit-Token": "bad_token_attempt"},
-        )
-        assert unauth_del.status_code == 403
+            # 10. Verify new token is accepted (200)
+            new_token_attempt = await client.put(
+                f"/api/v1/universes/{slug}",
+                headers={"X-Edit-Token": active_token},
+                json={"recipient_name": f"Test-Clara-{unique_id}-Souffle"},
+            )
+            assert new_token_attempt.status_code == 200
 
-        # 12. Authorized Deletion with valid token
-        auth_del = await client.delete(
-            f"/api/v1/universes/{slug}",
-            headers={"X-Edit-Token": new_token},
-        )
-        assert auth_del.status_code == 200
-        assert auth_del.json()["deleted_slug"] == slug
+            # 11. Unauthorized Deletion rejection
+            unauth_del = await client.delete(
+                f"/api/v1/universes/{slug}",
+                headers={"X-Edit-Token": "bad_token_attempt"},
+            )
+            assert unauth_del.status_code == 403
 
-        # 13. Verify universe no longer exists (404)
-        get_deleted = await client.get(f"/api/v1/universes/{slug}")
-        assert get_deleted.status_code == 404
+            # 12. Authorized Deletion with valid token
+            auth_del = await client.delete(
+                f"/api/v1/universes/{slug}",
+                headers={"X-Edit-Token": active_token},
+            )
+            assert auth_del.status_code == 200
+            assert auth_del.json()["deleted_slug"] == slug
+            deleted_slug = slug
+            slug = None  # Deletion succeeded; mark cleared
+
+            # 13. Verify universe no longer exists (404)
+            get_deleted = await client.get(f"/api/v1/universes/{deleted_slug}")
+            assert get_deleted.status_code == 404
+
+        finally:
+            # Guaranteed cleanup: delete test universe if still present
+            if slug and active_token:
+                try:
+                    await client.delete(
+                        f"/api/v1/universes/{slug}",
+                        headers={"X-Edit-Token": active_token},
+                    )
+                except Exception:
+                    pass
 
 
 @pytest.mark.asyncio

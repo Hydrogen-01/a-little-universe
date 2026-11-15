@@ -11,7 +11,8 @@ flowchart LR
     P1["Phase 1: Foundation & Homepage (Done)"] --> P2["Phase 2: Studio & Database (Done)"]
     P2 --> P21["Phase 2.1: Security Audit & Hardening (Done)"]
     P21 --> P31["Phase 3.1: Neon PostgreSQL Migration (Done)"]
-    P31 --> P32["Phase 3.2: Cloudinary Media Constellation (Next)"]
+    P31 --> P31A["Phase 3.1A: Migration & Test Audit (Done)"]
+    P31A --> P32["Phase 3.2: Cloudinary Media Constellation (Next)"]
     P32 --> P4["Phase 4: Dynamic Surprises & Audio"]
     P4 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
@@ -65,6 +66,16 @@ flowchart LR
 - [x] Implement zero secret leakage guarantee via masked URL formatting in logs (`Settings.get_masked_database_url()`).
 - [x] Preserve full local SQLite test compatibility (`DATABASE_URL=sqlite+aiosqlite:///./universes.db pytest backend/tests`).
 - [x] Create dedicated PostgreSQL integration test file `backend/tests/test_postgres_integration.py`.
+
+---
+
+### Phase 3.1A: Migration Integrity & PostgreSQL Test Isolation Audit (Completed ✅)
+- [x] **Alembic Migration Integrity**: Inspected complete migration history and verified `8f2d0a8563e6` as the permanent, immutable initial baseline.
+- [x] **Schema Verification**: Confirmed actual Neon PostgreSQL database schema matches SQLAlchemy models (`universes`, `universe_edit_credentials`, `universe_media`, `alembic_version`) across all PKs, FKs, CASCADE constraints, and indexes.
+- [x] **Migration Immutability Policy**: Formalized forward-only migration policy; existing migrations are immutable and all future evolutions must be new sequential revisions.
+- [x] **Test Isolation & Data Safety**: Verified tests use unique random suffixes (`secrets.token_hex(4)`), guaranteed `try...finally` teardown cleanup, and capability-based deletion via individual `X-Edit-Token`.
+- [x] **Zero User Data Interference**: Confirmed real user data (`kuheli-birthday-f257`) is completely untouched and protected from test operations.
+- [x] **Multi-Dialect Compatibility**: Verified `backend/alembic/env.py` and test suites execute cleanly on both Neon PostgreSQL and local SQLite.
 
 ---
 

@@ -185,6 +185,37 @@ Media preservation is a core product promise. The media architecture for Phase 3
 5. **Cascade Deletion Lifecycle**:
    - When a creator deletes their universe (`DELETE /api/v1/universes/{slug}`), the backend triggers a background task or synchronous call to Cloudinary Admin API (`api.delete_resources_by_prefix(f"universes/{universe_id}/")`) before removing records from `universes` and `universe_media`.
 
+### 4.4. Alembic Migration Immutability & Forward-Only Policy (Phase 3.1A)
+
+To prevent migration divergence and protect production schema integrity:
+1. **Initial Baseline Migration Permanence**:
+   - Migration `8f2d0a8563e6_create_universes_and_credentials_tables.py` serves as the permanent, immutable initial baseline.
+   - It defines the baseline DDL for `universes`, `universe_edit_credentials`, and `universe_media`, with idempotent table inspection (`sa.inspect(bind).get_table_names()`) enabling safe application to both fresh databases and pre-existing tables.
+2. **Forward-Only Schema Evolutions**:
+   - Existing migration files MUST NEVER be edited, squashed, or retroactively modified once merged.
+   - All future schema additions (including Phase 3.2 Cloudinary media fields) must be implemented strictly as new sequential revisions via `alembic revision -m "..."`.
+3. **Multi-Dialect Compatibility**:
+   - Alembic runner (`backend/alembic/env.py`) resolves target database URLs dynamically:
+     - Applies `connect_args={"ssl": "require"}` strictly when connecting to PostgreSQL.
+     - Preserves zero-SSL local SQLite execution for offline and CI workflows.
+
+### 4.5. Integration Test Isolation & Production Data Safety Guarantees
+
+Running integration tests against a shared serverless database tier requires strict isolation guarantees to protect user data:
+1. **Unique Test Namespace & Identifiers**:
+   - Tests generate unique recipient names and slugs using cryptographically secure hexadecimal suffixes (e.g., `Test-Clara-{secrets.token_hex(4)}`, `Neon-Verify-{secrets.token_hex(4)}`).
+   - Collision with real user-created universes or previous test runs is mathematically impossible.
+2. **Zero Broad Mutating Operations**:
+   - Tests NEVER execute `DROP TABLE`, `TRUNCATE`, broad `DELETE`, or table flushes.
+   - Deletions are strictly capability-based via the API (`DELETE /api/v1/universes/{slug}`) requiring the test's own ephemeral `X-Edit-Token`.
+   - Real user data (such as existing active universes) can never be touched, modified, or deleted by automated tests.
+3. **Guaranteed Teardown via `try...finally`**:
+   - All integration tests wrap lifecycle operations in `try...finally` blocks.
+   - Even if assertions fail midway through a test, the teardown block deletes the newly created test universe using its active editing token, leaving zero dangling records in the database.
+4. **Async Engine Lifecycle Management**:
+   - `backend/tests/conftest.py` executes an autouse fixture calling `await engine.dispose()` at the conclusion of every test function.
+   - This cleanses connection pool state between pytest-asyncio event loops, rolling back any uncommitted transactions and preventing connection leaks.
+
 ---
 
 ## 5. API Endpoints

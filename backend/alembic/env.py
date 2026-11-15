@@ -53,13 +53,19 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     """Run migrations using AsyncEngine."""
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = settings.async_database_url
+    
+    # Respect explicit CLI/config target URL if provided, otherwise resolve from settings
+    target_url = config.get_main_option("sqlalchemy.url")
+    if not target_url or "driver://user:pass" in target_url:
+        target_url = settings.async_database_url
+    configuration["sqlalchemy.url"] = target_url
 
     engine_kwargs = {
         "prefix": "sqlalchemy.",
         "poolclass": pool.NullPool,
     }
-    if settings.is_production_database:
+    # Enforce SSL connect_args strictly for PostgreSQL connections
+    if "postgres" in target_url:
         engine_kwargs["connect_args"] = {"ssl": "require"}
 
     connectable = async_engine_from_config(

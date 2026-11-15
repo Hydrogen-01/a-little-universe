@@ -52,6 +52,11 @@ These architectural and product decisions are finalized and immutable across all
    - The public homepage and templates never display pre-filled personal relationship photos, private messages, or hardcoded personal identifiers.
    - Every newly initialized birthday experience begins with clean, empty user-provided inputs.
 
+7. **Production Data Safety & Migration Integrity**:
+   - Automated tests and migrations operate under a zero-destruction policy.
+   - Test suites execute capability-based, isolated CRUD operations with unique random namespaces and guaranteed teardown cleanup, ensuring zero interference with real user universes.
+   - Applied database migrations are strictly immutable and forward-only.
+
 ---
 
 ## 4. Target Audience & Use Cases
