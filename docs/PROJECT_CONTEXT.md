@@ -1,0 +1,53 @@
+# A Little Universe — Project Context
+
+## 1. Executive Summary
+
+**A Little Universe** is a premium, romantic birthday experience creation platform conceived and created by **Sudip Saha**.
+
+The platform empowers anyone to craft an intimate, beautifully designed, personalized birthday website for someone they love. With a blend of dreamy romantic minimalism, celestial aesthetic accents, and seamless interactive storytelling, creators can celebrate their loved ones with custom countdowns, heartfelt love letters, memory galleries, and ambient melodies.
+
+---
+
+## 2. Brand Identity & Vision
+
+- **Platform Name**: A Little Universe
+- **Tagline**: *"Every person deserves their own little universe."*
+- **Platform Creator**: Sudip Saha
+- **Attribution**: "Created by Sudip Saha"
+- **Design Ethos**: Romantic minimalism, blush pink, lavender, cream, and soft white tones, elegant serif typography, subtle celestial elements, and fluid animations.
+
+---
+
+## 3. Finalized Core Product Decisions
+
+These architectural and product decisions are finalized and immutable across all phases:
+
+1. **Unique Permanent Public URL**:
+   - Each created birthday experience is assigned a permanent, unique public URL (e.g., `alittleuniverse.com/b/:slug` or `/u/:slug`).
+   - The recipient can visit, view, and revisit this universe indefinitely.
+
+2. **No User Account Required**:
+   - Creators do not need to register with passwords, emails, or OAuth accounts to build or publish an experience.
+   - Friction is minimized to maximize spontaneous, heartfelt creation.
+
+3. **Secret Editing Link (Token-based Authorization)**:
+   - Upon creation, the creator receives a unique, unguessable secret editing link (e.g., `/edit/:secretToken`).
+   - Possession of this secret link grants full administrative and editing permissions over their specific birthday universe.
+
+4. **Persistent Media Storage**:
+   - All uploaded photographs, audio tracks, and custom assets remain safely stored in cloud storage (Supabase Storage) until explicitly deleted by the creator.
+
+5. **Creator Attribution**:
+   - Every public page, footer, and branding element carries clear attribution: *"Created by Sudip Saha"*.
+
+6. **Blank Slate Philosophy**:
+   - The public homepage and templates never display pre-filled personal relationship photos, private messages, or hardcoded personal identifiers.
+   - Every newly initialized birthday experience begins with clean, empty user-provided inputs.
+
+---
+
+## 4. Target Audience & Use Cases
+
+- **Partners & Spouses**: Celebrating birthdays, anniversaries, and romantic milestones with digital love letters and shared memories.
+- **Friends & Family**: Creating commemorative birthday hubs with photo galleries, warm wishes, and countdown anticipation.
+- **Long-Distance Relationships**: Offering a tangible, interactive space that closes physical distance on a special day.
