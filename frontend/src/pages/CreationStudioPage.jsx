@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -18,6 +18,7 @@ import {
   Lock,
   Image as ImageIcon,
   Music,
+  Save,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import MediaUploader from "../components/MediaUploader";
@@ -30,13 +31,16 @@ import creatorHistoryService from "../services/creatorHistoryService";
 import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
 
 /**
- * Safely parse credentials from the client-side URL fragment (#edit=TOKEN&slug=SLUG)
- * or active session memory
+ * Safely parse credentials from client-side URL fragment (#edit=TOKEN&slug=SLUG),
+ * query parameter (?slug=SLUG) with authenticated session storage,
+ * or active tab-scoped editing pointer.
  */
 function parseFragmentCredentials() {
   if (typeof window === "undefined") {
     return { token: null, slug: null };
   }
+
+  // 1. Check client-side URL fragment (#edit=TOKEN&slug=SLUG)
   if (window.location.hash) {
     const hash = window.location.hash.startsWith("#")
       ? window.location.hash.slice(1)
@@ -45,32 +49,73 @@ function parseFragmentCredentials() {
     const token = params.get("edit");
     const slug = params.get("slug");
     if (token && slug) {
-      return { token, slug };
+      return { token: token.trim(), slug: slug.trim().toLowerCase() };
     }
   }
 
-  // Fallback: check query param and session storage
+  // 2. Check query parameter (?slug=SLUG) with authenticated session storage token
   try {
     const searchParams = new URLSearchParams(window.location.search);
     const querySlug = searchParams.get("slug");
     if (querySlug) {
-      const sessionToken = creatorHistoryService.getSessionEditToken(querySlug);
+      const cleanSlug = querySlug.trim().toLowerCase();
+      const sessionToken = creatorHistoryService.getSessionEditToken(cleanSlug);
       if (sessionToken) {
-        return { token: sessionToken, slug: querySlug };
+        return { token: sessionToken, slug: cleanSlug };
       }
     }
   } catch {
-    // Ignore URLSearchParams error in SSR or edge cases
+    // Ignore URLSearchParams error
+  }
+
+  // 3. Fallback: check active tab-scoped editing slug pointer in sessionStorage
+  try {
+    const activeSlug = creatorHistoryService.getActiveEditSlug();
+    if (activeSlug) {
+      const cleanSlug = activeSlug.trim().toLowerCase();
+      const sessionToken = creatorHistoryService.getSessionEditToken(cleanSlug);
+      if (sessionToken) {
+        return { token: sessionToken, slug: cleanSlug };
+      }
+    }
+  } catch {
+    // Ignore
   }
 
   return { token: null, slug: null };
 }
 
 export default function CreationStudioPage() {
-  // Capture credentials exclusively from URL fragment (#) or active session
+  // Capture credentials exclusively from URL fragment (#), query string (?slug=) or active session
   const [editSession, setEditSession] = useState(() => parseFragmentCredentials());
 
-  const [step, setStep] = useState(1);
+  // Existing universe editing mode
+  const isEditingExisting = Boolean(editSession.token && editSession.slug);
+
+  // Restore active step from session storage if editing existing
+  const [step, setStep] = useState(() => {
+    const creds = parseFragmentCredentials();
+    if (creds.slug) {
+      const savedUi = creatorHistoryService.getEditorUiState(creds.slug);
+      if (savedUi.step && savedUi.step >= 1 && savedUi.step <= 4) {
+        return savedUi.step;
+      }
+    }
+    return 1;
+  });
+
+  // Restore active studio tab from session storage if editing existing
+  const [activeStudioTab, setActiveStudioTab] = useState(() => {
+    const creds = parseFragmentCredentials();
+    if (creds.slug) {
+      const savedUi = creatorHistoryService.getEditorUiState(creds.slug);
+      if (savedUi.tab && ["details", "photos", "audio"].includes(savedUi.tab)) {
+        return savedUi.tab;
+      }
+    }
+    return "details";
+  });
+
   const [formData, setFormData] = useState({
     recipient_name: "",
     birthday_date: "",
@@ -84,46 +129,104 @@ export default function CreationStudioPage() {
   const [apiError, setApiError] = useState(null);
   const [publishedUniverse, setPublishedUniverse] = useState(null);
 
+  // Save status states
+  const [saveStatus, setSaveStatus] = useState("idle"); // "idle" | "saving" | "saved" | "error"
+  const [saveMessage, setSaveMessage] = useState(null);
+  const [recoveredDraft, setRecoveredDraft] = useState(null);
+
+  // Authoritative server data reference for draft delta tracking
+  const serverDataRef = useRef(null);
+
   // Copy button feedback states
   const [copiedPublic, setCopiedPublic] = useState(false);
   const [copiedSecret, setCopiedSecret] = useState(false);
 
-  // Existing universe editing mode
-  const isEditingExisting = Boolean(editSession.token && editSession.slug);
   const [isLoadingExisting, setIsLoadingExisting] = useState(() => {
     const creds = parseFragmentCredentials();
     return Boolean(creds.token && creds.slug);
   });
-  const [activeStudioTab, setActiveStudioTab] = useState("details"); // "details" | "photos" | "audio"
   const [mediaList, setMediaList] = useState([]);
   const [audioConfig, setAudioConfig] = useState(null);
 
+  // Synchronize wizard step and active studio tab into session storage
+  useEffect(() => {
+    if (isEditingExisting && editSession.slug) {
+      creatorHistoryService.saveEditorUiState(editSession.slug, {
+        step,
+        tab: activeStudioTab,
+      });
+    }
+  }, [step, activeStudioTab, isEditingExisting, editSession.slug]);
+
+  // Track unsaved draft changes in session storage
+  useEffect(() => {
+    if (!isEditingExisting || !editSession.slug || !serverDataRef.current) return;
+    const isDifferent =
+      formData.recipient_name !== serverDataRef.current.recipient_name ||
+      formData.birthday_date !== serverDataRef.current.birthday_date ||
+      formData.personal_message !== serverDataRef.current.personal_message ||
+      formData.sender_name !== serverDataRef.current.sender_name ||
+      formData.theme !== serverDataRef.current.theme;
+
+    if (isDifferent) {
+      creatorHistoryService.saveDraft(editSession.slug, formData);
+    }
+  }, [formData, isEditingExisting, editSession.slug]);
+
+  // Hydrate universe data and scrub URL fragment while preserving public slug
   useEffect(() => {
     const creds = editSession.token && editSession.slug ? editSession : parseFragmentCredentials();
     if (creds.token && creds.slug) {
-      // SECURITY: Immediately scrub the secret token fragment from browser address bar and history
-      window.history.replaceState(null, "", window.location.pathname);
-      creatorHistoryService.saveSessionEditToken(creds.slug, creds.token);
+      // SECURITY: Scrub the secret token from the hash, but preserve public slug in query string
+      const currentSearch = new URLSearchParams(window.location.search);
+      currentSearch.set("slug", creds.slug);
+      const cleanUrl = `${window.location.pathname}?${currentSearch.toString()}`;
+      window.history.replaceState(null, "", cleanUrl);
 
+      // Persist token & active edit pointer in sessionStorage
+      creatorHistoryService.saveSessionEditToken(creds.slug, creds.token);
+      creatorHistoryService.saveActiveEditSlug(creds.slug);
+
+      // Fetch latest authoritative universe data from backend
       universeApi
         .getUniverse(creds.slug)
         .then((data) => {
           creatorHistoryService.saveUniverseToHistory(data);
           const dateStr = data.birthday_date ? data.birthday_date.slice(0, 10) : "";
-          setFormData({
+          const serverState = {
             recipient_name: data.recipient_name || "",
             birthday_date: dateStr,
             personal_message: data.personal_message || "",
             sender_name: data.sender_name || "",
             theme: data.theme || "celestial-blush",
-          });
+          };
+          serverDataRef.current = serverState;
+          setFormData(serverState);
+
+          // Check if an unsaved draft exists in sessionStorage from an earlier session
+          const draft = creatorHistoryService.getDraft(creds.slug);
+          if (draft && draft.recipient_name) {
+            const isDifferent =
+              draft.recipient_name !== serverState.recipient_name ||
+              draft.birthday_date !== serverState.birthday_date ||
+              draft.personal_message !== serverState.personal_message ||
+              draft.sender_name !== serverState.sender_name ||
+              draft.theme !== serverState.theme;
+            if (isDifferent) {
+              setRecoveredDraft(draft);
+            } else {
+              creatorHistoryService.clearDraft(creds.slug);
+            }
+          }
+
           setIsLoadingExisting(false);
         })
         .catch((err) => {
-          setApiError(err.message);
+          setApiError(err.message || "Failed to load universe data.");
           setIsLoadingExisting(false);
         });
 
+      // Fetch latest media list
       universeApi
         .getUniverseMedia(creds.slug)
         .then((items) => {
@@ -131,6 +234,7 @@ export default function CreationStudioPage() {
         })
         .catch(() => {});
 
+      // Fetch latest soundtrack configuration
       universeApi
         .getUniverseAudio(creds.slug)
         .then((data) => {
@@ -139,6 +243,26 @@ export default function CreationStudioPage() {
         .catch(() => {});
     }
   }, [editSession]);
+
+  const handleApplyDraft = () => {
+    if (recoveredDraft) {
+      setFormData({
+        recipient_name: recoveredDraft.recipient_name || "",
+        birthday_date: recoveredDraft.birthday_date || "",
+        personal_message: recoveredDraft.personal_message || "",
+        sender_name: recoveredDraft.sender_name || "",
+        theme: recoveredDraft.theme || "celestial-blush",
+      });
+      setRecoveredDraft(null);
+    }
+  };
+
+  const handleDiscardDraft = () => {
+    if (editSession.slug) {
+      creatorHistoryService.clearDraft(editSession.slug);
+    }
+    setRecoveredDraft(null);
+  };
 
   const handleMediaUploaded = (newRecord) => {
     setMediaList((prev) => [...prev, newRecord]);
@@ -191,9 +315,73 @@ export default function CreationStudioPage() {
     setStep((prev) => Math.max(prev - 1, 1));
   };
 
+  const handleSaveChanges = async () => {
+    if (!isEditingExisting || !editSession.slug || !editSession.token) {
+      return;
+    }
+
+    if (!validateStep(1)) {
+      setStep(1);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSaveStatus("saving");
+    setSaveMessage("Saving your changes to the universe...");
+    setApiError(null);
+
+    const isoDate = new Date(formData.birthday_date).toISOString();
+    const payload = {
+      recipient_name: formData.recipient_name.trim(),
+      birthday_date: isoDate,
+      personal_message: formData.personal_message ? formData.personal_message.trim() : null,
+      sender_name: formData.sender_name ? formData.sender_name.trim() : null,
+      theme: formData.theme,
+    };
+
+    try {
+      const data = await universeApi.updateUniverse(
+        editSession.slug,
+        payload,
+        editSession.token
+      );
+
+      const dateStr = data.birthday_date ? data.birthday_date.slice(0, 10) : "";
+      serverDataRef.current = {
+        recipient_name: data.recipient_name || "",
+        birthday_date: dateStr,
+        personal_message: data.personal_message || "",
+        sender_name: data.sender_name || "",
+        theme: data.theme || "celestial-blush",
+      };
+
+      creatorHistoryService.saveUniverseToHistory(data);
+      creatorHistoryService.clearDraft(editSession.slug);
+
+      setSaveStatus("saved");
+      setSaveMessage("All changes saved to your universe! ✨");
+      setTimeout(() => {
+        setSaveStatus("idle");
+        setSaveMessage(null);
+      }, 3500);
+    } catch (err) {
+      setSaveStatus("error");
+      setSaveMessage(err.message || "Failed to save changes. Please try again.");
+      setApiError(err.message || "Failed to save changes.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handlePublish = async () => {
     if (!validateStep(1)) {
       setStep(1);
+      return;
+    }
+
+    if (isEditingExisting) {
+      // In existing editor mode, save changes and remain inside the studio
+      await handleSaveChanges();
       return;
     }
 
@@ -210,34 +398,14 @@ export default function CreationStudioPage() {
     };
 
     try {
-      if (isEditingExisting && editSession.slug && editSession.token) {
-        // Update existing universe via X-Edit-Token header
-        const data = await universeApi.updateUniverse(
-          editSession.slug,
-          payload,
-          editSession.token
-        );
+      const data = await universeApi.createUniverse(payload);
+      creatorHistoryService.saveUniverseToHistory(data);
+      creatorHistoryService.saveSessionEditToken(data.public_slug, data.edit_token);
+      creatorHistoryService.saveActiveEditSlug(data.public_slug);
 
-        creatorHistoryService.saveUniverseToHistory(data);
-        creatorHistoryService.saveSessionEditToken(data.public_slug, editSession.token);
-
-        setPublishedUniverse({
-          ...data,
-          public_url: `/birthday/${data.public_slug}`,
-          edit_url: `/create#edit=${editSession.token}&slug=${data.public_slug}`,
-          edit_token: editSession.token,
-        });
-        setStep(5);
-      } else {
-        // Create new universe
-        const data = await universeApi.createUniverse(payload);
-        creatorHistoryService.saveUniverseToHistory(data);
-        creatorHistoryService.saveSessionEditToken(data.public_slug, data.edit_token);
-
-        setPublishedUniverse(data);
-        setEditSession({ token: data.edit_token, slug: data.public_slug });
-        setStep(5);
-      }
+      setPublishedUniverse(data);
+      setEditSession({ token: data.edit_token, slug: data.public_slug });
+      setStep(5);
     } catch (err) {
       setApiError(err.message || "A network or server error occurred. Please try again.");
     } finally {
@@ -282,8 +450,35 @@ export default function CreationStudioPage() {
             </span>
           </div>
 
-          <div className="w-16 text-right text-xs text-pink-600 font-semibold">
-            {step <= 4 && `Step ${step}/4`}
+          <div className="flex items-center gap-3">
+            {isEditingExisting && (
+              <button
+                type="button"
+                onClick={handleSaveChanges}
+                disabled={isSubmitting || saveStatus === "saving"}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-sm transition-all cursor-pointer disabled:opacity-75"
+              >
+                {saveStatus === "saving" ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : saveStatus === "saved" ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-white" />
+                    <span>Saved ✨</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Changes</span>
+                  </>
+                )}
+              </button>
+            )}
+            <div className="w-16 text-right text-xs text-pink-600 font-semibold">
+              {step <= 4 && `Step ${step}/4`}
+            </div>
           </div>
         </div>
       </header>
@@ -315,6 +510,60 @@ export default function CreationStudioPage() {
                   />
                 </div>
               </div>
+            )}
+
+            {/* Save Status Feedback Toast */}
+            {saveMessage && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                className={`p-3.5 rounded-2xl text-xs sm:text-sm flex items-center gap-2.5 shadow-sm border ${
+                  saveStatus === "error"
+                    ? "bg-rose-50 border-rose-200 text-rose-800"
+                    : saveStatus === "saved"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-pink-50 border-pink-200 text-pink-800"
+                }`}
+              >
+                {saveStatus === "saving" && <Loader2 className="w-4 h-4 animate-spin text-pink-600" />}
+                {saveStatus === "saved" && <Check className="w-4 h-4 text-emerald-600" />}
+                {saveStatus === "error" && <AlertCircle className="w-4 h-4 text-rose-600" />}
+                <span className="font-medium">{saveMessage}</span>
+              </motion.div>
+            )}
+
+            {/* Recovered Unsaved Draft Prompt */}
+            {recoveredDraft && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-900 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+              >
+                <div className="flex items-center gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                  <span>
+                    Unsaved edits detected from an earlier session
+                    {recoveredDraft.saved_at ? ` (${new Date(recoveredDraft.saved_at).toLocaleTimeString()})` : ""}.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={handleApplyDraft}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 transition-all cursor-pointer shadow-sm"
+                  >
+                    Restore Edits
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDiscardDraft}
+                    className="px-3 py-1.5 rounded-full text-xs font-medium text-amber-800 hover:bg-amber-100 transition-all cursor-pointer"
+                  >
+                    Discard
+                  </button>
+                </div>
+              </motion.div>
             )}
 
             {/* Error Banner */}
@@ -545,7 +794,34 @@ export default function CreationStudioPage() {
                     </div>
                   </div>
 
-                  <div className="pt-4 flex justify-end">
+                  <div className="pt-4 flex items-center justify-between">
+                    {isEditingExisting ? (
+                      <button
+                        type="button"
+                        onClick={handleSaveChanges}
+                        disabled={isSubmitting || saveStatus === "saving"}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200 transition-all cursor-pointer disabled:opacity-75"
+                      >
+                        {saveStatus === "saving" ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Saving...</span>
+                          </>
+                        ) : saveStatus === "saved" ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <span className="text-emerald-700">Saved ✨</span>
+                          </>
+                        ) : (
+                          <>
+                            <Save className="w-3.5 h-3.5 text-pink-600" />
+                            <span>Save Changes</span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <div />
+                    )}
                     <button
                       type="button"
                       onClick={handleNext}
@@ -623,14 +899,41 @@ export default function CreationStudioPage() {
                     >
                       Back
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleNext}
-                      className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
-                    >
-                      <span>Choose Theme</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      {isEditingExisting && (
+                        <button
+                          type="button"
+                          onClick={handleSaveChanges}
+                          disabled={isSubmitting || saveStatus === "saving"}
+                          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200 transition-all cursor-pointer disabled:opacity-75"
+                        >
+                          {saveStatus === "saving" ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Saving...</span>
+                            </>
+                          ) : saveStatus === "saved" ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <span className="text-emerald-700">Saved ✨</span>
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-3.5 h-3.5 text-pink-600" />
+                              <span>Save Changes</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleNext}
+                        className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
+                      >
+                        <span>Choose Theme</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               )}
@@ -706,14 +1009,41 @@ export default function CreationStudioPage() {
                     >
                       Back
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleNext}
-                      className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
-                    >
-                      <span>Preview Universe</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      {isEditingExisting && (
+                        <button
+                          type="button"
+                          onClick={handleSaveChanges}
+                          disabled={isSubmitting || saveStatus === "saving"}
+                          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200 transition-all cursor-pointer disabled:opacity-75"
+                        >
+                          {saveStatus === "saving" ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Saving...</span>
+                            </>
+                          ) : saveStatus === "saved" ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <span className="text-emerald-700">Saved ✨</span>
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-3.5 h-3.5 text-pink-600" />
+                              <span>Save Changes</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleNext}
+                        className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-medium text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
+                      >
+                        <span>Preview Universe</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               )}
@@ -820,16 +1150,21 @@ export default function CreationStudioPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || saveStatus === "saving"}
                       onClick={handlePublish}
                       className={`inline-flex items-center gap-2 px-8 py-3.5 rounded-full text-sm font-semibold text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-xl shadow-pink-500/25 transition-all transform hover:-translate-y-0.5 cursor-pointer ${
-                        isSubmitting ? "opacity-75 cursor-not-allowed" : ""
+                        isSubmitting || saveStatus === "saving" ? "opacity-75 cursor-not-allowed" : ""
                       }`}
                     >
-                      {isSubmitting ? (
+                      {isSubmitting || saveStatus === "saving" ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Processing Your Universe...</span>
+                          <span>{isEditingExisting ? "Saving Changes..." : "Processing Your Universe..."}</span>
+                        </>
+                      ) : saveStatus === "saved" ? (
+                        <>
+                          <Check className="w-4 h-4 text-white" />
+                          <span>Changes Saved! ✨</span>
                         </>
                       ) : (
                         <>

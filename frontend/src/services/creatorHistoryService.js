@@ -1,7 +1,11 @@
-import universeApi from "../api/universeApi";
+import universeApi from "../api/universeApi.js";
 
 const STORAGE_KEY = "alu_device_history";
 const SESSION_TOKEN_PREFIX = "alu_edit_token_";
+const ACTIVE_EDIT_SLUG_KEY = "alu_active_edit_slug";
+const EDITOR_STEP_PREFIX = "alu_edit_step_";
+const EDITOR_TAB_PREFIX = "alu_edit_tab_";
+const DRAFT_PREFIX = "alu_draft_";
 
 /**
  * Safely parse JSON from localStorage without throwing.
@@ -122,6 +126,142 @@ export const creatorHistoryService = {
     if (typeof window === "undefined" || !window.sessionStorage || !slug) return;
     try {
       window.sessionStorage.removeItem(`${SESSION_TOKEN_PREFIX}${slug.trim().toLowerCase()}`);
+    } catch {
+      // Ignore
+    }
+  },
+
+  /**
+   * Store active editing slug pointer for the current browser tab.
+   */
+  saveActiveEditSlug(slug) {
+    if (typeof window === "undefined" || !window.sessionStorage || !slug) return;
+    try {
+      window.sessionStorage.setItem(ACTIVE_EDIT_SLUG_KEY, slug.trim().toLowerCase());
+    } catch {
+      // Ignore
+    }
+  },
+
+  /**
+   * Retrieve active editing slug pointer for the current browser tab.
+   */
+  getActiveEditSlug() {
+    if (typeof window === "undefined" || !window.sessionStorage) return null;
+    try {
+      return window.sessionStorage.getItem(ACTIVE_EDIT_SLUG_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Clear active editing slug pointer.
+   */
+  clearActiveEditSlug() {
+    if (typeof window === "undefined" || !window.sessionStorage) return;
+    try {
+      window.sessionStorage.removeItem(ACTIVE_EDIT_SLUG_KEY);
+    } catch {
+      // Ignore
+    }
+  },
+
+  /**
+   * Save wizard step and active studio tab to session storage for reload recovery.
+   */
+  saveEditorUiState(slug, { step, tab }) {
+    if (typeof window === "undefined" || !window.sessionStorage || !slug) return;
+    const cleanSlug = slug.trim().toLowerCase();
+    try {
+      if (step !== undefined && step !== null) {
+        window.sessionStorage.setItem(`${EDITOR_STEP_PREFIX}${cleanSlug}`, String(step));
+      }
+      if (tab !== undefined && tab !== null) {
+        window.sessionStorage.setItem(`${EDITOR_TAB_PREFIX}${cleanSlug}`, String(tab));
+      }
+    } catch {
+      // Ignore
+    }
+  },
+
+  /**
+   * Retrieve wizard step and active studio tab from session storage.
+   */
+  getEditorUiState(slug) {
+    if (typeof window === "undefined" || !window.sessionStorage || !slug) {
+      return { step: null, tab: null };
+    }
+    const cleanSlug = slug.trim().toLowerCase();
+    try {
+      const stepRaw = window.sessionStorage.getItem(`${EDITOR_STEP_PREFIX}${cleanSlug}`);
+      const tabRaw = window.sessionStorage.getItem(`${EDITOR_TAB_PREFIX}${cleanSlug}`);
+      const step = stepRaw ? parseInt(stepRaw, 10) : null;
+      return {
+        step: Number.isInteger(step) ? step : null,
+        tab: tabRaw || null,
+      };
+    } catch {
+      return { step: null, tab: null };
+    }
+  },
+
+  /**
+   * Clear editor UI state for a slug.
+   */
+  clearEditorUiState(slug) {
+    if (typeof window === "undefined" || !window.sessionStorage || !slug) return;
+    const cleanSlug = slug.trim().toLowerCase();
+    try {
+      window.sessionStorage.removeItem(`${EDITOR_STEP_PREFIX}${cleanSlug}`);
+      window.sessionStorage.removeItem(`${EDITOR_TAB_PREFIX}${cleanSlug}`);
+    } catch {
+      // Ignore
+    }
+  },
+
+  /**
+   * Save unsaved form draft in session storage (never stores edit tokens).
+   */
+  saveDraft(slug, draftData) {
+    if (typeof window === "undefined" || !window.sessionStorage || !slug || !draftData) return;
+    const cleanSlug = slug.trim().toLowerCase();
+    try {
+      // Create a sanitized clone excluding any possible token property
+      const safeDraft = { ...draftData };
+      delete safeDraft.edit_token;
+      delete safeDraft.token;
+      window.sessionStorage.setItem(
+        `${DRAFT_PREFIX}${cleanSlug}`,
+        JSON.stringify({ ...safeDraft, saved_at: new Date().toISOString() })
+      );
+    } catch {
+      // Ignore
+    }
+  },
+
+  /**
+   * Get unsaved form draft from session storage.
+   */
+  getDraft(slug) {
+    if (typeof window === "undefined" || !window.sessionStorage || !slug) return null;
+    const cleanSlug = slug.trim().toLowerCase();
+    try {
+      const raw = window.sessionStorage.getItem(`${DRAFT_PREFIX}${cleanSlug}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Clear form draft from session storage.
+   */
+  clearDraft(slug) {
+    if (typeof window === "undefined" || !window.sessionStorage || !slug) return;
+    const cleanSlug = slug.trim().toLowerCase();
+    try {
+      window.sessionStorage.removeItem(`${DRAFT_PREFIX}${cleanSlug}`);
     } catch {
       // Ignore
     }

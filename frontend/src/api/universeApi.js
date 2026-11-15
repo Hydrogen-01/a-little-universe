@@ -1,5 +1,5 @@
 import axios from "axios";
-import platformConfig from "../config/platformConfig";
+import platformConfig from "../config/platformConfig.js";
 
 const API_BASE_URL = platformConfig?.api?.baseUrl || "http://localhost:8000";
 
