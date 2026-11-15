@@ -48,6 +48,14 @@ export default function MyUniversesDashboard({ standalone = false }) {
   const [deleteError, setDeleteError] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Regenerate Secret Edit Key Modal states
+  const [regenCandidate, setRegenCandidate] = useState(null);
+  const [regenTokenInput, setRegenTokenInput] = useState("");
+  const [regenError, setRegenError] = useState(null);
+  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [regenResult, setRegenResult] = useState(null);
+  const [copiedRegen, setCopiedRegen] = useState(false);
+
   // Load and synchronize with backend
   const refreshHistory = useCallback(async () => {
     const local = creatorHistoryService.getStoredUniverses();
@@ -198,6 +206,52 @@ export default function MyUniversesDashboard({ standalone = false }) {
     } finally {
       setIsDeleting(false);
     }
+  };
+
+  // Open Regenerate modal
+  const handleRegenerateClick = (u) => {
+    setRegenCandidate(u);
+    setRegenTokenInput("");
+    setRegenError(null);
+    setRegenResult(null);
+    setCopiedRegen(false);
+  };
+
+  // Submit Regenerate request
+  const handleRegenerateSubmit = async (e) => {
+    e.preventDefault();
+    if (!regenCandidate) return;
+
+    setIsRegenerating(true);
+    setRegenError(null);
+
+    const slug = regenCandidate.slug;
+    const sessionToken = creatorHistoryService.getSessionEditToken(slug);
+    const parsed = creatorHistoryService.parseEditCredentials(regenTokenInput);
+    const token = sessionToken || parsed.token || regenTokenInput.trim();
+
+    if (!token) {
+      setRegenError("Current secret edit key is required to authenticate token regeneration.");
+      setIsRegenerating(false);
+      return;
+    }
+
+    try {
+      const data = await universeApi.regenerateToken(slug, token);
+      creatorHistoryService.saveSessionEditToken(slug, data.new_edit_token);
+      setRegenResult(data);
+    } catch (err) {
+      setRegenError(err.message || "Failed to regenerate secret edit key. Please verify your current key.");
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
+
+  const copyRegenLink = (editUrl) => {
+    const fullUrl = `${window.location.origin}${editUrl}`;
+    navigator.clipboard.writeText(fullUrl);
+    setCopiedRegen(true);
+    setTimeout(() => setCopiedRegen(false), 2500);
   };
 
   // Calculate days remaining
@@ -446,6 +500,18 @@ export default function MyUniversesDashboard({ standalone = false }) {
                           )}
                         </button>
                       )}
+
+                      {/* Regenerate Secret Key Button */}
+                      {!isUnavailable && (
+                        <button
+                          type="button"
+                          onClick={() => handleRegenerateClick(u)}
+                          className="p-1.5 rounded-xl text-gray-500 hover:text-purple-700 hover:bg-purple-100 transition-colors cursor-pointer"
+                          title="Regenerate secret editing key"
+                        >
+                          <KeyRound className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
 
                     {/* Delete Trigger */}
@@ -598,8 +664,19 @@ export default function MyUniversesDashboard({ standalone = false }) {
                   For your security, editing tokens are never stored in unencrypted browser storage. Enter the secret key or link for{" "}
                   <span className="font-semibold text-purple-900">{editPromptUniverse.recipient_name}</span>.
                 </p>
-                <div className="p-2.5 rounded-xl bg-purple-50 text-[11px] text-purple-800">
-                  🔑 Tip: Paste either your complete secret link or the 256-bit token.
+                <div className="p-2.5 rounded-xl bg-purple-50 text-[11px] text-purple-800 flex items-center justify-between">
+                  <span>🔑 Tip: Paste your secret link or 256-bit token.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const u = editPromptUniverse;
+                      setEditPromptUniverse(null);
+                      handleRegenerateClick(u);
+                    }}
+                    className="text-purple-700 font-semibold underline hover:text-purple-900 cursor-pointer text-[11px] ml-2 flex-shrink-0"
+                  >
+                    Rotate Key
+                  </button>
                 </div>
               </div>
 
@@ -735,6 +812,173 @@ export default function MyUniversesDashboard({ standalone = false }) {
                   )}
                 </button>
               </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Regenerate Secret Edit Key Modal */}
+      <AnimatePresence>
+        {regenCandidate && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !isRegenerating && setRegenCandidate(null)}
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 15 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 15 }}
+              className="relative w-full max-w-md rounded-3xl bg-white p-6 sm:p-8 shadow-2xl border border-purple-100 z-10 space-y-5 text-left"
+            >
+              <div className="flex items-center justify-between border-b border-purple-100 pb-3">
+                <div className="flex items-center gap-2 text-purple-900">
+                  <KeyRound className="w-5 h-5 text-purple-600" />
+                  <h3 className="text-base font-serif font-bold">
+                    Regenerate Secret Edit Key
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRegenCandidate(null)}
+                  className="p-1 rounded-full text-gray-400 hover:text-gray-700"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {!regenResult ? (
+                <form onSubmit={handleRegenerateSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <p className="text-xs text-gray-600 leading-relaxed font-light">
+                      Rotate the secret editing key for{" "}
+                      <span className="font-semibold text-purple-900">{regenCandidate.recipient_name}</span>.
+                      This will <span className="font-semibold text-rose-600">permanently revoke</span> the previous key. Anyone with your previous link will lose editing access immediately.
+                    </p>
+
+                    {creatorHistoryService.getSessionEditToken(regenCandidate.slug) ? (
+                      <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                        <span>Authenticated via active session. Ready to generate fresh key.</span>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 pt-1">
+                        <label
+                          htmlFor="regen-token-input"
+                          className="block text-xs font-semibold uppercase tracking-wider text-gray-700"
+                        >
+                          Current Secret Edit Key <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          id="regen-token-input"
+                          type="text"
+                          placeholder="Paste current secret link or token"
+                          value={regenTokenInput}
+                          onChange={(e) => setRegenTokenInput(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-purple-200 text-xs font-mono text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400"
+                        />
+                        <p className="text-[11px] text-gray-400">
+                          For security, current key authentication is required to authorize rotation.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {regenError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+                      <span>{regenError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      disabled={isRegenerating}
+                      onClick={() => setRegenCandidate(null)}
+                      className="px-4 py-2 rounded-full text-xs font-medium text-gray-600 hover:bg-gray-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        isRegenerating ||
+                        (!creatorHistoryService.getSessionEditToken(regenCandidate.slug) && !regenTokenInput.trim())
+                      }
+                      className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 shadow-md transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      {isRegenerating ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Revoking & Regenerating...</span>
+                        </>
+                      ) : (
+                        <span>Generate New Key</span>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-900 space-y-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                      <AlertCircle className="w-4 h-4 text-amber-600" />
+                      <span>CRITICAL: Save Your New Secret Link Now</span>
+                    </div>
+                    <p className="text-amber-800 font-light leading-relaxed">
+                      Your previous editing key has been <strong>revoked</strong>. This new private link contains your fresh 256-bit cryptographic token. It is never stored in plaintext and will not be displayed again.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-purple-900">
+                      New Private Editing Link
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={`${window.location.origin}${regenResult.edit_url}`}
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-purple-50/50 border border-purple-200 font-mono text-xs text-purple-900 focus:outline-none select-all"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => copyRegenLink(regenResult.edit_url)}
+                        className="px-4 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                      >
+                        {copiedRegen ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedRegen ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 flex items-center justify-end gap-2 border-t border-purple-100">
+                    <button
+                      type="button"
+                      onClick={() => setRegenCandidate(null)}
+                      className="px-4 py-2 rounded-full text-xs font-medium text-gray-600 hover:bg-gray-100"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegenCandidate(null);
+                        navigate(regenResult.edit_url);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-md transition-all cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Open Creation Studio</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </motion.div>
           </div>
         )}
