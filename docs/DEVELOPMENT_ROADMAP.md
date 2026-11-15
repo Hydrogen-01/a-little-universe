@@ -186,10 +186,36 @@ The project owner personally executed and verified all 8 manual browser checks:
 
 ---
 
-### Phase 4.3: Countdown Celebration & Interactive Polish (Next)
-- [ ] Live countdown zero-hour celebration mode (midnight fireworks & celestial confetti burst).
-- [ ] Interactive wishes / love notes guestbook (optional creator toggle).
-- [ ] Photo memory constellation enhancement.
+### Phase 4.3: Countdown Celebration & Interactive Polish (Planned — Implementation Paused for Critical Editing Bugfix)
+> [!NOTE]
+> Phase 4.3 pre-implementation audit and architectural planning are complete. Active code changes and migrations are temporarily paused pending a critical existing-universe editing and persistence bugfix.
+
+#### Approved Product Decisions (Task 1: Countdown Engine)
+1. **Decision A — Stored Recipient Timezone (Option 3)**:
+   - Add a `recipient_timezone` field to the `Universe` model storing canonical IANA timezone identifiers (e.g. `Asia/Kolkata`, `America/New_York`, `UTC`).
+   - Add explicit timezone picker to Creation Studio Step 2, defaulting intelligently to the creator's detected local timezone (`Intl.DateTimeFormat().resolvedOptions().timeZone`).
+   - Preserve existing universes via a forward-only database migration assigning a documented fallback timezone (`UTC` or detected region based on historical data audit).
+   - Recipient public countdown evaluates against the recipient's timezone so that midnight strikes accurately in their local world, displaying the timezone badge clearly on the public page.
+2. **Decision B — Passed Birthday Annual Recurrence (Option 1)**:
+   - If the birthday has already passed in the current calendar year, the countdown engine automatically computes the next annual birthday date and counts down to it, displaying the upcoming target date.
+3. **Decision C — February 29 Leap Day Observance (Option 1)**:
+   - In non-leap years, February 29 birthdays are celebrated on March 1 (the astronomical day immediately following February 28).
+
+#### Phase 4.3 Task Breakdown
+- [ ] **Task 1: Birthday Countdown Engine**:
+  - [ ] Forward-only Alembic migration adding `recipient_timezone` to `universes`.
+  - [ ] Backend schema updates in `UniverseBase`, `UniverseCreate`, `UniverseUpdate`, `UniverseResponse`.
+  - [ ] Creation Studio Step 2 timezone selection with creator-local prefill.
+  - [ ] Real-time `countdownEngine.js` with IANA timezone calculations, annual recurrence rollover, and Feb 29 -> March 1 logic.
+  - [ ] Theme-aware `countdown` tokens across all 4 themes in `themes.js`.
+  - [ ] Accessible, reduced-motion-friendly `Countdown.jsx` component.
+  - [ ] Comprehensive unit tests for timezone arithmetic, leap years, and annual rollovers.
+- [ ] **Task 2: Live Countdown Zero-Hour Celebration Mode**:
+  - [ ] Zero-hour midnight transition detection.
+  - [ ] Midnight celestial celebration mode, fireworks, and confetti bursts.
+- [ ] **Task 3: Interactive Polish & Photo Memory Constellation**:
+  - [ ] Interactive wishes / love notes guestbook (optional creator toggle).
+  - [ ] Photo memory constellation enhancement.
 
 ---
 

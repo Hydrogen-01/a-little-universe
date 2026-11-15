@@ -368,3 +368,18 @@ Each theme in `themes.js` defines an `envelope` token group with 12 distinct sty
 8. **Secret Edit Key Regeneration & Owner Recovery Architecture**:
    - **In-App Regeneration Flow (`MyUniversesDashboard.jsx`)**: Authenticated creators can regenerate their secret key directly from the dashboard. The client invokes `POST /api/v1/universes/{slug}/regenerate-token` with the active `X-Edit-Token`. The backend generates a fresh 256-bit token via `secrets.token_urlsafe(32)`, sets `revoked_at` on existing credentials in Neon PostgreSQL, stores only `SHA-256(new_token)`, and returns the raw token and new fragment link (`/create#edit=TOKEN&slug=SLUG`) once. Active `sessionStorage` credentials and local device history are updated in lockstep.
    - **Administrative Disaster Recovery CLI (`backend/app/scripts/recover_universe_token.py`)**: Designed for forgotten secret keys when creators still possess owner verification. Performs atomic credential rotation in Neon PostgreSQL without data loss, verifying the new token and returning the raw `#edit=` fragment link securely.
+
+---
+
+## 9. Birthday Countdown Engine Architecture (Phase 4.3 Planned Foundation)
+
+### 9.1. Timezone & Recipient Localization Model
+- **Stored Recipient Timezone**: Universes will store an explicit `recipient_timezone` string containing a standard IANA timezone identifier (e.g., `Asia/Kolkata`, `America/New_York`, `Europe/London`).
+- **Creation Experience**: The Creation Studio auto-detects the creator's system timezone (`Intl.DateTimeFormat().resolvedOptions().timeZone`) as a convenient pre-selection while allowing explicit search and override.
+- **Global Synchronization**: The public birthday countdown computes the exact millisecond delta between the visitor's current UTC clock and midnight (`00:00:00`) on the target date in the **recipient's local timezone**, eliminating midnight misalignments across different visitor locations.
+- **Backward Compatibility & Safe Migration**: Existing universes without a stored timezone will receive a documented fallback (`UTC` or analyzed geographic default) during forward-only schema migration.
+
+### 9.2. Annual Recurrence & Calendar Edge Cases
+- **Passed Birthdays**: When the current calendar date is past the birthday month & day in the recipient's timezone, the countdown automatically targets the next upcoming annual anniversary (year $+ 1$).
+- **Leap Day (February 29) Policy**: In non-leap years, February 29 birthdays observe celebration on **March 1** (completing the full 365-day astronomical cycle).
+- **Celebration Mode**: When the recipient's local calendar day matches their birthday (from 00:00:00 to 23:59:59), the real-time ticker yields to the zero-hour celebration experience.

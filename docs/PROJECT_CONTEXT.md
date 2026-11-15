@@ -82,6 +82,11 @@ These architectural and product decisions are finalized and immutable across all
     - In-app token rotation for authenticated creators in `MyUniversesDashboard.jsx`: generates a new cryptographically secure 256-bit token, revokes previous credentials, stores only the SHA-256 hash, and emits a single-use private `#edit=` link.
     - Administrative recovery CLI (`backend/app/scripts/recover_universe_token.py`) for disaster recovery of forgotten keys without deleting or recreating universes or losing media assets.
 
+13. **Recipient-Timezone Birthday Countdown & Annual Recurrence (Phase 4.3 Architecture - Approved)**:
+    - Countdowns evaluate strictly against the recipient's chosen IANA timezone (`recipient_timezone`, e.g., `Asia/Kolkata`, `America/New_York`), rather than visitor-local clocks, ensuring midnight strikes consistently.
+    - Automatic annual rollover for birthdays that have already passed in the current calendar year.
+    - February 29 leap-day birthdays observe celebration on March 1 in non-leap years.
+
 ---
 
 ## 4. Target Audience & Use Cases
