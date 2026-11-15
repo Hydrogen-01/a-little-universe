@@ -25,15 +25,15 @@ flowchart TD
 
     subgraph DataTier["Data & Cloud Storage"]
         DevDB["Development DB: Local SQLite async (aiosqlite)"]
-        ProdDB["Production DB: Supabase PostgreSQL (asyncpg)"]
-        ObjectStore["Supabase Storage (universe-media bucket)"]
+        ProdDB["Production DB: Neon PostgreSQL (asyncpg pooler)"]
+        MediaTier["Media Storage: Cloudinary (Phase 3.2 Roadmap)"]
     end
 
     Client --> CDN
     Client --> BackendAPI
     BackendAPI --> DevDB
-    BackendAPI -.-> ProdDB
-    BackendAPI --> DataTier
+    BackendAPI --> ProdDB
+    BackendAPI -.-> MediaTier
 ```
 
 ---
@@ -57,13 +57,13 @@ flowchart TD
 - **Migrations**: Alembic (Async runner)
 - **Database Drivers**:
   - `aiosqlite` (Local development and automated test runner)
-  - `asyncpg` (Production Supabase PostgreSQL)
+  - `asyncpg` (Production Neon PostgreSQL)
 - **Cryptography**: Python standard library `secrets`, `hashlib` (SHA-256), `hmac` (constant-time verification)
 - **ASGI Server**: Uvicorn
 
 ### Infrastructure & Cloud
-- **Production Database**: Supabase PostgreSQL (Managed Relational DB via `SUPABASE_DB_URL` / `DATABASE_URL`)
-- **Object Storage**: Supabase Storage (Persistent Image/Audio Buckets)
+- **Production Database**: Neon PostgreSQL (`a-little-universe` on AWS `us-east-2`, pooling endpoint)
+- **Media Storage**: Cloudinary (Dedicated account created; implementation planned for Phase 3.2)
 - **Frontend Hosting**: Vercel
 - **Backend Hosting**: Render
 - **Version Control**: GitHub
@@ -103,13 +103,24 @@ To ensure that editing access is strictly capability-based without creating user
 - **Local Development / Testing**:
   - Uses `sqlite+aiosqlite:///./universes.db`.
   - Zero-configuration local development that works offline without network or third-party cloud dependencies.
-- **Production (Supabase PostgreSQL)**:
-  - Configured via environment variable `DATABASE_URL` or `SUPABASE_DB_URL`.
-  - Automatically normalized to `postgresql+asyncpg://...` by `Settings.async_database_url`.
-  - Configured with resilient connection pooling (`pool_pre_ping=True`, `pool_recycle=300`, `pool_size=10`, `max_overflow=20`) to eliminate dropped connections in cloud environments.
-- **Audit Verification Status**:
-  - Local SQLite environment: **Verified and operational**.
-  - Supabase PostgreSQL: **Awaiting production credentials provisioned in Phase 5 deployment**. Code and migration drivers (`asyncpg`) are fully verified.
+  - Automatically leveraged by standard test runs (`DATABASE_URL=sqlite+aiosqlite:///./universes.db pytest backend/tests`).
+- **Production (Neon Serverless PostgreSQL)**:
+  - Project: `a-little-universe` (ID: `floral-resonance-40573021`, Branch: `production`).
+  - Endpoint: AWS `us-east-2` pooled connection endpoint.
+  - Driver: SQLAlchemy 2.0 Async with `asyncpg`.
+  - Automatic URL normalization: strips `sslmode` and `channel_binding` query params that asyncpg rejects, enforcing `ssl=require`.
+  - Resilient connection pooling designed for Neon scale-to-zero compute:
+    - `pool_pre_ping=True`: Detects and transparently recovers from stale connections when Neon compute suspends.
+    - `pool_recycle=300`: Recycles connections every 5 minutes to prevent idle connection buildup.
+    - `pool_size=5`, `max_overflow=10`: Safe connection budget for Neon connection pooler.
+    - `connect_args={"ssl": "require", "server_settings": {"application_name": "a-little-universe-api"}}`.
+- **Zero Credential Exposure**:
+  - Complete connection strings are never exposed in terminal output or application logs.
+  - `Settings.get_masked_database_url()` safely masks database credentials (e.g., `postgresql+asyncpg://neondb_owner:***@ep-snowy-...`).
+- **Verification Status (Phase 3.1)**:
+  - Local SQLite environment: **Verified and operational (3 passed, 2 skipped in 0.43s)**.
+  - Neon PostgreSQL: **Fully verified via live integration suite (5 passed in 128.30s)**.
+  - Live CRUD, token regeneration, 403 authorization rejections, cascade deletion, and 404 verification tested successfully against running server.
 
 ### 4.2. Relational Schema
 
@@ -149,6 +160,30 @@ erDiagram
         timestamp created_at
     }
 ```
+
+### 4.3. Cloudinary Integration Architecture (Phase 3.2 Blueprint)
+
+Media preservation is a core product promise. The media architecture for Phase 3.2 connects the existing `UniverseMedia` entity with Cloudinary:
+
+1. **Required Environment Variables**:
+   ```bash
+   CLOUDINARY_CLOUD_NAME=your_cloud_name
+   CLOUDINARY_API_KEY=your_api_key
+   CLOUDINARY_API_SECRET=your_api_secret
+   ```
+2. **Target Media Types**:
+   - `photo`: Relationship photographs, memory snapshots (formats: `image/jpeg`, `image/png`, `image/webp`).
+   - `audio`: Ambient romantic background songs and melodic chimes (formats: `audio/mpeg`, `audio/mp4`, `audio/ogg`).
+3. **Storage Hierarchy & Naming Convention**:
+   - Cloudinary Folder: `universes/{universe_id}/media/`
+   - Public ID: `universes/{universe_id}/media/{media_id}_{timestamp}`
+   - Guarantees strict multi-tenant asset isolation and easy batch management per universe.
+4. **Security & Authorization Model**:
+   - **Signed Upload Signatures**: Backend generates time-limited HMAC signatures (`POST /api/v1/universes/{slug}/media/signature`).
+   - **Creator Verification**: The backend strictly validates `X-Edit-Token` before issuing upload credentials or creating media records.
+   - **Zero Public Uploads**: Unsigned uploads are strictly disabled in Cloudinary upload presets.
+5. **Cascade Deletion Lifecycle**:
+   - When a creator deletes their universe (`DELETE /api/v1/universes/{slug}`), the backend triggers a background task or synchronous call to Cloudinary Admin API (`api.delete_resources_by_prefix(f"universes/{universe_id}/")`) before removing records from `universes` and `universe_media`.
 
 ---
 

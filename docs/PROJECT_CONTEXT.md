@@ -41,7 +41,9 @@ These architectural and product decisions are finalized and immutable across all
    - Only the SHA-256 hash of the token is stored at rest in the database.
 
 4. **Persistent Media Storage**:
-   - All uploaded photographs, audio tracks, and custom assets remain safely stored in cloud storage (Supabase Storage) until explicitly deleted by the creator.
+   - All uploaded photographs, audio tracks, and custom assets remain safely preserved in cloud storage until explicitly deleted by the creator.
+   - Primary database tier is powered by **Neon PostgreSQL** (serverless async connection pooling).
+   - High-performance asset delivery and media storage is slated for **Cloudinary** (Phase 3.2), with scoped folder hierarchies (`universes/{universe_id}/media/`) and signed upload authorizations.
 
 5. **Creator Attribution**:
    - Every public page, footer, and branding element carries clear attribution: *"Created by Sudip Saha"*.

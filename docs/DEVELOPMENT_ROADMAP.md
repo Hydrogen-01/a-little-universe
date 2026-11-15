@@ -10,8 +10,9 @@ This document outlines the multi-phase engineering and product roadmap for **A L
 flowchart LR
     P1["Phase 1: Foundation & Homepage (Done)"] --> P2["Phase 2: Studio & Database (Done)"]
     P2 --> P21["Phase 2.1: Security Audit & Hardening (Done)"]
-    P21 --> P3["Phase 3: Supabase Storage & Media"]
-    P3 --> P4["Phase 4: Dynamic Surprises & Audio"]
+    P21 --> P31["Phase 3.1: Neon PostgreSQL Migration (Done)"]
+    P31 --> P32["Phase 3.2: Cloudinary Media Constellation (Next)"]
+    P32 --> P4["Phase 4: Dynamic Surprises & Audio"]
     P4 --> P5["Phase 5: Cloud Deployment & QA"]
 ```
 
@@ -54,11 +55,27 @@ flowchart LR
 
 ---
 
-### Phase 3: Supabase Storage & Media Constellation (Next)
-- [ ] Connect Supabase Storage bucket (`universe-media`).
-- [ ] Implement presigned upload URLs or FastAPI multipart upload handler with size and MIME validation.
-- [ ] Create interactive memory timeline / photo gallery component in the recipient view.
-- [ ] Implement deletion and ordering controls for the creator in `/create#edit=:token`.
+### Phase 3.1: Neon PostgreSQL Integration & Migration (Completed ✅)
+- [x] Connect dedicated Neon PostgreSQL database (`a-little-universe`, ID: `floral-resonance-40573021`, Branch: `production`).
+- [x] Configure SQLAlchemy 2.0 async with `asyncpg` driver and SSL mode normalization (`ssl=require`).
+- [x] Implement Neon-optimized serverless connection pooling (`pool_pre_ping=True`, `pool_recycle=300`, `pool_size=5`, `max_overflow=10`).
+- [x] Execute idempotent Alembic migration (`8f2d0a8563e6_create_universes_and_credentials_tables`) on Neon PostgreSQL schema.
+- [x] Verify live database health endpoint reporting `{"status": "healthy", "database": "connected", "dialect": "postgresql"}`.
+- [x] Verify complete live CRUD lifecycle on Neon: creation, slug retrieval, token regeneration, 403 authorization rejections, cascade deletion, and 404 verification.
+- [x] Implement zero secret leakage guarantee via masked URL formatting in logs (`Settings.get_masked_database_url()`).
+- [x] Preserve full local SQLite test compatibility (`DATABASE_URL=sqlite+aiosqlite:///./universes.db pytest backend/tests`).
+- [x] Create dedicated PostgreSQL integration test file `backend/tests/test_postgres_integration.py`.
+
+---
+
+### Phase 3.2: Cloudinary Media Constellation (Next)
+- [ ] Connect Cloudinary account via environment variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`).
+- [ ] Implement backend upload signature generation (`POST /api/v1/universes/{slug}/media/signature`) requiring `X-Edit-Token`.
+- [ ] Support photo uploads (JPEG, PNG, WebP) and background audio tracks (MP3, M4A, OGG).
+- [ ] Organize assets in Cloudinary folder hierarchy: `universes/{universe_id}/media/`.
+- [ ] Build interactive memory gallery and timeline component in recipient view (`/birthday/:slug`).
+- [ ] Add creator media management (upload, captioning, ordering, delete) in `/create#edit=:token`.
+- [ ] Implement cascade deletion of Cloudinary assets upon universe deletion.
 
 ---
 

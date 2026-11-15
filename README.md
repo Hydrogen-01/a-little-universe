@@ -3,7 +3,7 @@
 > *"Every person deserves their own little universe."*  
 > **Created by Sudip Saha**
 
-[![Status: Phase 1 Complete](https://img.shields.io/badge/Status-Phase%201%20Complete-rose.svg)](docs/DEVELOPMENT_ROADMAP.md)
+[![Status: Phase 3.1 Complete](https://img.shields.io/badge/Status-Phase%203.1%20Complete-emerald.svg)](docs/DEVELOPMENT_ROADMAP.md)
 [![License: Private](https://img.shields.io/badge/License-Proprietary-purple.svg)]()
 
 ---
@@ -39,12 +39,14 @@ Designed with an aesthetic of **dreamy romantic minimalism**, the platform combi
 
 ### Backend
 - **FastAPI** (Python 3.11+)
-- **SQLAlchemy 2.0** ORM & **Alembic** migrations
-- **Pydantic v2** validation
+- **SQLAlchemy 2.0** Async ORM & **Alembic** migrations
+- **Pydantic v2** validation & Pydantic Settings
+- **asyncpg** PostgreSQL driver with SSL mode normalization
+- **aiosqlite** SQLite driver for local offline testing
 
 ### Cloud & Infrastructure
-- **Database**: Supabase PostgreSQL
-- **Storage**: Supabase Storage
+- **Database**: Neon Serverless PostgreSQL (`a-little-universe`, connection pooling)
+- **Media Storage**: Cloudinary (Dedicated account; Phase 3.2 roadmap)
 - **Deployment**: Vercel (Frontend) & Render (Backend)
 
 ---
@@ -93,6 +95,18 @@ uvicorn app.main:app --reload --port 8000
 # Running on http://localhost:8000
 # Health check: http://localhost:8000/api/v1/health
 # Docs: http://localhost:8000/docs
+```
+
+### 3. Running Automated Tests
+```bash
+cd backend
+source .venv/bin/activate
+
+# Run local offline test suite against SQLite:
+DATABASE_URL=sqlite+aiosqlite:///./universes.db pytest tests
+
+# Run full integration test suite against Neon PostgreSQL:
+pytest tests
 ```
 
 ---

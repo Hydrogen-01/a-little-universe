@@ -1,12 +1,50 @@
 import json
+import os
+from pathlib import Path
+from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
 from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, field_validator
 
+# Resolve backend directory and locate backend/.env
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_ENV_FILE = BACKEND_DIR / ".env"
+
+
+def _normalize_async_url(raw: str) -> str:
+    """Normalize a database URL for async execution with asyncpg or aiosqlite."""
+    url = raw.strip()
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql://") and not url.startswith("postgresql+asyncpg://"):
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif url.startswith("sqlite://") and not url.startswith("sqlite+aiosqlite://"):
+        url = url.replace("sqlite://", "sqlite+aiosqlite://", 1)
+
+    # Sanitize query parameters for asyncpg driver (e.g. Neon connection strings)
+    if "postgresql+asyncpg://" in url:
+        parsed = urlparse(url)
+        qs = dict(parse_qsl(parsed.query))
+        # asyncpg does not accept sslmode or channel_binding as connection kwargs
+        has_sslmode = "sslmode" in qs
+        if has_sslmode:
+            qs.pop("sslmode", None)
+            qs["ssl"] = "require"
+        qs.pop("channel_binding", None)
+
+        # Default to requiring SSL if connecting to remote host (e.g. Neon)
+        if parsed.hostname not in ("localhost", "127.0.0.1", "test") and "ssl" not in qs:
+            qs["ssl"] = "require"
+
+        new_query = urlencode(qs)
+        url = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query, parsed.fragment))
+
+    return url
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(DEFAULT_ENV_FILE), ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -16,8 +54,7 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
 
     # Database URLs:
-    # 1. DATABASE_URL / SUPABASE_DB_URL for production (Supabase PostgreSQL)
-    # 2. Defaults to local SQLite async for offline testing and local iteration
+    # Read from backend/.env (Neon PostgreSQL) or fallback to local SQLite async
     DATABASE_URL: str = Field(
         default="sqlite+aiosqlite:///./universes.db",
         validation_alias="DATABASE_URL",
@@ -27,7 +64,7 @@ class Settings(BaseSettings):
         validation_alias="SUPABASE_DB_URL",
     )
 
-    # Allowed CORS Origins (can be configured via CORS_ORIGINS env var)
+    # Allowed CORS Origins
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -44,26 +81,37 @@ class Settings(BaseSettings):
 
     @property
     def raw_database_url(self) -> str:
-        """Get the active database URL, preferring SUPABASE_DB_URL if defined."""
+        """Get the active raw database URL, preferring SUPABASE_DB_URL if defined."""
         return self.SUPABASE_DB_URL or self.DATABASE_URL
 
     @property
     def async_database_url(self) -> str:
         """Ensure the active database URL uses an appropriate async driver."""
-        url = self.raw_database_url
-        if url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql+asyncpg://", 1)
-        elif url.startswith("postgresql://") and not url.startswith("postgresql+asyncpg://"):
-            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        elif url.startswith("sqlite://") and not url.startswith("sqlite+aiosqlite://"):
-            url = url.replace("sqlite://", "sqlite+aiosqlite://", 1)
-        return url
+        return _normalize_async_url(self.raw_database_url)
 
     @property
     def is_production_database(self) -> bool:
-        """Determine whether the configured database is PostgreSQL/Supabase."""
-        url = self.async_database_url.lower()
+        """Determine whether the configured database is PostgreSQL (e.g. Neon / Supabase)."""
+        url = self.raw_database_url.lower()
         return "postgresql" in url or "postgres" in url
+
+    @property
+    def database_dialect(self) -> str:
+        """Return the dialect name of the active database."""
+        return "postgresql" if self.is_production_database else "sqlite"
+
+    def get_masked_database_url(self) -> str:
+        """Return a safe representation of the database URL for logging without credentials."""
+        try:
+            parsed = urlparse(self.raw_database_url)
+            if parsed.password:
+                netloc = f"{parsed.username or ''}:***@{parsed.hostname or ''}"
+                if parsed.port:
+                    netloc += f":{parsed.port}"
+                return urlunparse((parsed.scheme, netloc, parsed.path, "", "", ""))
+            return self.raw_database_url
+        except Exception:
+            return "[masked]"
 
 
 settings = Settings()
