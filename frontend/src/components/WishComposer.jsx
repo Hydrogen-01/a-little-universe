@@ -52,11 +52,13 @@ export default function WishComposer({
   const timerRef = useRef(null);
   const streamRef = useRef(null);
 
-  // Helper to format seconds as M:SS (strictly non-zero)
+  // Helper to format seconds as M:SS (honest duration handling: returns null for invalid/zero durations)
   const formatDuration = (seconds) => {
-    if (!seconds || isNaN(seconds) || seconds <= 0) return "0:01";
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
+    if (typeof seconds !== "number" || isNaN(seconds) || seconds <= 0) return null;
+    const rounded = Math.round(seconds);
+    if (rounded <= 0) return null;
+    const mins = Math.floor(rounded / 60);
+    const secs = Math.floor(rounded % 60);
     return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
   };
 
@@ -264,7 +266,7 @@ export default function WishComposer({
           blob: recordedBlob,
           previewUrl,
           duration: finalSeconds,
-          name: `Voice Recording (${formatDuration(finalSeconds)})`,
+          name: `Voice Recording (${formatDuration(finalSeconds) || "Audio Clip"})`,
           size: recordedBlob.size,
           source: "recorded",
         });
@@ -363,7 +365,7 @@ export default function WishComposer({
       URL.revokeObjectURL(tempUrl);
 
       if (validDuration && validDuration > 60) {
-        setRecordingError(`Audio duration (${formatDuration(validDuration)}) exceeds the 60-second limit. Please upload an audio clip of 60 seconds or less.`);
+        setRecordingError(`Audio duration (${formatDuration(validDuration) || `${validDuration}s`}) exceeds the 60-second limit. Please upload an audio clip of 60 seconds or less.`);
         if (audioFileInputRef.current) audioFileInputRef.current.value = "";
         return;
       }
@@ -860,7 +862,7 @@ export default function WishComposer({
                             <div className="flex items-center gap-2 text-[11px] text-gray-500 pt-0.5">
                               <span className="font-mono">
                                 {voiceNote.duration && voiceNote.duration > 0
-                                  ? formatDuration(voiceNote.duration)
+                                  ? (formatDuration(voiceNote.duration) || "Audio Clip")
                                   : "Audio Clip"}
                               </span>
                               <span>•</span>
@@ -976,7 +978,7 @@ export default function WishComposer({
                                   <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
                                 </span>
                                 <span className="text-xs font-semibold text-rose-600 font-mono tracking-wider">
-                                  RECORDING {formatDuration(recordingSeconds)} / 1:00
+                                  RECORDING {formatDuration(recordingSeconds) || "0:00"} / 1:00
                                 </span>
                                 <div className="flex items-center gap-0.5">
                                   <span className="w-1 h-3 bg-rose-500 rounded-full animate-bounce"></span>

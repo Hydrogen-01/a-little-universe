@@ -36,10 +36,10 @@ from app.services.rate_limiter import wish_rate_limiter
 async def setup_database(request):
     """Ensure database schema exists, reset rate limiter, and recycle connections between test runs."""
     wish_rate_limiter.reset()
-    if "sqlite" not in request.node.name:
+    if "sqlite" not in request.node.name and "boundary_checks" not in request.node.name:
         await init_db()
     yield
-    if "sqlite" not in request.node.name:
+    if "sqlite" not in request.node.name and "boundary_checks" not in request.node.name:
         await engine.dispose()
 
 
@@ -474,7 +474,22 @@ async def test_wish_media_attachments_and_isolation():
                 assert photo_media_data["media_type"] == "photo"
                 assert photo_media_data["url"] == mock_photo_resource["secure_url"]
 
-            # C. Voice note exceeding 60-second cap -> 400 Bad Request
+            # C. Voice note exceeding 60-second cap
+            # 1. Client payload > 60s rejected by Pydantic schema validation (422)
+            long_voice_schema_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={
+                    "public_id": valid_voice_public_id,
+                    "media_type": "audio",
+                    "url": "https://res.cloudinary.com/test.webm",
+                    "file_size_bytes": 500000,
+                    "duration_seconds": 75,
+                },
+            )
+            assert long_voice_schema_resp.status_code == 422
+
+            # 2. Cloudinary resource duration > 60s rejected by service (400)
             mock_long_voice = {
                 "public_id": valid_voice_public_id,
                 "secure_url": f"https://res.cloudinary.com/test/video/upload/{valid_voice_public_id}.webm",
@@ -493,7 +508,6 @@ async def test_wish_media_attachments_and_isolation():
                         "media_type": "audio",
                         "url": mock_long_voice["secure_url"],
                         "file_size_bytes": 500000,
-                        "duration_seconds": 75,
                     },
                 )
                 assert long_voice_resp.status_code == 400
@@ -860,7 +874,48 @@ async def test_phase_5_2_1_audio_compatibility_and_uploads():
             )
             assert oversize_sig.status_code in (400, 422)
 
-            # Scenario 8: Audio > 60s rejection
+            # Scenario 8: Strict 60-Second Audio Limit Enforcement (1s, 30s, 60s accepted; 60.01s, 65s, 0s rejected)
+            # 8a. Client-side payload > 60s rejected immediately by Pydantic schema validation (422)
+            toolong_pydantic = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={
+                    "public_id": f"universes/{universe_id}/wishes/{wish_id}/media/audio_schema_toolong",
+                    "media_type": "audio",
+                    "url": "https://res.cloudinary.com/test/toolong.mp3",
+                    "file_size_bytes": 500000,
+                    "duration_seconds": 65,
+                },
+            )
+            assert toolong_pydantic.status_code == 422
+
+            # 8b. Cloudinary duration 60.01s rejected authoritatively (400) before integer rounding
+            public_id_6001 = f"universes/{universe_id}/wishes/{wish_id}/media/audio_6001"
+            mock_6001_res = {
+                "public_id": public_id_6001,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{public_id_6001}.mp3",
+                "resource_type": "video",
+                "format": "mp3",
+                "bytes": 500000,
+                "duration": 60.01,
+                "created_at": "2026-11-16T12:20:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_6001_res):
+                toolong_6001_verify = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": public_id_6001,
+                        "media_type": "audio",
+                        "url": mock_6001_res["secure_url"],
+                        "file_size_bytes": 500000,
+                        "duration_seconds": 60,
+                    },
+                )
+                assert toolong_6001_verify.status_code == 400
+                assert "exceeds maximum allowed limit of 60 seconds" in toolong_6001_verify.json()["detail"].lower()
+
+            # 8c. Cloudinary duration 65.5s rejected authoritatively (400)
             public_id_toolong = f"universes/{universe_id}/wishes/{wish_id}/media/audio_toolong"
             mock_toolong_res = {
                 "public_id": public_id_toolong,
@@ -880,11 +935,45 @@ async def test_phase_5_2_1_audio_compatibility_and_uploads():
                         "media_type": "audio",
                         "url": mock_toolong_res["secure_url"],
                         "file_size_bytes": 500000,
-                        "duration_seconds": 66,
+                        "duration_seconds": 60,
                     },
                 )
                 assert toolong_verify.status_code == 400
-                assert "exceeds" in toolong_verify.json()["detail"].lower()
+                assert "exceeds maximum allowed limit of 60 seconds" in toolong_verify.json()["detail"].lower()
+
+            # 8d. Exact 60.0s audio accepted authoritatively (201)
+            public_id_exact60 = f"universes/{universe_id}/wishes/{wish_id}/media/audio_exact60"
+            mock_exact60_res = {
+                "public_id": public_id_exact60,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{public_id_exact60}.mp3",
+                "resource_type": "video",
+                "format": "mp3",
+                "bytes": 500000,
+                "duration": 60.0,
+                "created_at": "2026-11-16T12:20:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_exact60_res):
+                exact60_verify = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": public_id_exact60,
+                        "media_type": "audio",
+                        "url": mock_exact60_res["secure_url"],
+                        "file_size_bytes": 500000,
+                        "duration_seconds": 60,
+                    },
+                )
+                assert exact60_verify.status_code == 201
+                exact60_id = exact60_verify.json()["id"]
+                assert exact60_verify.json()["duration_seconds"] == 60
+
+            # Clean up 60s audio slot
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                await client.delete(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/{exact60_id}",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                )
 
             # Scenario 9: Empty or 0-duration audio rejection
             zero_bytes_sig = await client.post(
@@ -894,6 +983,7 @@ async def test_phase_5_2_1_audio_compatibility_and_uploads():
             )
             assert zero_bytes_sig.status_code == 422
 
+            # 9a. Pydantic rejection for duration_seconds = 0 (422)
             zero_dur_verify = await client.post(
                 f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
                 headers={"X-Wish-Draft-Token": draft_token},
@@ -905,7 +995,31 @@ async def test_phase_5_2_1_audio_compatibility_and_uploads():
                     "duration_seconds": 0,
                 },
             )
-            assert zero_dur_verify.status_code in (400, 422)
+            assert zero_dur_verify.status_code == 422
+
+            # 9b. Cloudinary duration <= 0 rejected authoritatively (400)
+            mock_zero_res = {
+                "public_id": f"universes/{universe_id}/wishes/{wish_id}/media/audio_zero_cloud",
+                "secure_url": "https://res.cloudinary.com/test.mp3",
+                "resource_type": "video",
+                "format": "mp3",
+                "bytes": 50000,
+                "duration": 0.0,
+                "created_at": "2026-11-16T12:20:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_zero_res):
+                zero_cloud_verify = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": mock_zero_res["public_id"],
+                        "media_type": "audio",
+                        "url": mock_zero_res["secure_url"],
+                        "file_size_bytes": 50000,
+                    },
+                )
+                assert zero_cloud_verify.status_code == 400
+                assert "at least 1 second" in zero_cloud_verify.json()["detail"].lower()
 
             # Scenario 12: Cross-wish and cross-universe ownership rejection
             foreign_public_id = "universes/00000000-0000-0000-0000-000000000000/wishes/other/media/audio_hack"
@@ -1025,3 +1139,96 @@ def test_sqlite_alembic_migration_wishes_upgrade_and_downgrade():
 
         finally:
             settings.DATABASE_URL = orig_db_url
+
+
+def test_authoritative_duration_boundary_checks():
+    """Verify that verify_and_validate_wish_media strictly enforces 60s limit on raw floats and client arguments.
+    
+    Validates:
+    - 1.0s: accepted (actual_duration == 1)
+    - 30.0s: accepted (actual_duration == 30)
+    - 60.0s: accepted (actual_duration == 60)
+    - 60.01s: rejected (raises ValueError without rounding down to 60)
+    - 65.0s: rejected (raises ValueError)
+    - 0.0s: rejected (raises ValueError)
+    - -1.0s: rejected (raises ValueError)
+    - duration_seconds=60: accepted
+    - duration_seconds=61: rejected
+    - duration_seconds=0: rejected
+    """
+    from app.services.wish_media_service import verify_and_validate_wish_media
+    from unittest.mock import patch
+    import uuid
+    import pytest
+
+    universe_id = uuid.uuid4()
+    wish_id = uuid.uuid4()
+    public_id = f"universes/{universe_id}/wishes/{wish_id}/media/audio_test"
+
+    def make_resource(duration):
+        return {
+            "public_id": public_id,
+            "secure_url": f"https://res.cloudinary.com/test/{public_id}.mp3",
+            "resource_type": "video",
+            "format": "mp3",
+            "bytes": 50000,
+            "duration": duration,
+        }
+
+    # 1.0s: accepted
+    with patch("cloudinary.api.resource", return_value=make_resource(1.0)):
+        res = verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio")
+        assert res["duration_seconds"] == 1
+
+    # 30.0s: accepted
+    with patch("cloudinary.api.resource", return_value=make_resource(30.0)):
+        res = verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio")
+        assert res["duration_seconds"] == 30
+
+    # 60.0s: accepted
+    with patch("cloudinary.api.resource", return_value=make_resource(60.0)):
+        res = verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio")
+        assert res["duration_seconds"] == 60
+
+    # 60.01s: strictly rejected before rounding
+    with patch("cloudinary.api.resource", return_value=make_resource(60.01)):
+        with pytest.raises(ValueError, match="exceeds maximum allowed limit of 60 seconds"):
+            verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio")
+
+    # 65.0s: strictly rejected
+    with patch("cloudinary.api.resource", return_value=make_resource(65.0)):
+        with pytest.raises(ValueError, match="exceeds maximum allowed limit of 60 seconds"):
+            verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio")
+
+    # 0.0s: strictly rejected
+    with patch("cloudinary.api.resource", return_value=make_resource(0.0)):
+        with pytest.raises(ValueError, match="at least 1 second"):
+            verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio")
+
+    # -1.0s: strictly rejected
+    with patch("cloudinary.api.resource", return_value=make_resource(-1.0)):
+        with pytest.raises(ValueError, match="at least 1 second"):
+            verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio")
+
+    # When Cloudinary does not provide duration, client duration_seconds is used
+    res_no_duration = {
+        "public_id": public_id,
+        "secure_url": f"https://res.cloudinary.com/test/{public_id}.mp3",
+        "resource_type": "video",
+        "format": "mp3",
+        "bytes": 50000,
+        "duration": None,
+    }
+    with patch("cloudinary.api.resource", return_value=res_no_duration):
+        # 60s accepted
+        res = verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio", duration_seconds=60)
+        assert res["duration_seconds"] == 60
+
+        # 61s rejected
+        with pytest.raises(ValueError, match="exceeds maximum allowed limit of 60 seconds"):
+            verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio", duration_seconds=61)
+
+        # 0s rejected
+        with pytest.raises(ValueError, match="at least 1 second"):
+            verify_and_validate_wish_media(universe_id, wish_id, public_id, "audio", duration_seconds=0)
+

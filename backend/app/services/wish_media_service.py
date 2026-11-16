@@ -265,19 +265,24 @@ def verify_and_validate_wish_media(
     if clean_media_type == "audio":
         cloudinary_duration = resource.get("duration")
         if cloudinary_duration is not None:
-            actual_duration = int(round(float(cloudinary_duration)))
+            raw_float = float(cloudinary_duration)
+            if raw_float <= 0:
+                raise ValueError("Voice note duration must be at least 1 second.")
+            if raw_float > MAX_AUDIO_DURATION_SECONDS:
+                raise ValueError(
+                    f"Voice note duration ({raw_float:.2f}s) exceeds maximum allowed limit of {MAX_AUDIO_DURATION_SECONDS} seconds"
+                )
+            actual_duration = max(1, int(round(raw_float)))
         elif duration_seconds is not None:
-            actual_duration = min(duration_seconds, MAX_AUDIO_DURATION_SECONDS)
+            if duration_seconds <= 0:
+                raise ValueError("Voice note duration must be at least 1 second.")
+            if duration_seconds > MAX_AUDIO_DURATION_SECONDS:
+                raise ValueError(
+                    f"Voice note duration ({duration_seconds}s) exceeds maximum allowed limit of {MAX_AUDIO_DURATION_SECONDS} seconds"
+                )
+            actual_duration = duration_seconds
         else:
             actual_duration = None
-
-        if actual_duration is not None:
-            if actual_duration <= 0:
-                raise ValueError("Voice note duration must be at least 1 second.")
-            if actual_duration > MAX_AUDIO_DURATION_SECONDS:
-                raise ValueError(
-                    f"Voice note duration ({actual_duration}s) exceeds maximum allowed limit of {MAX_AUDIO_DURATION_SECONDS} seconds"
-                )
 
     secure_url = resource.get("secure_url")
     if not secure_url or not secure_url.startswith("https://"):

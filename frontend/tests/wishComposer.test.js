@@ -161,24 +161,54 @@ describe("Birthday Wish Composer Logic & Validation", () => {
   });
 
   // 9. Duration Formatter & Max Duration Enforcement (Phase 5.2.1)
-  it("9. Formats audio duration into M:SS and strictly rejects audio exceeding 60 seconds", () => {
+  it("9. Formats audio duration honestly into M:SS, returns null for invalid/zero, and displays Audio Clip for unresolved metadata", () => {
     const formatDuration = (seconds) => {
-      if (!seconds || isNaN(seconds) || seconds <= 0) return "0:01";
-      const mins = Math.floor(seconds / 60);
-      const secs = Math.floor(seconds % 60);
+      if (typeof seconds !== "number" || isNaN(seconds) || seconds <= 0) return null;
+      const rounded = Math.round(seconds);
+      if (rounded <= 0) return null;
+      const mins = Math.floor(rounded / 60);
+      const secs = Math.floor(rounded % 60);
       return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
     };
 
-    assert.equal(formatDuration(0), "0:01");
-    assert.equal(formatDuration(null), "0:01");
+    // Honest handling: 0, null, undefined, negative, or NaN must never return "0:01"
+    assert.equal(formatDuration(0), null);
+    assert.equal(formatDuration(null), null);
+    assert.equal(formatDuration(undefined), null);
+    assert.equal(formatDuration(NaN), null);
+    assert.equal(formatDuration(-10), null);
+    assert.equal(formatDuration(0.3), null);
+
+    // Valid durations return honest M:SS
+    assert.equal(formatDuration(1), "0:01");
     assert.equal(formatDuration(5), "0:05");
     assert.equal(formatDuration(42), "0:42");
     assert.equal(formatDuration(60), "1:00");
     assert.equal(formatDuration(75), "1:15");
 
+    // UI representation helper: Unresolved duration displays "Audio Clip"
+    const renderDurationBadge = (duration) => {
+      return (duration && duration > 0 ? formatDuration(duration) : null) || "Audio Clip";
+    };
+
+    assert.equal(renderDurationBadge(null), "Audio Clip");
+    assert.equal(renderDurationBadge(0), "Audio Clip");
+    assert.equal(renderDurationBadge(undefined), "Audio Clip");
+    assert.equal(renderDurationBadge(42), "0:42");
+    assert.equal(renderDurationBadge(60), "1:00");
+
+    // Live recording indicator helper: 0 seconds renders "0:00"
+    const renderRecordingTimer = (recordingSeconds) => {
+      return formatDuration(recordingSeconds) || "0:00";
+    };
+
+    assert.equal(renderRecordingTimer(0), "0:00");
+    assert.equal(renderRecordingTimer(1), "0:01");
+    assert.equal(renderRecordingTimer(15), "0:15");
+
     const validateUploadDuration = (seconds) => {
       if (seconds > 60) {
-        return { valid: false, error: `Audio duration (${formatDuration(seconds)}) exceeds 60s cap` };
+        return { valid: false, error: `Audio duration (${formatDuration(seconds) || `${seconds}s`}) exceeds 60s cap` };
       }
       return { valid: true };
     };

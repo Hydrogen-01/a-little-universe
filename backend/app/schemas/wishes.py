@@ -156,7 +156,7 @@ class WishMediaVerifyRequest(BaseModel):
     media_type: str = Field(..., description="'photo' or 'audio'")
     url: str = Field(..., description="Cloudinary delivery URL")
     file_size_bytes: int = Field(..., ge=1, le=10 * 1024 * 1024)
-    duration_seconds: Optional[int] = Field(None, ge=1, le=120)
+    duration_seconds: Optional[int] = Field(None, ge=1, le=60)
 
     @field_validator("media_type")
     @classmethod
