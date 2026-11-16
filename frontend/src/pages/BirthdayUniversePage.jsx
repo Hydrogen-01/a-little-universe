@@ -20,6 +20,7 @@ import BirthdayAudioPlayer from "../components/BirthdayAudioPlayer";
 import { getTheme } from "../config/themes";
 import platformConfig from "../config/platformConfig";
 import universeApi from "../api/universeApi";
+import { formatCalendarDate } from "../utils/countdownEngine";
 
 /**
  * Gentle romantic chime synthesizer using Web Audio API
@@ -204,11 +205,7 @@ export default function BirthdayUniversePage() {
   }
 
   const themeConfig = getTheme(universe.theme);
-  const formattedDate = new Date(universe.birthday_date).toLocaleDateString(undefined, {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
+  const formattedDate = formatCalendarDate(universe.birthday_date);
 
   return (
     <div
@@ -304,6 +301,7 @@ export default function BirthdayUniversePage() {
           <div className="w-full max-w-2xl mx-auto">
             <Countdown
               targetDate={universe.birthday_date}
+              recipientTimezone={universe.recipient_timezone}
               recipientName={universe.recipient_name}
             />
           </div>

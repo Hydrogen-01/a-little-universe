@@ -1,73 +1,66 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { calculateBirthdayCountdown } from "../utils/countdownEngine";
 
-/**
- * Calculates remaining time until target date string
- */
-function calculateTimeRemaining(targetIsoString) {
-  const targetTime = new Date(targetIsoString).getTime();
-  const now = Date.now();
-  const total = targetTime - now;
-
-  if (isNaN(total) || total <= 0) {
-    return {
-      total: 0,
-      days: 0,
-      hours: 0,
-      minutes: 0,
-      seconds: 0,
-      isExpired: true,
-    };
-  }
-
-  const seconds = Math.floor((total / 1000) % 60);
-  const minutes = Math.floor((total / 1000 / 60) % 60);
-  const hours = Math.floor((total / (1000 * 60 * 60)) % 24);
-  const days = Math.floor(total / (1000 * 60 * 60 * 24));
-
-  return {
-    total,
-    days,
-    hours,
-    minutes,
-    seconds,
-    isExpired: false,
-  };
-}
-
-export default function Countdown({ targetDate, recipientName }) {
-  const [timeLeft, setTimeLeft] = useState(() => calculateTimeRemaining(targetDate));
+export default function Countdown({
+  targetDate,
+  recipientTimezone = "Asia/Kolkata",
+  recipientName = "My Love",
+}) {
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setTimeLeft(calculateTimeRemaining(targetDate));
+      setNow(Date.now());
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [targetDate]);
+  }, []);
+
+  const countdown = calculateBirthdayCountdown({
+    birthdayDate: targetDate,
+    recipientTimezone,
+    currentInstant: now,
+  });
+
+  if (countdown.state === "invalid") {
+    return (
+      <div className="w-full max-w-2xl mx-auto my-6 px-4">
+        <div className="glass-panel rounded-3xl p-6 text-center border border-pink-100 text-xs text-gray-500">
+          Birthday countdown is being prepared ✨
+        </div>
+      </div>
+    );
+  }
+
+  const isCelebrationToday = countdown.state === "today";
+  const { days, hours, minutes, seconds } = countdown.timeRemaining;
 
   const timeUnits = [
-    { label: "DAYS", value: timeLeft.days },
-    { label: "HOURS", value: timeLeft.hours },
-    { label: "MINUTES", value: timeLeft.minutes },
-    { label: "SECONDS", value: timeLeft.seconds },
+    { label: "DAYS", value: days },
+    { label: "HOURS", value: hours },
+    { label: "MINUTES", value: minutes },
+    { label: "SECONDS", value: seconds },
   ];
 
   return (
     <div className="w-full max-w-2xl mx-auto my-6 px-4">
-      {timeLeft.isExpired ? (
+      {isCelebrationToday ? (
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8, ease: "easeOut" }}
           className="glass-panel rounded-3xl p-6 sm:p-8 text-center border border-pink-200 shadow-xl"
         >
-          <span className="text-3xl sm:text-4xl mb-2 inline-block animate-bounce">🎂</span>
+          <span className="text-3xl sm:text-4xl mb-2 inline-block animate-bounce">
+            🎂
+          </span>
           <h3 className="text-2xl sm:text-3xl font-serif text-pink-700 font-semibold tracking-wide">
             Today is Your Special Day!
           </h3>
           <p className="text-pink-600/80 text-sm sm:text-base mt-2 font-light">
-            Happy Birthday, {recipientName}! May this year bring endless magic, warmth, and love. ✨
+            Happy Birthday, {recipientName}! May this year bring endless magic,
+            warmth, and love. ✨
           </p>
         </motion.div>
       ) : (
