@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Globe, Sparkles, Cake } from "lucide-react";
 import {
   calculateBirthdayCountdown,
@@ -90,6 +90,7 @@ export default function Countdown({
   personalMessage,
 }) {
   const [now, setNow] = useState(() => Date.now());
+  const shouldReduceMotion = useReducedMotion();
 
   const activeThemeId = themeConfig?.id || themeId || "celestial-blush";
   const theme = THEME_STYLES[activeThemeId] || THEME_STYLES["celestial-blush"];
@@ -269,15 +270,30 @@ export default function Countdown({
                 className={`absolute inset-x-0 top-0 h-[2px] ${theme.topHighlight}`}
               />
 
-              <div className="relative h-10 sm:h-14 flex items-center justify-center overflow-hidden">
-                <AnimatePresence mode="popLayout">
+              <div className="relative h-10 sm:h-14 w-full flex items-center justify-center overflow-hidden select-none">
+                <AnimatePresence initial={false}>
                   <motion.span
                     key={unit.value}
-                    initial={{ y: 12, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={{ y: -12, opacity: 0 }}
-                    transition={{ duration: 0.35, ease: "easeOut" }}
-                    className={`text-2xl sm:text-4xl md:text-5xl font-sans font-bold tracking-tight tabular-nums ${theme.digitColor}`}
+                    initial={
+                      shouldReduceMotion
+                        ? { opacity: 0 }
+                        : { y: "100%", opacity: 0 }
+                    }
+                    animate={
+                      shouldReduceMotion
+                        ? { opacity: 1 }
+                        : { y: "0%", opacity: 1 }
+                    }
+                    exit={
+                      shouldReduceMotion
+                        ? { opacity: 0 }
+                        : { y: "-100%", opacity: 0 }
+                    }
+                    transition={{
+                      duration: shouldReduceMotion ? 0.15 : 0.22,
+                      ease: "easeOut",
+                    }}
+                    className={`absolute inset-0 flex items-center justify-center text-2xl sm:text-4xl md:text-5xl font-sans font-bold tracking-tight tabular-nums ${theme.digitColor}`}
                   >
                     {String(unit.value).padStart(2, "0")}
                   </motion.span>

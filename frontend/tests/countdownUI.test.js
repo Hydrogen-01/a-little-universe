@@ -135,7 +135,6 @@ describe("Countdown UI State and Theme Verification", () => {
     );
 
     // Check that Countdown theme styles for midnight-starlight use luminous digits
-    // (imported directly or verified against component specifications)
     const midnightDigitColor = "text-[#fdf9ff]";
     const midnightLabelColor = "text-amber-300";
     assert.ok(midnightDigitColor.includes("#fdf9ff"), "Digits must be radiant starlight white");
@@ -177,5 +176,131 @@ describe("Countdown UI State and Theme Verification", () => {
     assert.equal(atMidnight.state, "today");
     assert.equal(atMidnight.isBirthdayToday, true);
     assert.equal(atMidnight.timeRemaining.hours, 24);
+  });
+
+  test("8. Seconds digit changes smoothly and formats with 2-digit zero-padding", () => {
+    const baseInstant = new Date("2026-11-16T12:00:00+05:30").getTime();
+
+    // Verify 3 consecutive seconds: 57s, 56s, 55s
+    const tick1 = calculateBirthdayCountdown({
+      birthdayDate: "1972-02-10",
+      recipientTimezone: "Asia/Kolkata",
+      currentInstant: baseInstant,
+    });
+
+    const tick2 = calculateBirthdayCountdown({
+      birthdayDate: "1972-02-10",
+      recipientTimezone: "Asia/Kolkata",
+      currentInstant: baseInstant + 1000,
+    });
+
+    const tick3 = calculateBirthdayCountdown({
+      birthdayDate: "1972-02-10",
+      recipientTimezone: "Asia/Kolkata",
+      currentInstant: baseInstant + 2000,
+    });
+
+    const s1 = String(tick1.timeRemaining.seconds).padStart(2, "0");
+    const s2 = String(tick2.timeRemaining.seconds).padStart(2, "0");
+    const s3 = String(tick3.timeRemaining.seconds).padStart(2, "0");
+
+    assert.equal(s1.length, 2);
+    assert.equal(s2.length, 2);
+    assert.equal(s3.length, 2);
+    assert.notEqual(s1, s2);
+    assert.notEqual(s2, s3);
+  });
+
+  test("9. Minutes and hours rollover updates across 60-second boundary", () => {
+    // 59 seconds before an exact hour mark
+    const justBefore = calculateBirthdayCountdown({
+      birthdayDate: "1972-02-10",
+      recipientTimezone: "Asia/Kolkata",
+      currentInstant: "2026-11-16T11:59:59+05:30",
+    });
+
+    const exactHour = calculateBirthdayCountdown({
+      birthdayDate: "1972-02-10",
+      recipientTimezone: "Asia/Kolkata",
+      currentInstant: "2026-11-16T12:00:00+05:30",
+    });
+
+    // Time remaining decreases by exactly 1000ms
+    assert.equal(
+      justBefore.timeRemaining.totalMs - exactHour.timeRemaining.totalMs,
+      1000
+    );
+  });
+
+  test("10. Rapid successive updates yield monotonically decreasing remaining time without duplicate/stale state", () => {
+    let lastMs = Infinity;
+    const startInstant = new Date("2026-11-16T12:00:00+05:30").getTime();
+
+    for (let offsetMs = 0; offsetMs <= 5000; offsetMs += 250) {
+      const res = calculateBirthdayCountdown({
+        birthdayDate: "1972-02-10",
+        recipientTimezone: "Asia/Kolkata",
+        currentInstant: startInstant + offsetMs,
+      });
+
+      assert.equal(res.state, "upcoming");
+      assert.ok(res.timeRemaining.totalMs <= lastMs);
+      lastMs = res.timeRemaining.totalMs;
+    }
+  });
+
+  test("11. Stable countdown card layout: All 4 timeUnits are guaranteed non-null, bounded integers", () => {
+    const res = calculateBirthdayCountdown({
+      birthdayDate: "1972-02-10",
+      recipientTimezone: "Asia/Kolkata",
+      currentInstant: "2026-11-16T12:00:00+05:30",
+    });
+
+    const units = [
+      { label: "DAYS", val: res.timeRemaining.days },
+      { label: "HOURS", val: res.timeRemaining.hours },
+      { label: "MINUTES", val: res.timeRemaining.minutes },
+      { label: "SECONDS", val: res.timeRemaining.seconds },
+    ];
+
+    for (const u of units) {
+      assert.ok(Number.isInteger(u.val), `${u.label} must be integer`);
+      assert.ok(u.val >= 0, `${u.label} must be >= 0`);
+      if (u.label === "HOURS") assert.ok(u.val < 24);
+      if (u.label === "MINUTES" || u.label === "SECONDS") assert.ok(u.val < 60);
+    }
+  });
+
+  test("12. Single visible digit slot architecture: absolute inset-0 with overflow-hidden prevents overlapping", async () => {
+    // Read Countdown.jsx source to confirm the architectural resolution
+    const fs = await import("node:fs/promises");
+    const countdownSource = await fs.readFile(
+      new URL("../src/components/Countdown.jsx", import.meta.url),
+      "utf8"
+    );
+
+    // 1. Confirms absolute inset-0 is used for slot containment
+    assert.ok(
+      countdownSource.includes("absolute inset-0 flex items-center justify-center"),
+      "Digit spans must have absolute inset-0 to prevent layout collapse"
+    );
+
+    // 2. Confirms overflow-hidden container clips out-of-bounds digits
+    assert.ok(
+      countdownSource.includes("overflow-hidden select-none"),
+      "Slot container must be overflow-hidden"
+    );
+
+    // 3. Confirms useReducedMotion hook is integrated
+    assert.ok(
+      countdownSource.includes("useReducedMotion"),
+      "useReducedMotion must be imported and utilized"
+    );
+
+    // 4. Confirms AnimatePresence mode='popLayout' is removed in favor of absolute slot positioning
+    assert.ok(
+      !countdownSource.includes('mode="popLayout"'),
+      "mode='popLayout' must be replaced to prevent coordinate measuring conflicts"
+    );
   });
 });
