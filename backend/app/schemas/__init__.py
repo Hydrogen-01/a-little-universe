@@ -7,6 +7,18 @@ from app.schemas.universe import (
     UniverseDeleteResponse,
     VALID_THEMES,
 )
+from app.schemas.wishes import (
+    WishCreateRequest,
+    WishCreateResponse,
+    WishDraftUpdateRequest,
+    WishPublicResponse,
+    WishPublicListResponse,
+    WishModerationResponse,
+    WishModerationListResponse,
+    WishStatusUpdateRequest,
+    WishToggleSubmissionsRequest,
+    WishModerationStatsResponse,
+)
 
 __all__ = [
     "UniverseCreate",
@@ -16,4 +28,14 @@ __all__ = [
     "TokenRegenerateResponse",
     "UniverseDeleteResponse",
     "VALID_THEMES",
+    "WishCreateRequest",
+    "WishCreateResponse",
+    "WishDraftUpdateRequest",
+    "WishPublicResponse",
+    "WishPublicListResponse",
+    "WishModerationResponse",
+    "WishModerationListResponse",
+    "WishStatusUpdateRequest",
+    "WishToggleSubmissionsRequest",
+    "WishModerationStatsResponse",
 ]

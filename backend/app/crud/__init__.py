@@ -8,6 +8,18 @@ from app.crud.universe import (
     generate_secure_token,
     hash_token,
 )
+from app.crud.wishes import (
+    create_wish,
+    get_wish_by_id,
+    get_published_wishes_by_slug,
+    get_creator_wishes_by_slug,
+    update_wish_moderation_status,
+    update_wish_draft,
+    delete_wish,
+    toggle_universe_wishes,
+    get_wish_stats,
+    verify_draft_token,
+)
 
 __all__ = [
     "create_universe",
@@ -18,4 +30,14 @@ __all__ = [
     "regenerate_edit_token",
     "generate_secure_token",
     "hash_token",
+    "create_wish",
+    "get_wish_by_id",
+    "get_published_wishes_by_slug",
+    "get_creator_wishes_by_slug",
+    "update_wish_moderation_status",
+    "update_wish_draft",
+    "delete_wish",
+    "toggle_universe_wishes",
+    "get_wish_stats",
+    "verify_draft_token",
 ]

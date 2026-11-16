@@ -102,6 +102,15 @@ These architectural and product decisions are finalized and immutable across all
     - **Session & In-Tab Recovery**: The Creation Studio retains public slug query parameters (`/create?slug=PUBLIC_SLUG`) upon reload, maintains session tokens in `sessionStorage`, tracks in-tab recovery via `alu_active_edit_slug`, and preserves wizard step and tab state across reloads with an omnipresent Save Changes action.
     - **Production Restoration (`kuheli-birthday-02c7`)**: Restored the verified production soundtrack ("Khat Navjot Ahuja 128 Kbps") linked to Cloudinary asset `audio_7a1cf4ac_1794773075` with exactly 11 confirmed photos; preserved three historical Cloudinary audio assets pending separate administrative cleanup.
 
+15. **Anonymous Birthday Wishes Backend Foundation (Phase 5.1 Completed ✅)**:
+    - **Dual Identity Expression**: Friends and family can submit birthday wishes either with a visible name (`is_anonymous=False`) or completely anonymously (`is_anonymous=True`).
+    - **Zero-PII Privacy Protection**: Anonymous wishes strip names upon submission and replace them with warm celestial pseudonyms (*"A Kind Soul"*, *"A Star Gazer"*, *"A Cosmic Well-Wisher"*, etc.) generated deterministically from the wish UUID. No IP address, email, phone number, or contributor PII is ever collected or stored.
+    - **Contributor Draft Token Architecture**: Each submitted wish generates a cryptographically secure 256-bit token returned once to the contributor. Only its SHA-256 hash is persisted at rest (`draft_token_hash`). Contributors can edit or retract/delete their submission prior to creator moderation using `X-Wish-Draft-Token`.
+    - **Creator Moderation Workflow**: Wishes enter `pending_approval` status by default. The universe creator moderates wishes via `X-Edit-Token`, transitioning them to `published`, `rejected`, or `hidden`. Public endpoints strictly filter to approved (`published`) wishes.
+    - **Creator Control & Emergency Toggle**: Creators can toggle submissions on/off per universe (`allow_wishes = False` returning 403 Forbidden).
+    - **Defense-in-Depth Security**: In-memory sliding window rate limiting (10 wishes/min/IP with `Retry-After` header) and zero-dependency HTML/XSS stripping (`sanitizer.py`) that discards `<script>`, `<style>`, and markup while preserving genuine emojis and unicode characters.
+    - **Database Migration & Cascade Integrity**: Forward-only migration `f5a1c8b92d04` creating `birthday_wishes` table with indexing on `(universe_id, publication_status)` and adding `allow_wishes` to `universes`. Deleting a universe cascades cleanly to delete all associated wishes.
+
 ---
 
 ## 4. Target Audience & Use Cases

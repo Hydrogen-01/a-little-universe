@@ -63,6 +63,7 @@ class Universe(Base):
     sender_name = Column(String(100), nullable=True)
     theme = Column(String(50), nullable=False, default="celestial-blush")
     status = Column(String(30), nullable=False, default="published")  # 'published', 'draft', 'archived'
+    allow_wishes = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -83,6 +84,12 @@ class Universe(Base):
         "UniverseSoundtrack",
         back_populates="universe",
         uselist=False,
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    wishes = relationship(
+        "BirthdayWish",
+        back_populates="universe",
         cascade="all, delete-orphan",
         lazy="selectin",
     )

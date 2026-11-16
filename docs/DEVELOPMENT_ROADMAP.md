@@ -260,9 +260,62 @@ During live verification of existing universes, creators encountered an unexpect
 
 ---
 
-### Phase 5: Cloud Deployment, Monitoring & SEO (Next 🚀)
-- [ ] Deploy frontend to Vercel with custom domain and OpenGraph previews.
-- [ ] Deploy backend to Render with Uvicorn production worker pool.
-- [ ] Configure Neon PostgreSQL production connection pooling.
-- [ ] End-to-end security audit and rate-limiting on creation endpoints.
-- [ ] Final visual regression and cross-device QA testing.
+### Phase 5: Anonymous Birthday Wishes, Cloud Deployment & Polish
+
+#### Master Scope Revision Notice (Phase 5.0.2)
+Per project owner directive in `docs/phase-5/PHASE_5_0_2_FINAL_SCOPE_REVISION.md`, WhatsApp delivery, SMS, contributor phone number collection, OTP authentication, and automated delivery scheduling have been cancelled for this release. The platform remains focused on pure romantic intimacy, creative expression, zero-account simplicity, and anonymous heartfelt community wishes.
+
+---
+
+### Phase 5.1: Anonymous Birthday Wishes Backend Foundation (Completed ✅)
+
+#### Implementation Summary
+- [x] **Alembic Forward-Only Migration (`f5a1c8b92d04`)**:
+  - Created `birthday_wishes` table on Neon PostgreSQL:
+    - Primary key: UUID `id`
+    - Foreign key: `universe_id -> universes.id` with `ON DELETE CASCADE`
+    - Core fields: `message` (Text, 2-1000 chars), `display_name` (String(100), nullable), `is_anonymous` (Boolean, default False)
+    - Moderation fields: `publication_status` (String(30), default `'pending_approval'`), `display_order` (Integer, default 0), `published_at` (DateTime, nullable)
+    - Security token: `draft_token_hash` (String(64), nullable)
+    - Timestamps: `created_at`, `updated_at` (DateTime with timezone)
+    - Indexes: `ix_birthday_wishes_universe_status` on `(universe_id, publication_status)`, `ix_birthday_wishes_created_at` on `created_at`
+  - Added `allow_wishes` column to `universes` table (Boolean, nullable=False, default=True, server_default="true").
+  - Verified clean upgrade and downgrade on SQLite and applied forward migration to active Neon PostgreSQL head `f5a1c8b92d04`.
+- [x] **SQLAlchemy Models (`BirthdayWish`, `Universe`)**:
+  - Defined `BirthdayWish` model in `backend/app/models/wishes.py` with relationship to `Universe`.
+  - Updated `Universe` model in `backend/app/models/universe.py` with `allow_wishes` column and `wishes = relationship("BirthdayWish", cascade="all, delete-orphan", lazy="selectin")`.
+- [x] **Pydantic v2 Schemas (`backend/app/schemas/wishes.py`)**:
+  - Request schemas: `WishCreateRequest`, `WishDraftUpdateRequest`, `WishStatusUpdateRequest`, `WishToggleSubmissionsRequest`.
+  - Response schemas: `WishCreateResponse`, `WishPublicResponse`, `WishPublicListResponse`, `WishModerationResponse`, `WishModerationListResponse`, `WishModerationStatsResponse`.
+  - Comprehensive field validators with HTML/XSS sanitization, message length enforcement (2-1000 characters), whitespace stripping, and anonymous name stripping.
+- [x] **Services & Security Guardrails**:
+  - `backend/app/services/sanitizer.py`: Zero-dependency HTML/XSS sanitizer completely stripping `<script>` and `<style>` blocks and all HTML tags while preserving genuine unicode text and emojis.
+  - `backend/app/services/rate_limiter.py`: Thread-safe in-memory sliding window rate limiter enforcing 10 submissions/minute/IP with standard `Retry-After` header.
+- [x] **CRUD Operations (`backend/app/crud/wishes.py`)**:
+  - Implemented `create_wish`, `get_wish_by_id`, `get_published_wishes_by_slug`, `get_creator_wishes_by_slug`, `update_wish_moderation_status`, `update_wish_draft`, `delete_wish`, `toggle_universe_wishes`, `get_wish_stats`, `verify_draft_token`.
+- [x] **API Endpoints (`backend/app/api/v1/wishes.py`)**:
+  - Public & Contributor Endpoints:
+    - `POST /api/v1/universes/{slug}/wishes` — Submit wish (named or anonymous, rate-limited, returns draft token)
+    - `GET /api/v1/universes/{slug}/wishes` — List approved published wishes with deterministic celestial pseudonyms for anonymous authors
+    - `GET /api/v1/universes/{slug}/wishes/{wish_id}` — View single approved wish
+    - `PATCH /api/v1/universes/{slug}/wishes/{wish_id}` — Update unapproved draft wish (`X-Wish-Draft-Token`)
+    - `DELETE /api/v1/universes/{slug}/wishes/{wish_id}` — Retract/delete unapproved draft wish (`X-Wish-Draft-Token`)
+  - Creator Moderation Endpoints:
+    - `GET /api/v1/universes/{slug}/creator/wishes` — List all wishes with moderation filters (`X-Edit-Token`)
+    - `GET /api/v1/universes/{slug}/creator/wishes/stats` — Wish counts by status (`X-Edit-Token`)
+    - `PATCH /api/v1/universes/{slug}/creator/wishes/toggle-submissions` — Toggle community submissions on/off (`X-Edit-Token`)
+    - `PATCH /api/v1/universes/{slug}/creator/wishes/{wish_id}` — Approve (`published`), reject, or hide wish (`X-Edit-Token`)
+    - `DELETE /api/v1/universes/{slug}/creator/wishes/{wish_id}` — Permanently delete wish (`X-Edit-Token`)
+- [x] **Automated Testing & Verification**:
+  - `backend/tests/test_wishes.py`: 16 comprehensive test scenarios covering the complete wish lifecycle, privacy leakage prevention, XSS stripping, rate-limiting, moderation, and cascade deletion.
+  - Alembic SQLite upgrade/downgrade test passed.
+  - 10/10 regression tests passed (`test_timezone_and_date_migration.py`, `test_universes.py`, `test_audio.py`).
+
+---
+
+### Upcoming Phases
+- [ ] **Phase 5.2**: Wish Media Attachments (Cloudinary integration for contributor photo attachments)
+- [ ] **Phase 5.3**: Public Wishes Wall & Contributor Composer UI (React frontend)
+- [ ] **Phase 5.4**: Creation Studio Wish Moderation Hub & Universe Deletion / Recovery Key Architecture
+- [ ] **Phase 5.5**: AI Letter Voiceover & Audio Ducking
+- [ ] **Phase 5.6**: Production Deployment, Monitoring & SEO
