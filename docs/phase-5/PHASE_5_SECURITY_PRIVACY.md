@@ -1,153 +1,90 @@
 # A Little Universe — Phase 5 Security & Privacy Architecture
-## Threat Modeling, Cryptographic Controls & DPDP Act 2023 Compliance
-### Document Version: 5.0.1 (Architecture Correction & Production Readiness Review)
+## Threat Modeling, Cryptographic Controls & Deletion Sovereignty
+### Document Version: 5.0.2 (Approved Master Product Scope Revision)
 
 ---
 
 ## 1. Comprehensive Threat Model & Defense-in-Depth Matrix
 
-To protect user trust and ensure strict compliance with modern privacy regulations, Phase 5 addresses potential attack vectors across the entire collaboration lifecycle:
-
 | Threat Vector | Severity | Attack Mechanism | Architectural Countermeasure |
 | :--- | :--- | :--- | :--- |
-| **Phone Number PII Leak** | **Critical** | Database breach or SQL injection exposing unencrypted contributor or recipient phone numbers. | **AES-256-GCM** encryption at rest; **HMAC-SHA256 blind indexing** for searchability; dedicated application secrets isolated from database. |
-| **OTP Brute-Force & Enumeration** | **Critical** | Attacker iterates through 6-digit codes ($10^6$ combinations) to verify fraudulent submissions. | **Per-record 16-byte random salt** + **Keyed HMAC-SHA256** storage; strict 3-attempt limit triggering 60-minute lockout; 5-minute TTL; IP & phone rate limits. |
-| **Offline Hash Cracking** | **High** | Attacker with read access to DB attempts rainbow table / dictionary attack on 6-digit OTP hashes. | **Keyed HMAC-SHA256 (`OTP_SECRET_KEY`)** prevents offline cracking even if DB is compromised, because the secret key resides outside the database. |
-| **Anonymous Deanonymization** | **High** | Creator inspects masked phone digits or API payloads to deduce identity of anonymous contributors within a small social circle. | **100% Redaction**: Anonymous contributor phone numbers are completely omitted from creator and public API responses; zero partial digits rendered. |
-| **Replay Attacks on OTP** | **Medium** | Re-using an intercepted or previously validated OTP code. | Immediate invalidation upon successful verification: `verification_code_hash = NULL`, `verification_salt = NULL`, `verification_expires_at = NULL`. |
-| **Unconsented WhatsApp Spam** | **High** | Creator inputs a stranger's phone number without consent. | Mandatory affirmative third-party consent assertion; template states creator name and purpose; instant recipient opt-out via `STOP` webhook handler. |
-| **Media Cross-Contamination** | **High** | Contributor audio/photo assets pollute creator's 11-photo gallery or soundtrack. | Strict table separation (`wish_media` vs `universe_media`); separate Cloudinary folders; hard-coded query isolation. |
+| **Unauthorized Universe Deletion** | **Critical** | Malicious actor attempts to delete someone else's universe using only the public slug. | **Strict Authorization**: Knowing the public URL/slug provides ZERO deletion rights. Deletion requires either the Secret Edit Key (`X-Edit-Token`) or the 256-bit Recovery Credential (`recovery_key`). |
+| **Stored XSS in Birthday Wishes** | **High** | Attacker injects `<script>` or malicious HTML into the wish text or display name. | **Bleach Sanitization**: All incoming strings are stripped of HTML/script tags before database persistence. Strict length boundaries enforced. |
+| **Media Cross-Contamination & Deletion Bug** | **High** | Deleting a community wish photo or voice note accidentally deletes the creator's gallery or soundtrack. | **Physical Table & Path Isolation**: `wish_media` is completely separate from `universe_media`. Cloudinary deletion logic strictly filters by path prefix `universes/{slug}/wishes/`. |
+| **TTS Quota Exhaustion / Denial-of-Service** | **Medium** | Attacker repeatedly loads public letter page to exhaust Google Cloud TTS API limits. | **Content-Hashed Audio Caching**: Backend generates audio once for `SHA256(personal_message)` and stores in Cloudinary. All subsequent visits serve cached audio. Rate limiting on generation endpoint. |
+| **Secret Leak in Git / Client** | **Critical** | Accidental commit of Cloudinary API secrets, Google Cloud service credentials, or database connection strings. | All production secrets reside exclusively in backend environment variables (`.env`). Client bundle contains zero provider credentials. Pre-commit checks prevent secret leakage. |
+| **Spam / Bot Submissions on Wall** | **Medium** | Bot automatically floods a universe with offensive messages. | **Default Manual Moderation**: Unapproved wishes never appear publicly. Rate-limiting (5 submissions/hr/IP) and submission disable toggle. |
 
 ---
 
-## 2. Contributor Identity Tiers & Privacy Access Matrix
+## 2. Recovery Credential & Deletion Security Architecture
 
-The system formally defines **three distinct tiers of identity**:
+### 2.1. The Lost-Key Deletion Problem & Security Invariant
 
-1. **Public Display Identity**: The public representation shown on the public wishes wall (`display_name` if named, romantic celestial pseudonym like *"A Kind Soul"* if anonymous).
-2. **Private Contributor Contact Information**: The phone number collected for anti-abuse and ownership (`phone_number_encrypted` via AES-256-GCM, `phone_number_hash` via HMAC-SHA256 blind index).
-3. **Platform-Only Verification Identity**: Cryptographic verification artifacts (`verification_code_hash`, `verification_salt`, attempt counters, IP hashes, and audit logs).
+> [!CAUTION]
+> **Fundamental Security Invariant**:  
+> Knowing a public birthday URL (`/birthday/kuheli-birthday-02c7`) or public slug must **NEVER** be sufficient authorization to delete or modify someone else's universe.
 
-### Comprehensive Access Control Matrix:
+In a zero-account architecture where creators do not log in with email/passwords, a creator who loses their Secret Edit Key (`#edit=...`) must not be permanently trapped with an unwanted universe, but public visitors must not be able to weaponize deletion.
 
-| Identity Attribute | Public Wall Visitors | Birthday Creator (Named Wish) | Birthday Creator (Anonymous Wish) | Recipient | Platform Admin / System |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Display Name** | Visible (`display_name`) | Visible | Celestial Pseudonym (e.g. "A Dear Friend") | Visible | Visible |
-| **Wish Message & Media** | Visible | Visible (in Moderation Hub) | Visible (in Moderation Hub) | Visible | Visible |
-| **Masked Phone Number** | **Hidden (404/Omitted)** | Visible (e.g. `+91 ••••• ••210`) * | **Hidden (100% Redacted)** * | **Hidden** | Encrypted / Blind Index |
-| **Full Phone Number** | **Hidden** | **Hidden** | **Hidden** | **Hidden** | AES-256-GCM Encrypted |
-| **OTP & Verification Data** | **Hidden** | **Hidden** | **Hidden** | **Hidden** | Keyed HMAC (Zero Plaintext) |
+### 2.2. The Dual-Credential Architecture
 
-*\* Note: Masked phone visibility for named contributors and 100% redaction for anonymous contributors represent the platform's privacy-preserving recommendations and are marked as awaiting creator approval.*
-
----
-
-## 3. Cryptographic Architecture & Contact PII Protection
-
-### 3.1. Dual-Key Encryption & Blind Indexing System
-
-Phone numbers represent sensitive Personally Identifiable Information (PII). A Little Universe implements a **dual-key cryptographic architecture**:
+When a universe is created in Creation Studio, the backend generates two separate cryptographically secure credentials:
 
 ```mermaid
 flowchart TD
-    InputPhone["E.164 Cleaned Phone<br/>'+919876543210'"] --> EncryptPath
-    InputPhone --> HashPath
-
-    subgraph EncryptPath["Path 1: Reversible Encryption at Rest"]
-        GenIV["Generate Unique 96-bit IV (Nonce)"]
-        AES["AES-256-GCM Cipher<br/>Key: PII_ENCRYPTION_KEY"]
-        Ciphertext["phone_number_encrypted<br/>(Base64 IV + Ciphertext + Tag)"]
-        GenIV --> AES
-        AES --> Ciphertext
-    end
-
-    subgraph HashPath["Path 2: Irreversible Blind Index for Search"]
-        HMAC["Keyed HMAC-SHA256<br/>Key: BLIND_INDEX_SECRET_KEY"]
-        BlindIndex["phone_number_hash<br/>(64-char Hex Hash)"]
-        HMAC --> BlindIndex
-    end
-
-    Ciphertext --> NeonDB[("Neon PostgreSQL Store")]
-    BlindIndex --> NeonDB
-```
-
-#### Why Standard SHA-256 is Inadequate:
-A standard unsalted `SHA-256(phone)` or unsalted `SHA-256(otp)` is vulnerable to offline rainbow table attacks because the total search space of phone numbers (and especially 6-digit OTPs: $10^6$) is trivial for modern compute. A keyed `HMAC-SHA256` prevents attackers with database access from computing matching hashes without the application's external secret key.
-
----
-
-## 4. Contributor Phone Verification Security (Keyed HMAC OTP Lifecycle)
-
-### 4.1. Cryptographic OTP Generation & Keyed Storage
-
-1. **Secure Random Generation**:
-   Codes are generated using the operating system's cryptographic random source:
-   ```python
-   import secrets
-   otp_code = f"{secrets.SystemRandom().randint(100000, 999999):06d}"
-   ```
-2. **Per-Record Random Salt**:
-   A 16-byte cryptographic salt is generated for each OTP request:
-   ```python
-   salt = secrets.token_hex(16)
-   ```
-3. **Keyed HMAC Storage**:
-   The verification code is never stored in plaintext or unsalted hash. It is stored as a Keyed HMAC:
-   $$\text{verification\_code\_hash} = \text{HMAC-SHA256}(\text{otp\_code} + \text{salt}, \text{OTP\_SECRET\_KEY})$$
-   Even if the database is completely compromised, an attacker cannot crack the 6-digit code without `OTP_SECRET_KEY`.
-
-### 4.2. OTP Verification State Machine & Throttling Rules
-
-```mermaid
-flowchart TD
-    Request["Contributor Requests OTP"] --> RateLimitCheck{"Rate Limits Passed?<br/>(1/60s phone, 5/24h IP)"}
-    RateLimitCheck -->|No| Reject429["HTTP 429 Too Many Requests"]
-    RateLimitCheck -->|Yes| Gen["Generate 6-digit OTP & 16-byte Salt"]
-    Gen --> Store["Store Keyed HMAC-SHA256 in DB<br/>TTL = 300s (5m), attempts = 0"]
-    Store --> Dispatch["Dispatch via SMS / WhatsApp Provider<br/>(Zero OTP logged)"]
-
-    Dispatch --> InputCode["Contributor submits code"]
-    InputCode --> ExpiryCheck{"Time < 300s?"}
-    ExpiryCheck -->|No| ExpiredErr["HTTP 400: Code expired"]
-    ExpiryCheck -->|Yes| LockoutCheck{"attempts < 3?"}
-    LockoutCheck -->|No| LockoutErr["HTTP 403: 60-minute lockout"]
-    LockoutCheck -->|Yes| HMACCheck{"HMAC-SHA256 Matches?"}
+    Creator["Creator Creates Universe"] --> GenCreds["Backend Generates Dual Credentials"]
     
-    HMACCheck -->|No| IncAttempts["Increment attempts + 1<br/>Return HTTP 400 (N attempts left)"]
-    HMACCheck -->|Yes| Success["verification_status = 'verified'<br/>Invalidate OTP: hash=NULL, salt=NULL<br/>Set verified_at = NOW()"]
+    subgraph Credential1["1. Secret Edit Key (Daily Management)"]
+        RawEdit["raw_edit_token = secrets.token_urlsafe(32)"]
+        HashEdit["edit_token_hash = SHA256(raw_edit_token)"]
+        URLFragment["Delivered via URL Fragment: /create#edit=TOKEN&slug=SLUG"]
+        RawEdit --> HashEdit
+        HashEdit --> DB_Edit[("universe_edit_credentials Table")]
+    end
+
+    subgraph Credential2["2. Recovery Credential (Emergency Sovereignty)"]
+        RawRec["recovery_key = 'sec_rec_' + secrets.token_hex(16)"]
+        HashRec["recovery_key_hash = SHA256(recovery_key)"]
+        DisplayModal["Displayed Once to Creator: 'Save Your Emergency Recovery Key'"]
+        RawRec --> HashRec
+        HashRec --> DB_Rec[("universe_recovery_credentials Table")]
+    end
+
+    GenCreds --> Credential1
+    GenCreds --> Credential2
 ```
 
-### 4.3. Comparison of Verification Delivery Channels
-
-| Evaluation Dimension | SMS Gateway (Fast2SMS / MSG91) | WhatsApp Cloud API Authentication Template |
-| :--- | :--- | :--- |
-| **Delivery Reliability** | High across all mobile handsets regardless of data/apps. | Requires recipient to have an active WhatsApp account and internet connection. |
-| **User Experience** | Traditional SMS notification; manual code entry. | High-converting: supports 1-tap autofill and "Copy Code" button in WhatsApp. |
-| **Cost Profile (India)** | Estimated $\sim ₹0.15 - ₹0.25$ per SMS. | Estimated $\sim ₹0.11 - ₹0.15$ per authentication conversation (subject to Meta rates). |
-| **Setup Complexity** | Simple REST API key integration. | Requires Meta Business Verification and template pre-approval. |
-| **Recommendation Status** | **Recommended as Primary Channel** (Universal reach). | **Recommended as Fallback / Secondary Channel**. *(Awaiting Creator Approval)* |
+1. **Secret Edit Key (`edit_token`)**: Used for routine updates, photo uploads, and moderation. Delivered in client URL fragment; only SHA-256 hash stored in DB.
+2. **Emergency Recovery Key (`recovery_key`)**: A high-entropy 256-bit secret generated once and saved by the creator. If the edit link is lost, this key permits:
+   - Recovering full edit rights (rotates edit token and generates fresh link).
+   - Executing permanent universe deletion without ever recovering the edit key.
+3. **Legacy Universes**: Universes created prior to Phase 5.4 that lack a recovery credential are recovered using the verified administrative CLI tool: `backend/app/scripts/recover_universe_token.py --slug <slug>`.
 
 ---
 
-## 5. India Digital Personal Data Protection (DPDP) Act 2023 Compliance Review
+## 3. Letter Audio & AI Narration Security
 
-Because A Little Universe is operated from India and processes personal phone numbers, it operates as a **Data Fiduciary** under the **Digital Personal Data Protection Act, 2023 (DPDP Act)**.
+### 3.1. Provider Credential Isolation
+Google Cloud Text-to-Speech API credentials and Cloudinary API secrets are stored strictly in backend environment variables (`GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_CLOUD_TTS_API_KEY`). The frontend receives only pre-generated public Cloudinary audio URLs.
 
-### Compliance Checklist:
-
-| Section & Requirement | Platform Architectural Implementation | Compliance Status |
-| :--- | :--- | :--- |
-| **Sec 5: Notice** | Contributor composer and Creation Studio display clear, accessible notices explaining why the phone number is collected and how it will be processed. | Confirmed Technical Standard |
-| **Sec 6: Free & Informed Consent** | Affirmative, non-bundled consent checkbox required before WhatsApp delivery can be scheduled. Pre-ticked boxes are strictly prohibited. | Confirmed Technical Standard |
-| **Sec 6(1): Purpose Limitation** | Contributor phone numbers collected for wish verification are **strictly quarantined** and never repurposed for marketing broadcasts or recipient delivery. | Confirmed Technical Standard |
-| **Sec 6(1): Data Minimization** | Only phone numbers and optional names are collected. No device contacts, location data, or social profiles are accessed. | Confirmed Technical Standard |
-| **Sec 8(7): Storage Limitation & Erasure** | Deleting a universe soft-deletes related records; a background janitor scrubs encrypted contacts and Cloudinary assets after 30 days. | Confirmed Technical Standard |
-| **Sec 9: Processing Children's Data** | Birthday experiences created for minors under 18 require verifiable parental/guardian consent before public photo or audio sharing. | **Requires Professional Legal Review** |
-| **Sec 12: Right to Withdraw Consent & Opt-Out** | Creators can revoke WhatsApp delivery consent at any time prior to delivery. Recipients can opt out instantly by texting `STOP` via WhatsApp webhook. | Confirmed Technical Standard |
-| **Sec 16: International Data Transfers** | Primary database resides on AWS `us-east-2` (Neon). India DPDP allows transfers unless explicitly restricted by Central Government negative list. | Confirmed Technical Standard |
-
-> [!WARNING]
-> **Legal Notice**: This section provides a technical architecture evaluation of privacy and security capabilities. It does not constitute formal legal counsel. Prior to commercial deployment, professional legal review by qualified Indian legal counsel is required.
+### 3.2. TTS Caching & Anti-Exhaustion Protection
+To protect against runaway API consumption:
+1. Input letter text is capped at 2,000 characters.
+2. A deterministic SHA-256 hash is computed over the letter text:
+   $$\text{letter\_hash} = \text{SHA-256}(\text{universe.personal\_message})$$
+3. If an audio asset matching `letter_narration_cached_url` exists for `letter_hash`, the backend returns the cached URL immediately ($O(1)$ database lookup).
+4. TTS synthesis is triggered **only** when the letter is first visited after text creation or modification.
 
 ---
-*End of Phase 5 Security & Privacy Architecture Document*
+
+## 4. Contributor Privacy & Zero-PII Policy
+
+With the cancellation of WhatsApp and SMS delivery for this release, **all contributor and recipient phone number collection has been completely removed**:
+- No mobile phone numbers are collected or stored.
+- No OTP verification hashes or attempt counters exist.
+- No third-party messaging consent records are required.
+- Contributors can express love freely, either publicly under their chosen name or romantically under a celestial pseudonym (*"A Kind Soul"*), with zero tracking.
+
+---
+*End of Phase 5 Master Security & Privacy Architecture Document*

@@ -1,29 +1,29 @@
 # A Little Universe — Phase 5 Implementation Roadmap
 ## Phased Milestone Breakdown, Work Packages, Test Gates & Dependency Graph
-### Document Version: 5.0.1 (Architecture Correction & Production Readiness Review)
+### Document Version: 5.0.2 (Approved Master Product Scope Revision)
 
 ---
 
-## 1. Implementation Dependency Graph
+## 1. Final Implementation Dependency Graph
 
 ```mermaid
 flowchart TD
-    P51["Phase 5.1: Wishes Backend Foundation<br/>(Drafts, Wishes Table, 6 Cat-A Endpoints)"]
-    P52["Phase 5.2: Wish Composer & Media Attachments<br/>(Photo/Audio Uploads, 3 Cat-C Endpoints)"]
-    P53["Phase 5.3: Public Wall & Moderation Hub<br/>(Public UI, Moderation, 4 Cat-D Endpoints)"]
-    P54["Phase 5.4: Phone Verification & Keyed HMAC OTP<br/>(Encryption, 2 Cat-B Endpoints)"]
-    P55["Phase 5.5: WhatsApp Messaging Infrastructure<br/>(Meta Cloud API v21.0, 5 Cat-E/F Endpoints)"]
-    P56["Phase 5.6: Midnight Delivery Engine & Worker<br/>(ARQ + Redis, Webhook Reconciliation)"]
-    P57["Phase 5.7: Hardening, DPDP Audit & Release<br/>(End-to-End Acceptance Tests)"]
+    P502["Phase 5.0.2: Final Scope Revision<br/>(Documentation Only — Active Milestone)"]
+    P51["Phase 5.1: Anonymous Wishes Backend<br/>(Models, Schemas, Migration, CRUD, Tests)"]
+    P52["Phase 5.2: Wishes Composer & Media<br/>(Composer Drawer, Photos & Audio Notes)"]
+    P53["Phase 5.3: Public Wall & Creator Moderation<br/>(Wall UI, Studio Moderation Hub, Toggle)"]
+    P54["Phase 5.4: Recovery Key & Universe Deletion<br/>(Recovery Credential, Lost-Key Cascade Purge)"]
+    P55["Phase 5.5: Letter Audio Enhancement<br/>(Personal Voiceover, AI TTS, BGM Ducking, Mute Fix)"]
+    P56["Phase 5.6: Regression & Production Readiness<br/>(Security, A11y, Performance, E2E Tests)"]
+    P57["Phase 5.7: Production Deployment<br/>(Vercel, Render, Neon, Cloudinary Live Release)"]
 
+    P502 --> P51
     P51 --> P52
     P51 --> P53
-    P51 --> P54
     P52 --> P53
-    P54 --> P53
+    P53 --> P54
     P54 --> P55
     P55 --> P56
-    P53 --> P57
     P56 --> P57
 ```
 
@@ -31,47 +31,53 @@ flowchart TD
 
 ## 2. Milestone Work Packages & Specifications
 
-### Phase 5.1: Collaborative Birthday Wishes Backend Foundation
-- **Objective**: Establish the core relational data models, Pydantic schemas, CRUD services, and REST API routes for draft submission, draft editing, and public wall queries.
+### Phase 5.0.2: Final Scope Revision (Current Task)
+- **Objective**: Formally update all Phase 5 architecture documents to reflect the approved product scope, eliminate cancelled WhatsApp/SMS/OTP/phone infrastructure, specify the lost-key recovery/deletion design, evaluate AI narration TTS options, and define the master pre-deployment roadmap.
+- **Type**: Documentation only. Zero application code or database changes.
+
+---
+
+### Phase 5.1: Anonymous Birthday Wishes Backend
+- **Objective**: Establish the core relational data models, Pydantic schemas, forward-only migration, and REST API routes for anonymous and named birthday wish submissions and retrieval.
 - **Scope & Deliverables**:
-  - Forward-only Alembic migration creating `birthday_wishes` table.
-  - Pydantic v2 schemas: `WishCreate`, `WishDraftResponse`, `WishUpdate`, `WishPublicResponse`, `WishModerationResponse`.
-  - CRUD operations: `create_wish_draft`, `get_wish_by_id`, `update_wish_draft`, `delete_wish_draft`, `publish_wish`, `get_published_wishes_by_slug`.
-  - Reconciled Category A API Endpoints (6 routes):
-    - `GET /api/v1/universes/{slug}/wishes`
-    - `POST /api/v1/universes/{slug}/wishes`
-    - `GET /api/v1/universes/{slug}/wishes/{wish_id}`
-    - `PATCH /api/v1/universes/{slug}/wishes/{wish_id}`
-    - `DELETE /api/v1/universes/{slug}/wishes/{wish_id}`
-    - `POST /api/v1/universes/{slug}/wishes/{wish_id}/publish`
-  - Scoped UUIDv4 `draft_token` generation and authorization middleware (`X-Wish-Draft-Token`).
-  - Input sanitization via Bleach and SlowAPI rate limiting (5 draft submissions/hour per IP).
-- **Dependencies**: Baseline `b1c8768`.
+  - Forward-only Alembic migration creating `birthday_wishes` table and adding `allow_wishes` boolean to `universes`.
+  - Pydantic v2 schemas: `WishCreate`, `WishResponse`, `WishDraftUpdate`, `WishModerationUpdate`.
+  - CRUD operations: `create_wish`, `get_wish_by_id`, `update_wish_draft`, `delete_wish_draft`, `get_published_wishes_by_slug`, `get_creator_wishes_by_slug`.
+  - Category A REST API routes (5 routes):
+    - `GET /api/v1/universes/{slug}/wishes` (Public approved wall)
+    - `POST /api/v1/universes/{slug}/wishes` (Submit wish, returns `draft_token`)
+    - `GET /api/v1/universes/{slug}/wishes/{wish_id}` (Get single wish)
+    - `PATCH /api/v1/universes/{slug}/wishes/{wish_id}` (Update wish draft)
+    - `DELETE /api/v1/universes/{slug}/wishes/{wish_id}` (Delete wish draft)
+  - Input sanitization via Bleach (HTML/scripts stripped, 2-1000 characters).
+  - Rate limiting via SlowAPI (5 draft submissions/hour per IP).
 - **Files Created/Modified**:
-  - `backend/alembic/versions/xxxx_add_birthday_wishes_table.py`
+  - `backend/alembic/versions/xxxx_create_birthday_wishes_table.py`
   - `backend/app/models/wishes.py`
   - `backend/app/schemas/wishes.py`
   - `backend/app/crud/wishes.py`
   - `backend/app/api/v1/wishes.py`
 - **Testing Requirements**:
-  - Unit tests for validation (2-1000 chars) and HTML/XSS sanitization.
-  - Zero-PII serialization tests verifying phone numbers never leak in responses.
+  - Unit tests for validation, XSS sanitization, and character boundaries.
+  - Integration tests verifying `pending_approval` wishes never appear on the public wall.
 - **Rollback Strategy**: Revert migration via `alembic downgrade -1`.
 
 ---
 
-### Phase 5.2: Wish Composer & Media Attachments (Photos & Audio)
-- **Objective**: Implement client-side wish composer modal and direct-to-Cloudinary media upload flow for photos and voice recordings.
+### Phase 5.2: Birthday Wishes Composer & Media Attachments
+- **Objective**: Implement client-side wish composer drawer and direct-to-Cloudinary media upload flow for photos and voice recordings.
 - **Scope & Deliverables**:
   - Forward-only Alembic migration creating `wish_media` table.
-  - Reconciled Category C API Endpoints (3 routes):
+  - Category B REST API routes (3 routes):
     - `POST /api/v1/universes/{slug}/wishes/{wish_id}/media/signature`
     - `POST /api/v1/universes/{slug}/wishes/{wish_id}/media/verify`
     - `DELETE /api/v1/universes/{slug}/wishes/{wish_id}/media/{media_id}`
   - Cloudinary folder partitioning: `universes/{slug}/wishes/{wish_id}/media/`.
-  - Client-side microphone recording hook (`useVoiceRecorder`) with visual waveform and timer.
-  - Photo attachment selector (max 3 images, 5 MB limit per photo).
-- **Dependencies**: Phase 5.1.
+  - React Wish Composer modal:
+    - Text message input with live character counter.
+    - Named vs Anonymous submission toggle.
+    - In-browser microphone voice recorder hook (`useVoiceRecorder`) with 60-second timer and audio preview.
+    - Photo selector (max 3 photos, 5 MB limit each).
 - **Testing Requirements**:
   - Verify creator's 11-photo gallery count and custom soundtrack remain strictly unaffected.
   - Verify Cloudinary asset cleanup when a media item is deleted.
@@ -81,80 +87,83 @@ flowchart TD
 ### Phase 5.3: Public Wishes Wall & Creator Moderation Hub
 - **Objective**: Build the recipient-facing public wishes wall and the creator-facing moderation dashboard.
 - **Scope & Deliverables**:
-  - Reconciled Category D API Endpoints (4 routes):
-    - `GET /api/v1/universes/{slug}/creator/wishes`
-    - `PATCH /api/v1/universes/{slug}/creator/wishes/{wish_id}`
-    - `DELETE /api/v1/universes/{slug}/creator/wishes/{wish_id}`
-    - `GET /api/v1/universes/{slug}/creator/wishes/stats`
-  - Public frontend component: `WishesWall.jsx` with masonry/grid layout matching the 4 existing universe themes.
-  - Moderation Hub in Creation Studio: pending approval queue, approve/reject buttons, audio preview player.
-  - 100% redaction of anonymous contributor phone numbers in creator views.
-- **Dependencies**: Phase 5.1, Phase 5.2.
+  - Category C REST API routes (5 routes):
+    - `GET /api/v1/universes/{slug}/creator/wishes` (Moderation list)
+    - `PATCH /api/v1/universes/{slug}/creator/wishes/{wish_id}` (Approve, reject, hide)
+    - `DELETE /api/v1/universes/{slug}/creator/wishes/{wish_id}` (Permanent delete)
+    - `PATCH /api/v1/universes/{slug}/creator/wishes/toggle-submissions` (Enable/disable submissions)
+    - `GET /api/v1/universes/{slug}/creator/wishes/stats` (Queue count summary)
+  - Public frontend component: `WishesWall.jsx` matching the 4 existing universe themes.
+  - Moderation Hub in Creation Studio: pending approval queue, approve/reject buttons, audio preview player, submission toggle.
 - **Testing Requirements**:
   - Verify unapproved wishes never appear on the public wall.
+  - Verify disabled submissions prevent new wish drafts.
   - Responsive visual testing across mobile and desktop.
 
 ---
 
-### Phase 5.4: Contributor Phone Verification & Contact Management
-- **Objective**: Implement secure contributor phone number collection and Keyed HMAC OTP verification.
+### Phase 5.4: Secret Edit Key Recovery & Universe Deletion
+- **Objective**: Implement permanent universe deletion and secure recovery credentials for lost-key scenarios.
 - **Scope & Deliverables**:
-  - Forward-only Alembic migration creating `contributor_contacts` table.
-  - Reconciled Category B API Endpoints (2 routes):
-    - `POST /api/v1/universes/{slug}/wishes/{wish_id}/request-otp`
-    - `POST /api/v1/universes/{slug}/wishes/{wish_id}/verify-otp`
-  - Dual-key cryptography: AES-256-GCM encryption + HMAC-SHA256 blind indexing.
-  - Keyed HMAC-SHA256 OTP storage (`HMAC-SHA256(otp + salt, OTP_SECRET_KEY)`) with per-record 16-byte random salt.
-  - Security constraints: 5-minute TTL, max 3 attempts before 60-minute lockout, immediate code invalidation on success.
-  - Rate limiting: Max 1 OTP/60s per phone, max 5 OTPs/24h per IP. Zero OTP values in logs.
-- **Dependencies**: Phase 5.1.
+  - Forward-only Alembic migration creating `universe_recovery_credentials` table.
+  - Universe Creation Update: Generate 256-bit `recovery_key` alongside Secret Edit Key; store only `SHA256(recovery_key)`.
+  - Category D REST API routes (3 routes):
+    - `DELETE /api/v1/universes/{slug}` (Authenticated deletion with Secret Edit Key)
+    - `POST /api/v1/universes/{slug}/recover-token` (Regenerate edit key with Recovery Key)
+    - `POST /api/v1/universes/{slug}/recover-delete` (Permanent deletion with Recovery Key)
+  - Coordinated Cascade Purge:
+    - Deletes Cloudinary folder `universes/{slug}/` (curated photos + soundtrack + letter audio).
+    - Deletes Cloudinary folder `universes/{slug}/wishes/` (all community photos + voice notes).
+    - Transactionally deletes database records across all tables.
+  - Frontend Recovery Modal: allows creator to paste their Recovery Key to restore editing rights or delete their universe.
 - **Testing Requirements**:
-  - Test rate limiting, 3-attempt lockout, replay attack prevention, and cryptographic blind index lookup.
+  - Verify that knowing a public slug alone returns HTTP 401/403 and CANNOT delete a universe.
+  - Verify that deletion purges all Cloudinary assets and database records.
+  - Verify that deleted universes return HTTP 404.
 
 ---
 
-### Phase 5.5: WhatsApp Messaging Infrastructure (Meta Cloud API)
-- **Objective**: Build direct integration with Meta WhatsApp Business Cloud API (Graph API v21.0), webhook receiver, and consent management.
+### Phase 5.5: Interactive Letter Audio Enhancement
+- **Objective**: Fix letter mute/unmute control, support personal creator voiceovers, integrate AI narration fallback with caching, and implement background music ducking.
 - **Scope & Deliverables**:
-  - Forward-only Alembic migration creating `recipient_notification_settings`, `notification_consents`, `notification_jobs`, and `notification_delivery_logs`.
-  - Reconciled Category E API Endpoints (3 routes):
-    - `GET /api/v1/universes/{slug}/notification-settings`
-    - `POST /api/v1/universes/{slug}/notification-settings`
-    - `DELETE /api/v1/universes/{slug}/notification-settings`
-  - Reconciled Category F Webhook Endpoints (2 routes):
-    - `GET /api/v1/webhooks/whatsapp` (Hub challenge)
-    - `POST /api/v1/webhooks/whatsapp` (Status callbacks and `STOP` opt-out handler)
-  - Signature verification middleware (`X-Hub-Signature-256`).
-- **Dependencies**: Phase 5.4.
+  - Forward-only Alembic migration adding `has_personal_voiceover`, `letter_voiceover_url`, `letter_narration_cached_url`, `letter_narration_hash` to `universes`.
+  - Category E REST API routes (4 routes):
+    - `POST /api/v1/universes/{slug}/letter-voiceover/signature`
+    - `POST /api/v1/universes/{slug}/letter-voiceover/verify`
+    - `DELETE /api/v1/universes/{slug}/letter-voiceover`
+    - `GET /api/v1/universes/{slug}/letter-narration` (Cached Google Cloud TTS `en-IN` audio)
+  - Audio Experience Controller (`AudioExperienceController.jsx`):
+    - Unified Mute/Unmute toggle: truly mutes and restores both BGM and letter narration.
+    - Background Music Ducking: BGM smoothly ducks from 70% to 20% while letter narration plays, and smoothly restores to 70% when narration pauses or ends.
+    - Personal Voiceover Support: Creator can record or upload MP3 in Creation Studio.
+    - AI Narration Fallback: If no personal voiceover is present, letter fetches cached AI narration.
+    - Graceful Degradation: If AI TTS fails, letter opens and reads as text with zero errors.
 - **Testing Requirements**:
-  - Mocked webhook tests for status updates (`sent`, `delivered`, `failed`).
-  - Opt-out tests verifying `STOP` keyword cancels scheduled jobs and marks `opt_out = true`.
+  - Test audio ducking volume transitions.
+  - Test mute/unmute during BGM, voiceover, and AI narration.
+  - Test that letter text changes invalidate cached TTS and trigger re-generation.
 
 ---
 
-### Phase 5.6: Scheduled Birthday Midnight Delivery & ARQ Worker
-- **Objective**: Implement durable background job scheduler and asynchronous ARQ worker.
+### Phase 5.6: Complete Regression & Production Readiness
+- **Objective**: Comprehensive end-to-end regression testing, accessibility audits, security validation, and deployment asset optimization.
 - **Scope & Deliverables**:
-  - ARQ background worker implementation in Python (`backend/app/worker.py`).
-  - Recipient timezone midnight arithmetic utilizing `countdownEngine.js` rules.
-  - Defensively Monitored At-Most-Once Delivery engine:
-    - Row-level lock acquisition (`SELECT FOR UPDATE WHERE status='scheduled'`).
-    - Worker transition to `processing`.
-    - Handling of `ambiguous_timeout` status if worker crashes.
-    - Webhook reconciliation matching `wamid` / recipient to resolve orphaned jobs without duplicate dispatch.
-- **Dependencies**: Phase 5.5.
-- **Testing Requirements**:
-  - Simulate worker crash after Meta API dispatch; verify that webhook reconciliation safely completes job without re-dispatch.
+  - End-to-end browser testing across all 4 themes.
+  - Accessibility audit (WCAG 2.1 AA keyboard navigation, contrast, ARIA labels).
+  - Security review: verify zero credentials in client bundle, verify CORS rules, verify rate limits.
+  - Frontend production build verification (`npm run build`).
+  - Backend test suite execution (`pytest`).
 
 ---
 
-### Phase 5.7: Integration, Security Hardening & Production Release
-- **Objective**: Final security audit, load testing, WCAG 2.1 AA accessibility audit, and production deployment.
+### Phase 5.7: Production Deployment
+- **Objective**: Execute live production deployment of *A Little Universe*.
 - **Scope & Deliverables**:
-  - Comprehensive end-to-end testing across all 20 API endpoints.
-  - Verification of zero PII leaks across all public and creator endpoints.
-  - Full documentation update across `docs/` and production release tag.
-- **Dependencies**: Phases 5.1 through 5.6.
+  - Frontend deployment on Vercel with custom domain configuration.
+  - Backend deployment on Render with production environment variables.
+  - Neon PostgreSQL connection string verification.
+  - Cloudinary production asset delivery verification.
+  - Live smoke testing of full user journey (Creation -> Sharing -> Countdown -> Letter & Audio -> Wishes & Moderation).
 
 ---
-*End of Phase 5 Implementation Roadmap*
+*End of Phase 5 Master Implementation Roadmap*

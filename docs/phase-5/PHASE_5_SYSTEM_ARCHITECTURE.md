@@ -1,103 +1,95 @@
 # A Little Universe — Phase 5 System Architecture
-## Collaborative Birthday Platform, Modular Subsystems & Notification Engine
-### Document Version: 5.0.1 (Architecture Correction & Production Readiness Review)
+## Collaborative Birthday Platform, Modular Subsystems & Audio Narration Engine
+### Document Version: 5.0.2 (Approved Master Product Scope Revision)
 
 ---
 
 ## 1. Architectural Overview & System Topology
 
-Phase 5 introduces collaborative social capabilities and scheduled automated notifications while strictly preserving the performance, reliability, zero-account philosophy, and intimate aesthetic of **A Little Universe**.
+Phase 5 establishes a refined, performant, and cost-controlled architecture designed for immediate production readiness:
 
-The platform transitions from a single-author presentation into a **distributed, multi-party asynchronous collaboration platform**:
-1. **Public Web Experience**: Remains fast, responsive, and lightweight. Public wall requests receive sanitized wish payloads with zero PII exposure.
-2. **Contributor Subsystem**: Operates without user accounts, utilizing cryptographically random UUIDv4 submission tokens (`draft_token`) for draft management, combined with rate-limited OTP phone verification.
-3. **Creator Moderation Subsystem**: Embedded securely within the existing Creation Studio, authenticated via the existing fragment-encoded edit token (`#edit=...`).
-4. **Notification Engine**: Decoupled from HTTP request threads. Uses a durable **PostgreSQL-backed state machine** combined with **Redis + ARQ asynchronous job dispatch** to execute recipient-timezone-synchronized WhatsApp delivery at midnight.
+1. **Clean Monolithic Backend (FastAPI + SQLAlchemy Async)**: The backend runs on a single stateless service (Render), connected to Neon PostgreSQL and Cloudinary CDN.
+2. **Simplified Infrastructure Topology (Zero Background Queues)**:
+   - All asynchronous job scheduling, WhatsApp webhooks, and Redis/ARQ workers are **cancelled for this release**.
+   - All operations execute synchronously via fast, non-blocking asynchronous Python endpoints.
+3. **Decoupled Frontend (React 18 + Vite)**: Deployed on Vercel's global edge network.
+4. **Permanent Media Isolation**: Creator media (`universe_media`) and community wish media (`wish_media`) are strictly separated at the schema and storage levels.
+5. **Unified Audio Experience Controller**: Coordinates background music (BGM), personal voiceover, AI narration fallback, and global mute/unmute states with dynamic volume ducking.
 
-### Overall System Architecture Diagram
+### System Topology Diagram
 
 ```mermaid
 flowchart TB
-    subgraph ClientLayer["Frontend & Client Layer (React 18 + Vite)"]
-        CelebrantBrowser["Birthday Celebrant<br/>(Reads Wall & Listens to Wishes)"]
-        ContributorBrowser["Contributor Client<br/>(Wish Composer + Voice Recorder)"]
-        CreatorBrowser["Creator Studio<br/>(Creation Studio + Moderation Hub)"]
+    subgraph ClientLayer["Frontend Client Layer (React 18 + Vite on Vercel)"]
+        CelebrantView["Birthday Celebrant<br/>(Reads Letter, Listens to Narration, Views Wishes)"]
+        ContributorView["Well-Wisher Client<br/>(Drafts Wishes, Attaches Photos & Voice Note)"]
+        CreatorView["Creation Studio<br/>(Moderates Wishes, Records Voiceover, Manages Keys)"]
     end
 
-    subgraph EdgeLayer["Edge / API Gateway & Security Boundary"]
-        FastAPI["FastAPI Backend (Uvicorn / ASGI)<br/>Port 8000"]
-        RateLimiter["SlowAPI Rate Limiter<br/>(OTP, Drafts, Public Wall)"]
-        Sanitizer["Bleach XSS Sanitizer & Input Validator"]
-        AuthFilter["Token & Signature Verifier<br/>(Creator Token / Draft Token / Meta HMAC)"]
+    subgraph AudioEngine["Frontend Audio Controller & Ducking Engine"]
+        AudioController["AudioExperienceController<br/>(Coordinates BGM, Narration & Mute States)"]
+        BGMPlayer["Soundtrack Player<br/>(Normal Volume 70% ↔ Ducked 20%)"]
+        LetterNarrator["Letter Narration Player<br/>(Plays Personal Voiceover or AI Audio)"]
+        MuteToggle["Unified Mute Control<br/>(Silences/Restores All Streams)"]
+        
+        AudioController --> BGMPlayer
+        AudioController --> LetterNarrator
+        AudioController --> MuteToggle
+    end
+
+    subgraph EdgeLayer["Backend API Gateway (FastAPI on Render)"]
+        FastAPIServer["FastAPI Application (Port 8000)"]
+        SecurityBoundary["Security & Rate Limiter<br/>(Bleach Sanitizer, SlowAPI, Auth Headers)"]
     end
 
     subgraph ServiceSubsystems["Modular Application Subsystems"]
-        WishesSubsystem["Wishes Service<br/>(Drafts, Wall, Reactions)"]
-        VerificationSubsystem["Verification Service<br/>(Keyed HMAC OTP, Lockout)"]
-        MediaSubsystem["Wish Media Service<br/>(Signed Uploads, Cloudinary Quota)"]
-        ModerationSubsystem["Creator Moderation Service<br/>(Approve, Reject, Redact)"]
-        NotificationSubsystem["Notification Scheduler & Reconciler<br/>(Timezone Engine, Dual-Write Sync)"]
+        WishesService["Anonymous Wishes Subsystem<br/>(Drafts, Wall, Moderation)"]
+        RecoveryService["Recovery & Deletion Subsystem<br/>(Edit Key, Recovery Key, Cloudinary Cascade)"]
+        TTSService["AI Narration Service<br/>(Google Cloud TTS Provider + Caching)"]
+        MediaService["Media Signature Service<br/>(Cloudinary Signed Direct Uploads)"]
     end
 
-    subgraph AsyncExecutionLayer["Asynchronous Worker & Broker Layer"]
-        RedisBroker["Redis 7 (In-Memory Queue)<br/>(ARQ Task Broker & Rate Limits)"]
-        ARQWorker["ARQ Background Worker<br/>(Midnight Scheduler & Meta Dispatch)"]
+    subgraph StorageLayer["Durable Cloud Persistence"]
+        NeonDB[("Neon PostgreSQL<br/>(Serverless Database)")]
+        CloudinaryCDN[("Cloudinary Media CDN<br/>(Curated & Wish Buckets)")]
     end
 
-    subgraph StorageLayer["Durable Storage & Persistence Layer"]
-        NeonDB[("Neon PostgreSQL<br/>(Durable Source of Truth)")]
-        CloudinaryStorage[("Cloudinary Asset Cloud<br/>(Partitioned Media Buckets)")]
+    subgraph ExternalServices["External AI Provider"]
+        GoogleTTS["Google Cloud Text-to-Speech<br/>(en-IN Neural2 / Journey Voices)"]
     end
 
-    subgraph ExternalProviders["External Communication Providers"]
-        MetaWhatsAppAPI["Meta WhatsApp Business Cloud API<br/>(Graph API v21.0)"]
-        SMSProvider["SMS Gateway (Fast2SMS / MSG91)<br/>(OTP Fallback Channel)"]
-    end
+    CelebrantView --> AudioEngine
+    CelebrantView --> EdgeLayer
+    ContributorView --> EdgeLayer
+    CreatorView --> EdgeLayer
 
-    ContributorBrowser -->|Submit Draft & Verify OTP| FastAPI
-    CreatorBrowser -->|Moderate Wishes & Setup Delivery| FastAPI
-    CelebrantBrowser -->|Read Public Wall| FastAPI
+    EdgeLayer --> SecurityBoundary
+    SecurityBoundary --> ServiceSubsystems
 
-    FastAPI --> RateLimiter
-    RateLimiter --> Sanitizer
-    Sanitizer --> AuthFilter
-    AuthFilter --> ServiceSubsystems
-
-    ServiceSubsystems --> NeonDB
-    MediaSubsystem -->|Generate Signatures| CloudinaryStorage
-    ContributorBrowser -.->|Direct Upload via Signature| CloudinaryStorage
-
-    NotificationSubsystem -->|Durable State Enqueue| NeonDB
-    NotificationSubsystem -->|Dispatch Job ID| RedisBroker
-    RedisBroker --> ARQWorker
-    ARQWorker -->|Claim Lock (SELECT FOR UPDATE)| NeonDB
-    ARQWorker -->|Send Utility Template| MetaWhatsAppAPI
-    VerificationSubsystem -->|Send OTP Code| SMSProvider
-    VerificationSubsystem -.->|Alt: Auth Template| MetaWhatsAppAPI
-
-    MetaWhatsAppAPI -.->|Status Webhooks & STOP Keyword| FastAPI
+    WishesService --> NeonDB
+    RecoveryService --> NeonDB
+    RecoveryService --> CloudinaryCDN
+    TTSService --> GoogleTTS
+    TTSService --> CloudinaryCDN
+    MediaService --> CloudinaryCDN
 ```
 
 ---
 
-## 2. Modular Subsystem Boundaries
-
-To prevent architectural bloat and keep the existing core codebase maintainable, Phase 5 enforces **strict logical subsystem boundaries**:
+## 2. Active Modular Subsystem Boundaries
 
 | Subsystem | Directory Location | Core Responsibility | External Dependencies |
 | :--- | :--- | :--- | :--- |
-| **Wishes Subsystem** | `backend/app/wishes/` | Wish lifecycle management (drafts, publication, public wall queries, pagination). | Neon PostgreSQL |
-| **Verification Subsystem** | `backend/app/verification/` | Contributor phone number encryption, HMAC blind indexing, keyed HMAC OTP generation, attempt counters, and lockout. | Redis, SMS / Meta Provider, Encryption Secret |
-| **Wish Media Subsystem** | `backend/app/wish_media/` | Cloudinary signed upload authorization, metadata validation, duration/size enforcement, orphan cleanup. | Cloudinary SDK |
-| **Moderation Subsystem** | `backend/app/moderation/` | Creator approval queue, wish status updates, content flagging, anonymous phone redaction. | Neon PostgreSQL |
-| **Notification Subsystem** | `backend/app/notifications/` | Recipient timezone calculation, durable job creation, ARQ task orchestration, webhook reconciliation, duplicate suppression. | Neon PostgreSQL, Redis, Meta Cloud API |
+| **Anonymous Wishes Subsystem** | `backend/app/wishes/` | Public wishes wall, contributor draft management via `draft_token`, creator moderation queue, submission toggle. | Neon PostgreSQL |
+| **Wish Media Subsystem** | `backend/app/wish_media/` | Cloudinary signed upload authorization, metadata validation, duration/size enforcement, orphan asset cleanup. | Cloudinary SDK |
+| **Recovery & Deletion Subsystem** | `backend/app/recovery/` | Secret Edit Key verification, Recovery Key generation and validation (`recovery_key_hash`), transactional DB and Cloudinary cascade deletion. | Neon PostgreSQL, Cloudinary API |
+| **Letter Narration Subsystem** | `backend/app/services/tts_service.py` | Personal voiceover attachment, AI narration generation via Google Cloud TTS, content-hashed audio caching. | Google Cloud TTS SDK, Cloudinary SDK |
 
 ---
 
 ## 3. Core Interaction Sequences & Data Flows
 
-### 3.1. Birthday Wish Submission & Draft Management Flow
-Contributors interact with the platform without user accounts. Ownership is maintained via a scoped UUIDv4 `draft_token`.
+### 3.1. Anonymous & Named Wish Submission Flow
 
 ```mermaid
 sequenceDiagram
@@ -106,220 +98,155 @@ sequenceDiagram
     participant Browser as Contributor Client
     participant API as FastAPI Backend
     participant DB as Neon PostgreSQL
+    participant Cloudinary as Cloudinary CDN
 
-    Contributor->>Browser: Enters wish message & display name
-    Browser->>API: POST /api/v1/universes/{slug}/wishes (draft)
-    API->>API: Validate input (2-1000 chars, bleach XSS sanitize)
-    API->>API: Generate cryptographically random draft_token (UUIDv4)
-    API->>DB: INSERT INTO birthday_wishes (status='draft', draft_token_hash)
-    API-->>Browser: HTTP 201 Created (wish_id, draft_token in response body)
-    Note over Browser: Client retains draft_token in memory/localStorage for session
+    Contributor->>Browser: Types message, selects Named or Anonymous
+    opt Optional Photo / Voice Note
+        Browser->>API: POST /api/v1/universes/{slug}/wishes/{id}/media/signature
+        API-->>Browser: Signed Cloudinary upload params
+        Browser->>Cloudinary: Direct multipart upload
+        Browser->>API: POST /api/v1/universes/{slug}/wishes/{id}/media/verify
+        API->>DB: INSERT INTO wish_media
+    end
+    Browser->>API: POST /api/v1/universes/{slug}/wishes (Draft/Submit)
+    API->>API: Bleach sanitize input (HTML stripped, 2-1000 chars)
+    API->>DB: INSERT INTO birthday_wishes (status='pending_approval')
+    API-->>Browser: HTTP 201 Created (wish_id, draft_token)
+    Note over Contributor,Browser: Wish enters moderation queue. Will not appear on public wall until approved.
 ```
 
-### 3.2. Contributor Phone Verification & Keyed HMAC OTP Lifecycle
-To protect against brute-force attacks across the small $10^6$ search space of 6-digit codes, the system utilizes a **per-record 16-byte random salt** and a **Keyed HMAC-SHA256 (`HMAC-SHA256(otp + salt, OTP_SECRET_KEY)`)**.
+### 3.2. Secret Edit Key Recovery & Universe Deletion Flow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Contributor as Well-Wisher
-    participant Browser as Contributor Client
+    actor Creator as Universe Creator
+    participant UI as Creation Studio / Recovery Modal
     participant API as FastAPI Backend
-    participant Redis as Redis Cache
     participant DB as Neon PostgreSQL
-    participant Provider as SMS / WhatsApp Provider
+    participant Cloudinary as Cloudinary CDN
 
-    Contributor->>Browser: Submits phone number (+91 98765 43210)
-    Browser->>API: POST /api/v1/universes/{slug}/wishes/{id}/request-otp<br/>(Header: X-Wish-Draft-Token)
-    API->>Redis: Check rate limits (Max 1/60s per phone, 5/24h per IP)
-    alt Rate limit exceeded
-        API-->>Browser: HTTP 429 Too Many Requests
-    else Allowed
-        API->>API: Generate 6-digit OTP via secrets.SystemRandom()
-        API->>API: Generate 16-byte random salt
-        API->>API: Compute Keyed HMAC: HMAC-SHA256(otp + salt, OTP_SECRET_KEY)
-        API->>DB: Encrypt phone (AES-256-GCM) & Blind Index (HMAC-SHA256)
-        API->>DB: Store verification_code_hash, salt, expires_at (NOW() + 5m), attempts = 0
-        API->>Provider: Dispatch OTP (Zero OTP values logged)
-        API-->>Browser: HTTP 200 OK (OTP sent, expires in 300s)
+    alt Case 1: Creator Has Valid Secret Edit Key
+        Creator->>UI: Enters Danger Zone -> Click "Delete Universe"
+        UI->>API: DELETE /api/v1/universes/{slug} (Header: X-Edit-Token)
+        API->>API: Verify token_hash in database
+    else Case 2: Creator Lost Secret Edit Key (Uses Recovery Key)
+        Creator->>UI: Opens "Lost Key Recovery" -> Inputs Slug + Recovery Key
+        UI->>API: POST /api/v1/universes/{slug}/recover-delete (Body: recovery_key)
+        API->>API: Verify SHA256(recovery_key) against recovery_key_hash
     end
 
-    Contributor->>Browser: Enters 6-digit OTP
-    Browser->>API: POST /api/v1/universes/{slug}/wishes/{id}/verify-otp (code="592814")
-    API->>DB: Fetch verification record for wish_id
-    alt verification_attempts >= 3
-        API-->>Browser: HTTP 403 Forbidden (Locked out for 60 minutes)
-    else Code Expired (NOW() > expires_at)
-        API-->>Browser: HTTP 400 Bad Request (Code expired)
-    else Validate Keyed HMAC
-        API->>API: Compute HMAC-SHA256(input_code + record_salt, OTP_SECRET_KEY)
-        alt Hash Mismatch
-            API->>DB: Increment verification_attempts by 1
-            API-->>Browser: HTTP 400 Bad Request (Invalid code, N attempts left)
-        else Hash Matches
-            API->>DB: Set verification_status = 'verified', verified_at = NOW()
-            API->>DB: Invalidate OTP: verification_code_hash = NULL, salt = NULL, expires_at = NULL
-            API->>DB: Transition wish status: 'pending_approval' (or 'published' if auto-moderated)
-            API-->>Browser: HTTP 200 OK (Wish successfully submitted for moderation)
+    Note over API,DB: Authentication Succeeded. Begin Cascade Purge.
+    API->>Cloudinary: Delete folder universes/{slug}/ (Curated media + soundtrack)
+    API->>Cloudinary: Delete folder universes/{slug}/wishes/ (Wish photos + voice notes)
+    API->>DB: DELETE FROM universes WHERE slug=:slug (Cascade deletes all relational rows)
+    API-->>UI: HTTP 200 OK (Universe permanently deleted)
+    UI-->>Creator: Confirmation displayed. Public slug now returns HTTP 404.
+```
+
+### 3.3. Interactive Letter Audio Narration & BGM Ducking Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Celebrant as Birthday Celebrant
+    participant UI as Interactive Love Letter UI
+    participant AudioCtrl as AudioExperienceController
+    participant BGM as Background Music Player
+    participant API as FastAPI Backend
+    participant TTS as Google Cloud TTS
+
+    Note over BGM: BGM playing at normal volume (70%)
+    Celebrant->>UI: Breaks wax seal and unfolds letter
+    UI->>AudioCtrl: Request letter narration audio
+
+    alt Personal Voiceover Configured
+        AudioCtrl->>AudioCtrl: Load personal voiceover URL
+    else AI Narration Fallback
+        AudioCtrl->>API: GET /api/v1/universes/{slug}/letter-narration
+        API->>API: Check if narration already cached in Cloudinary for SHA256(message)
+        alt Cached Audio Exists
+            API-->>AudioCtrl: Return cached audio URL
+        else Audio Not Cached
+            API->>TTS: Synthesize text using en-IN Neural2 voice
+            TTS-->>API: Audio MP3 bytes
+            API->>Cloudinary: Upload to universes/{slug}/ai_narration_{hash}.mp3
+            API-->>AudioCtrl: Return new audio URL
         end
     end
-```
 
-### 3.3. Recipient Consent & WhatsApp Configuration Flow
-The creator provides the celebrant's phone number and affirms third-party consent. Contributor phone numbers are **strictly isolated** and never used for recipient delivery.
+    AudioCtrl->>BGM: Duck volume smoothly from 70% to 20%
+    AudioCtrl->>UI: Start narration playback
+    Note over BGM,UI: Narration plays clearly while BGM plays gently in the background
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Creator as Birthday Creator
-    participant Studio as Creation Studio UI
-    participant API as FastAPI Backend
-    participant DB as Neon PostgreSQL
-
-    Creator->>Studio: Enters Recipient Phone (+91 98123 45670)
-    Creator->>Studio: Checks mandatory affirmative consent box
-    Note over Studio: Notice: "I affirm that recipient has consented to receive<br/>this birthday celebration message from A Little Universe."
-    Studio->>API: POST /api/v1/universes/{slug}/notification-settings<br/>(Header: X-Edit-Token)
-    API->>API: Validate phone format (E.164) & timezone (IANA)
-    API->>DB: Encrypt phone with AES-256-GCM
-    API->>DB: Store recipient_notification_settings
-    API->>DB: INSERT INTO notification_consents (creator_ip_hash, consent_version, affirmed_at)
-    API->>API: Calculate next birthday midnight instant via countdownEngine rules
-    API->>DB: INSERT INTO notification_jobs (status='scheduled', scheduled_at_utc)
-    API-->>Studio: HTTP 200 OK (Scheduled for YYYY-MM-DD 00:00:00 Recipient Timezone)
-```
-
----
-
-## 4. Defensively Monitored At-Most-Once Delivery Architecture
-
-### 4.1. The Dual-Write Provider Boundary Gap
-A fundamental reality of third-party messaging APIs (including Meta WhatsApp Cloud API) is that **`POST /{phone_number_id}/messages` does not accept client-provided idempotency keys**.
-
-This introduces an unavoidable distributed systems boundary gap:
-```
-[Worker] ---- 1. POST Message ----> [Meta API] (Accepted, dispatched to WhatsApp network)
-   |                                      |
-   X  <--- 2. Worker Crashes (OOM/Kill) --|  (Response lost or worker dies before DB commit)
-   |
-[PostgreSQL DB] (Job remains in 'processing' status!)
-```
-If a recovery supervisor simply re-enqueues jobs stuck in `processing`, Meta will dispatch a **second, duplicate birthday message** to the recipient.
-
-### 4.2. Delivery State Machine & Webhook Reconciliation Strategy
-To achieve true delivery reliability without duplicate spam, the architecture implements **Defensively Monitored At-Most-Once Delivery with Duplicate Suppression and Webhook Reconciliation**:
-
-```mermaid
-stateDiagram-v2
-    [*] --> Scheduled: Created by Creator / Scheduler
-    Scheduled --> Processing: Worker claims row with SELECT FOR UPDATE (locked_at = NOW())
-    
-    Processing --> Sent: Meta returns HTTP 200 (wamid recorded)
-    Processing --> AmbiguousTimeout: Worker crash / Network timeout > 5 minutes
-    
-    AmbiguousTimeout --> ReconciledSent: Meta Webhook arrives with status='sent' / 'delivered' matching recipient
-    AmbiguousTimeout --> Failed: Reconciler verifies no delivery occurred after 30 mins
-    
-    Sent --> Delivered: Inbound Meta Webhook: status='delivered'
-    Sent --> Read: Inbound Meta Webhook: status='read'
-    Sent --> DeliveryFailed: Inbound Meta Webhook: status='failed'
-    
-    Processing --> TransientRetry: HTTP 429 / 503 from Meta (Exponential backoff 1m, 5m, 15m)
-    TransientRetry --> Processing: Retry attempt < 3
-    TransientRetry --> Failed: Retry attempt >= 3
-    
-    Processing --> Failed: HTTP 400 (Invalid template) / 401 (Auth error) (Zero retries)
-    Scheduled --> Cancelled: Creator revokes consent / Recipient sends STOP
-```
-
-### 4.3. Dual-Write State Synchronization Pattern
-1. **Durable Source of Truth**: Neon PostgreSQL durably stores all job states.
-2. **Dispatch Layer**: Redis + ARQ manages ephemeral execution timers.
-3. **Recovery Supervisor (`reconcile_overdue_jobs`)**:
-   - Runs every 60 seconds.
-   - Finds jobs stuck in `processing` where `locked_at < NOW() - INTERVAL '5 minutes'`.
-   - Transitions status to `'ambiguous_timeout'`.
-   - **Does NOT blindly re-send**. Inspects recent `notification_delivery_logs` and checks if a webhook receipt arrived with a matching recipient hash.
-4. **Webhook Reconciler**:
-   - When Meta delivers status webhooks (`sent`, `delivered`, `failed`), the webhook payload includes the provider message ID (`wamid`) and recipient number.
-   - The webhook handler matches the incoming event to active jobs in `processing` or `ambiguous_timeout`, safely transitioning them to `sent` or `delivered`.
-
----
-
-## 5. Media Lifecycle & Strict Isolation Invariant
-
-### 5.1. Permanent Table & Directory Isolation
-The platform guarantees absolute isolation between creator-curated media and community-contributed media:
-
-```mermaid
-flowchart TD
-    subgraph CreatorMediaSubsystem["Creator Media (Phases 1 - 4.3)"]
-        CM_Table[("Table: universe_media")]
-        CM_Storage["Cloudinary Folder:<br/>universes/{slug}/media/"]
-        CM_Rule["Invariant: Exactly 11 photos + 1 custom soundtrack.<br/>Public Wall never queries this table."]
+    opt User Clicks Mute Button
+        Celebrant->>UI: Click Mute in letter header
+        UI->>AudioCtrl: Toggle mute = true
+        AudioCtrl->>BGM: Mute BGM
+        AudioCtrl->>UI: Mute narration
     end
 
-    subgraph ContributorWishMediaSubsystem["Contributor Wish Media (Phase 5)"]
-        WM_Table[("Table: wish_media")]
-        WM_Storage["Cloudinary Folder:<br/>universes/{slug}/wishes/{wish_id}/media/"]
-        WM_Rule["Invariant: Max 3 photos + 1 voice note per wish.<br/>Stored with wish_id foreign key."]
-    end
+    Celebrant->>UI: Narration completes (or letter resealed)
+    AudioCtrl->>BGM: Restore volume smoothly from 20% back to 70%
 ```
-
-### 5.2. Media Lifecycle Management
-1. **Signed Direct Client Upload**:
-   - Client requests authorization via `POST /api/v1/universes/{slug}/wishes/{wish_id}/media/signature`.
-   - Server validates file type, MIME type, size limits (Photo: 5 MB, Audio: 2 MB), and draft ownership (`draft_token`).
-   - Server returns signed Cloudinary upload params targeting folder `universes/{slug}/wishes/{wish_id}/media/`.
-   - Client uploads directly to Cloudinary; API servers never buffer heavy binary streams.
-2. **Verification & Attachment**:
-   - Client calls `POST /api/v1/universes/{slug}/wishes/{wish_id}/media/verify` with Cloudinary `public_id`.
-   - Server verifies signature with Cloudinary API, inspects file metadata, and inserts row into `wish_media`.
-3. **Orphan Cleanup**:
-   - If a draft wish is deleted or abandoned for > 48 hours, a background janitor calls Cloudinary Admin API to destroy orphaned assets under `universes/{slug}/wishes/{wish_id}/`.
 
 ---
 
-## 6. Deployment Topology & Infrastructure Map
+## 4. Media Lifecycle & Permanent Isolation Invariant
+
+The platform enforces absolute isolation between the creator's curated media and community wish uploads:
 
 ```mermaid
 flowchart LR
-    subgraph ClientDevices["Client Tier"]
-        MobileUser["Mobile Web Browser"]
-        DesktopUser["Desktop Web Browser"]
+    subgraph CreatorCurated["Creator Curated Experience (Protected)"]
+        DB_UnivMedia[("universe_media Table")]
+        DB_Soundtrack[("universe_soundtracks Table")]
+        Cloudinary_Curated["Cloudinary Path:<br/>universes/{slug}/media/<br/>universes/{slug}/audio/"]
     end
 
-    subgraph VercelEdge["Vercel Edge Network"]
-        StaticAssets["React 18 SPA<br/>Vite Build Artifacts"]
+    subgraph CommunityWishes["Community Wish Media (Isolated)"]
+        DB_WishMedia[("wish_media Table")]
+        Cloudinary_Wish["Cloudinary Path:<br/>universes/{slug}/wishes/{wish_id}/media/"]
     end
 
-    subgraph BackendInfrastructure["Backend Tier (Render / Railway)"]
-        API_Node["FastAPI ASGI Server<br/>(Stateless Web Service)"]
-        Worker_Node["ARQ Background Worker<br/>(Async Consumer)"]
+    DB_UnivMedia -.->|Strictly Separated| DB_WishMedia
+    Cloudinary_Curated -.->|Folder Partitioning| Cloudinary_Wish
+```
+
+- **Query Isolation**: Public gallery queries strictly filter on `universe_media` where `media_type = 'photo'`.
+- **Soundtrack Isolation**: Background soundtrack configuration references `universe_soundtracks`. It cannot link to rows in `wish_media`.
+- **Destruction Safety**: Deleting a community wish or wish media item calls `delete_cloudinary_resource` exclusively on public IDs prefixed with `universes/{slug}/wishes/`. It is physically impossible to delete the creator's photos or custom soundtrack.
+
+---
+
+## 5. Deployment Topology & Production Environment
+
+```mermaid
+flowchart LR
+    subgraph InternetUsers["Public Internet"]
+        Users["Celebrants, Creators & Well-Wishers"]
     end
 
-    subgraph DataTier["Data Tier"]
-        Redis_Instance["Upstash / Render Redis<br/>(In-Memory Queue)"]
-        Neon_Postgres[("Neon Serverless PostgreSQL<br/>(Primary Relational Store)")]
+    subgraph VercelEdge["Frontend Hosting (Vercel)"]
+        VercelCDN["Vercel Global Edge Network<br/>(React 18 Single Page App)"]
     end
 
-    subgraph ExternalSaaS["Third-Party SaaS"]
-        Cloudinary_CDN["Cloudinary Media CDN"]
-        Meta_Cloud["Meta Graph API v21.0"]
+    subgraph RenderPlatform["Backend Hosting (Render)"]
+        RenderService["FastAPI Uvicorn Web Service<br/>(Python 3.11 ASGI Engine)"]
     end
 
-    MobileUser --> VercelEdge
-    DesktopUser --> VercelEdge
-    VercelEdge -->|API Requests| API_Node
+    subgraph ExternalPaaS["Managed Cloud PaaS"]
+        NeonDB[("Neon Serverless PostgreSQL<br/>(Relational Store)")]
+        CloudinaryCDN[("Cloudinary Asset CDN<br/>(Media & Cached TTS)")]
+        GoogleCloudTTS["Google Cloud Platform<br/>(Cloud Text-to-Speech API)"]
+    end
 
-    API_Node --> Neon_Postgres
-    API_Node --> Redis_Instance
-    API_Node --> Cloudinary_CDN
-
-    Redis_Instance --> Worker_Node
-    Worker_Node --> Neon_Postgres
-    Worker_Node --> Meta_Cloud
+    Users --> VercelCDN
+    VercelCDN -->|API Requests| RenderService
+    RenderService --> NeonDB
+    RenderService --> CloudinaryCDN
+    RenderService --> GoogleCloudTTS
 ```
 
 ---
-*End of Phase 5 System Architecture Document*
+*End of Phase 5 Master System Architecture Document*
