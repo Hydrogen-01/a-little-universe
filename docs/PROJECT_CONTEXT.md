@@ -82,10 +82,15 @@ These architectural and product decisions are finalized and immutable across all
     - In-app token rotation for authenticated creators in `MyUniversesDashboard.jsx`: generates a new cryptographically secure 256-bit token, revokes previous credentials, stores only the SHA-256 hash, and emits a single-use private `#edit=` link.
     - Administrative recovery CLI (`backend/app/scripts/recover_universe_token.py`) for disaster recovery of forgotten keys without deleting or recreating universes or losing media assets.
 
-13. **Recipient-Timezone Birthday Countdown & Annual Recurrence (Phase 4.3 Architecture - Approved)**:
-    - Countdowns evaluate strictly against the recipient's chosen IANA timezone (`recipient_timezone`, e.g., `Asia/Kolkata`, `America/New_York`), rather than visitor-local clocks, ensuring midnight strikes consistently.
-    - Automatic annual rollover for birthdays that have already passed in the current calendar year.
-    - February 29 leap-day birthdays observe celebration on March 1 in non-leap years.
+13. **Recipient-Timezone Birthday Countdown, Annual Recurrence & Interactive Polish (Phase 4.3 Completed ✅)**:
+    - **SQL DATE Storage**: Refactored `birthday_date` from a timezone-sensitive timestamp to an immutable SQL `DATE` representation, preventing accidental $\pm 1$ day shifts from UTC conversions.
+    - **Recipient Timezone Localization**: Universes store an explicit IANA timezone identifier (`recipient_timezone`, e.g., `Asia/Kolkata`, `America/New_York`). Creation Studio auto-detects creator timezone on first visit while offering search and manual override.
+    - **Visitor-Independent Recurrence Engine**: Countdowns evaluate strictly against the recipient's timezone. Midnight strikes synchronously worldwide at recipient midnight (`00:00:00`), smoothly transitioning into State B (Today) without requiring page reload.
+    - **Annual Recurrence & Leap-Day Rule**: Past birthdays automatically roll over to the next annual occurrence. February 29 birthdays observe celebration on March 1 during non-leap years.
+    - **3-State Responsive Experience**: State A (Upcoming: 4 themed cards, anticipatory greeting, timezone badge), State B (Today: joyful celebration card, remaining birthday hours, theme-adaptive `<BirthdayConfetti />`), State C (Invalid: graceful non-crashing fallback).
+    - **Theme Contrast & Dignified Aesthetics**: Dedicated color schemes for all 4 themes (`celestial-blush`, `lavender-dream`, `rose-quartz`, `midnight-starlight`). `midnight-starlight` features radiant luminous digits (`#fdf9ff`), amber labels, and nebula glow, achieving WCAG AAA contrast.
+    - **Non-Overlapping Digit Slots & Reduced Motion**: Digit transitions utilize absolute slot containment (`absolute inset-0 flex items-center justify-center`) inside `overflow-hidden select-none` containers with snappy 220ms transitions, eliminating digit overlap. `useReducedMotion()` gracefully switches to gentle opacity fades when motion reduction is requested.
+    - **Polite Screen Reader Announcements**: Accessible `<div className="sr-only" aria-live="polite">` broadcasts state transitions once without spamming assistive devices on every ticking second. Tab wake-ups immediately resynchronize via `visibilitychange`.
 
 14. **Strict Media Type Isolation & Creator Studio Persistence Integrity (Critical Bugfix)**:
     - **Polymorphic Media Repository**: The `universe_media` database table acts as a shared repository for both photos and audio assets, differentiated by the `media_type` column (`"photo"` vs `"audio"`).

@@ -449,15 +449,49 @@ To permanently guarantee data integrity across both media types:
 
 ---
 
-## 9. Birthday Countdown Engine Architecture (Phase 4.3 Planned Foundation)
+## 9. Birthday Countdown Engine & Celebration Architecture (Phase 4.3 Completed ✅)
 
 ### 9.1. Timezone & Recipient Localization Model
-- **Stored Recipient Timezone**: Universes will store an explicit `recipient_timezone` string containing a standard IANA timezone identifier (e.g., `Asia/Kolkata`, `America/New_York`, `Europe/London`).
-- **Creation Experience**: The Creation Studio auto-detects the creator's system timezone (`Intl.DateTimeFormat().resolvedOptions().timeZone`) as a convenient pre-selection while allowing explicit search and override.
-- **Global Synchronization**: The public birthday countdown computes the exact millisecond delta between the visitor's current UTC clock and midnight (`00:00:00`) on the target date in the **recipient's local timezone**, eliminating midnight misalignments across different visitor locations.
-- **Backward Compatibility & Safe Migration**: Existing universes without a stored timezone will receive a documented fallback (`UTC` or analyzed geographic default) during forward-only schema migration.
+- **SQL DATE Storage & Forward-Only Migration (`e3d8f1a7b9c2`)**:
+  - Refactored `birthday_date` in `universes` from timestamp to SQL `DATE`. Calendar dates (e.g. `2006-11-16`) are stored purely as dates without timezone-induced day-shifting.
+  - Added `recipient_timezone` (`VARCHAR(64)`, default `"Asia/Kolkata"`), validated as a canonical IANA timezone identifier.
+  - Forward-only Alembic migration `e3d8f1a7b9c2` executed and verified on Neon PostgreSQL, preserving all existing universes.
+- **Creation Studio UI Integration (`TimezoneSelect.jsx`, `timezoneUtils.js`)**:
+  - Auto-detects creator's browser timezone via `Intl.DateTimeFormat().resolvedOptions().timeZone` as pre-selection.
+  - Includes searchable dropdown with region, major city, UTC offset, and popular aliases.
+  - Persisted in device history (`alu_device_history`) and unsaved drafts (`alu_studio_draft`) without leaking edit tokens.
 
-### 9.2. Annual Recurrence & Calendar Edge Cases
-- **Passed Birthdays**: When the current calendar date is past the birthday month & day in the recipient's timezone, the countdown automatically targets the next upcoming annual anniversary (year $+ 1$).
-- **Leap Day (February 29) Policy**: In non-leap years, February 29 birthdays observe celebration on **March 1** (completing the full 365-day astronomical cycle).
-- **Celebration Mode**: When the recipient's local calendar day matches their birthday (from 00:00:00 to 23:59:59), the real-time ticker yields to the zero-hour celebration experience.
+### 9.2. Pure Calculation Engine (`countdownEngine.js`)
+- **Annual Recurrence Rollover**: When the current calendar date in the recipient timezone is past their birthday, the engine automatically targets the next anniversary (year $+ 1$).
+- **February 29 Leap-Day Observance**: In non-leap years, February 29 birthdays observe celebration on **March 1** (completing the full 365-day astronomical cycle). In leap years, celebration targets February 29.
+- **Daylight Saving Time (DST) & Offset Safety**: Employs an iterative UTC guess-and-refine algorithm (`getTargetInstantInTimezone`) using `Intl.DateTimeFormat.formatToParts` to resolve exact physical UTC moments corresponding to recipient midnight (`00:00:00`), handling 23-hour and 25-hour DST transition days with mathematical precision.
+- **Visitor Timezone Independence**: Calculation evaluates the current physical instant against recipient timezone midnight. Visitors in Tokyo, London, or New York see identical time-remaining until midnight in Kolkata.
+
+### 9.3. Recipient Public Page Experience (`Countdown.jsx`)
+- **State A — Upcoming Birthday**:
+  - Displays formatted next celebration date via `formatCalendarDate` (no timezone shift).
+  - Timezone indicator pill with Lucide `Globe` icon (`Follows {recipientTimezone} time`).
+  - Warm anticipatory greeting (*"Something beautiful is waiting for you, {recipientName}."*).
+  - 4 themed countdown cards (`DAYS`, `HOURS`, `MINUTES`, `SECONDS`) with `tabular-nums` and hover elevation.
+- **State B — Birthday Today**:
+  - Activates synchronously at recipient midnight (`00:00:00`) without page reload.
+  - Bold celebration card with animated `Cake` icon and headline (*"Today is Your Special Day!"*).
+  - Active celebration indicator showing hours and minutes remaining in recipient timezone.
+  - Theme-adaptive canvas confetti burst (`<BirthdayConfetti />`) with 7-second auto-cleanup.
+  - Strict guard: No negative countdown or `00:00:00` timer is ever shown.
+- **State C — Fallback Card**:
+  - Graceful fallback for invalid/missing dates (*"Upcoming birthday celebration for {recipientName} is being prepared ✨"*). Never crashes or displays `NaN`.
+
+### 9.4. Digit Transition Architecture & Contrast
+- **Absolute Slot Containment**:
+  - To eliminate ghost digit overlap (e.g. `57` and `56` displaying simultaneously), each countdown card houses a fixed-height slot (`h-10 sm:h-14 w-full overflow-hidden select-none`).
+  - Digit spans are styled with `absolute inset-0 flex items-center justify-center`.
+  - Exiting numbers roll up to `y: -100%` while entering numbers roll in from `y: 100%` to `y: 0%` over 220ms (`easeOut`), ensuring exiting and entering glyphs are separated by 100% container height and cleanly clipped by `overflow-hidden`.
+- **Theme Palette & Dark Theme Contrast**:
+  - Four dedicated theme configurations (`celestial-blush`, `lavender-dream`, `rose-quartz`, `midnight-starlight`).
+  - `midnight-starlight` features radiant starlight digits (`#fdf9ff`), amber labels (`text-amber-300`), and gold top glow, achieving WCAG AAA contrast against dark `#1c142d` background.
+- **Lifecycle & Accessibility**:
+  - Single interval timer per component.
+  - `visibilitychange` listener immediately updates `now = Date.now()` when the tab regains focus from background/sleep.
+  - Screen reader announcements (`<div className="sr-only" aria-live="polite">`) update on state changes, avoiding 1-second speech spam.
+  - Reduced-motion preferences (`useReducedMotion`) disable vertical translations, providing clean opacity fades without physical motion.

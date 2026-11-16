@@ -18,8 +18,8 @@ flowchart LR
     P33 --> P41["Phase 4.1: Interactive Love Letter Experience (Done)"]
     P41 --> P42["Phase 4.2: Birthday Audio Experience (Done)"]
     P42 --> P421["Critical Bugfix: Media Integrity & Editor Persistence (Done)"]
-    P421 --> P43["Phase 4.3: Countdown Celebration & Interactive Polish (Next)"]
-    P43 --> P5["Phase 5: Cloud Deployment & QA"]
+    P421 --> P43["Phase 4.3: Countdown Celebration & Interactive Polish (Done)"]
+    P43 --> P5["Phase 5: Cloud Deployment & QA (Next)"]
 ```
 
 ---
@@ -226,42 +226,43 @@ During live verification of existing universes, creators encountered an unexpect
 
 ---
 
-### Phase 4.3: Countdown Celebration & Interactive Polish (Planned — Ready to Resume ✅)
-> [!NOTE]
-> Critical media data-integrity, photo/audio isolation, and editor reload persistence have been fully resolved, tested, and verified in production. Phase 4.3 is now unblocked and ready for implementation.
+### Phase 4.3: Countdown Celebration & Interactive Polish (Completed ✅)
 
-#### Approved Product Decisions (Task 1: Countdown Engine)
-1. **Decision A — Stored Recipient Timezone (Option 3)**:
-   - Add a `recipient_timezone` field to the `Universe` model storing canonical IANA timezone identifiers (e.g. `Asia/Kolkata`, `America/New_York`, `UTC`).
-   - Add explicit timezone picker to Creation Studio Step 2, defaulting intelligently to the creator's detected local timezone (`Intl.DateTimeFormat().resolvedOptions().timeZone`).
-   - Preserve existing universes via a forward-only database migration assigning a documented fallback timezone (`UTC` or detected region based on historical data audit).
-   - Recipient public countdown evaluates against the recipient's timezone so that midnight strikes accurately in their local world, displaying the timezone badge clearly on the public page.
-2. **Decision B — Passed Birthday Annual Recurrence (Option 1)**:
-   - If the birthday has already passed in the current calendar year, the countdown engine automatically computes the next annual birthday date and counts down to it, displaying the upcoming target date.
-3. **Decision C — February 29 Leap Day Observance (Option 1)**:
-   - In non-leap years, February 29 birthdays are celebrated on March 1 (the astronomical day immediately following February 28).
-
-#### Phase 4.3 Task Breakdown
-- [ ] **Task 1: Birthday Countdown Engine**:
-  - [ ] Forward-only Alembic migration adding `recipient_timezone` to `universes`.
-  - [ ] Backend schema updates in `UniverseBase`, `UniverseCreate`, `UniverseUpdate`, `UniverseResponse`.
-  - [ ] Creation Studio Step 2 timezone selection with creator-local prefill.
-  - [ ] Real-time `countdownEngine.js` with IANA timezone calculations, annual recurrence rollover, and Feb 29 -> March 1 logic.
-  - [ ] Theme-aware `countdown` tokens across all 4 themes in `themes.js`.
-  - [ ] Accessible, reduced-motion-friendly `Countdown.jsx` component.
-  - [ ] Comprehensive unit tests for timezone arithmetic, leap years, and annual rollovers.
-- [ ] **Task 2: Live Countdown Zero-Hour Celebration Mode**:
-  - [ ] Zero-hour midnight transition detection.
-  - [ ] Midnight celestial celebration mode, fireworks, and confetti bursts.
-- [ ] **Task 3: Interactive Polish & Photo Memory Constellation**:
-  - [ ] Interactive wishes / love notes guestbook (optional creator toggle).
-  - [ ] Photo memory constellation enhancement.
+#### Implementation Summary
+- [x] **Task 1: Birthday Calendar Date & Recipient Timezone Architecture (`629a6e9`)**:
+  - Replaced timezone-sensitive timestamp with SQL `DATE` representation for `birthday_date`.
+  - Added `recipient_timezone` string storing canonical IANA timezone identifiers (e.g. `Asia/Kolkata`).
+  - Executed forward-only Alembic migration `e3d8f1a7b9c2` on Neon PostgreSQL.
+  - Updated Pydantic v2 schemas with backward-compatibility for historical ISO strings.
+  - Verified preservation of all 8 existing Kuheli universes on Neon PostgreSQL.
+- [x] **Task 2: Creation Studio Recipient Timezone UI & Persistence (`e678f16`)**:
+  - Built `TimezoneSelect.jsx` and `timezoneUtils.js` with auto-detection via `Intl.DateTimeFormat().resolvedOptions().timeZone`.
+  - Searchable dropdown supporting cities, regions, UTC offsets, and popular aliases.
+  - Supported persistence across device history (`alu_device_history`) and studio draft state (`alu_studio_draft`).
+- [x] **Task 3: Countdown Calculation Engine & Birthday State Correction (`52cc021`)**:
+  - Authored pure calculation engine (`frontend/src/utils/countdownEngine.js`) implementing `calculateBirthdayCountdown`.
+  - Resolved historical birthday bug (e.g., Feb 10, 1972 on Nov 16, 2026 correctly evaluates as upcoming to Feb 10, 2027).
+  - Handles annual recurrence rollover, Feb 29 leap-day rule (March 1 in non-leap years), DST transitions, and visitor-independent calculations.
+  - Authored 16 unit tests in `frontend/tests/countdownEngine.test.js`.
+- [x] **Task 4: Public Birthday Page: Live Themed Countdown Experience (`158f5c5`)**:
+  - Built 3-state recipient countdown in `Countdown.jsx`:
+    - **State A (Upcoming)**: 4 themed cards (`DAYS`, `HOURS`, `MINUTES`, `SECONDS`), timezone badge, anticipatory greeting.
+    - **State B (Today)**: Joyful celebration card, remaining birthday hours, theme-adaptive `<BirthdayConfetti />` with 7s auto-cleanup, no negative countdown.
+    - **State C (Invalid)**: Graceful non-crashing fallback card.
+  - Dedicated visual themes across all 4 palettes with luminous starlight digits (`#fdf9ff`) on `midnight-starlight`.
+  - Single interval timer lifecycle with `visibilitychange` focus synchronization and polite screen-reader announcements.
+- [x] **Milestone Polish & Acceptance: Countdown Digit Transition Refinement (`a6fb09d`)**:
+  - Replaced overlapping `mode="popLayout"` with absolute slot containment (`absolute inset-0 flex items-center justify-center`).
+  - Fixed-height slot (`h-10 sm:h-14 w-full overflow-hidden select-none`) ensures exiting numbers roll up to `-100%` and entering numbers roll in from `+100%` over 220ms without ghost overlap.
+  - Integrated Framer Motion `useReducedMotion()` to safely disable translations when motion reduction is requested.
+  - Expanded frontend test suite to 44 automated tests in `countdownUI.test.js` and `countdownEngine.test.js`.
+  - Verified zero errors on ESLint, clean production Vite build, and 10/10 backend regression tests passing.
 
 ---
 
-### Phase 5: Cloud Deployment, Monitoring & SEO
+### Phase 5: Cloud Deployment, Monitoring & SEO (Next 🚀)
 - [ ] Deploy frontend to Vercel with custom domain and OpenGraph previews.
 - [ ] Deploy backend to Render with Uvicorn production worker pool.
-- [ ] Configure Supabase production connection pooling (PgBouncer).
+- [ ] Configure Neon PostgreSQL production connection pooling.
 - [ ] End-to-end security audit and rate-limiting on creation endpoints.
 - [ ] Final visual regression and cross-device QA testing.
