@@ -1,22 +1,31 @@
 # A Little Universe — Phase 5 REST API Specification
 ## OpenAPI Contracts, Authentication Boundaries & Payload Schemas
+### Document Version: 5.0.1 (Architecture Correction & Production Readiness Review)
 
 ---
 
 ## 1. API Architecture & Standards
 
-All Phase 5 endpoints comply with the following architectural standards:
-1. **URI Versioning**: Prefixed under `/api/v1/universes/{slug}/...` to preserve backward compatibility.
-2. **Strict Authorization Separation**:
-   - **Public Endpoints**: Open access; payload serialization strictly omits private PII (contributor phone numbers, recipient phone numbers, verification hashes).
-   - **Contributor Scoped Endpoints**: Authorized via temporary `X-Submission-Token` issued upon initial draft creation.
-   - **Creator Moderation Endpoints**: Secured exclusively via `X-Edit-Token` or `Authorization: Bearer <token>` in HTTP request headers. Query tokens are strictly rejected with HTTP 401.
-3. **Payload Sanitization**: Automatic HTML/script tag stripping on all text fields (`message`, `display_name`).
-4. **Idempotency**: All mutation endpoints accept optional `X-Idempotency-Key` headers to guard against network retries.
+All Phase 5 endpoints adhere to the following strict architectural principles:
+1. **URI Versioning & Prefixes**: All public and contributor endpoints are mounted under `/api/v1/universes/{slug}/...`. Webhooks are mounted under `/api/v1/webhooks/...`.
+2. **Reconciled Endpoint Catalog**: The Phase 5 specification defines exactly **20 distinct endpoint contracts** across 6 functional domains:
+   - Category A: Public Collaborative Wishes & Contributor Lifecycle (6 endpoints)
+   - Category B: Contributor Phone Verification & OTP Security (2 endpoints)
+   - Category C: Wish Media Attachments (3 endpoints)
+   - Category D: Creator Moderation & Administration (4 endpoints)
+   - Category E: Recipient Delivery Configuration & Consent (3 endpoints)
+   - Category F: Meta WhatsApp Cloud API Webhooks (2 endpoints)
+3. **Authentication Boundaries & Token Security**:
+   - **Public Endpoints**: Open access; responses strictly omit all PII (contributor phone numbers, recipient phone numbers, verification hashes).
+   - **Contributor Scoped Endpoints**: Secured via an ephemeral UUIDv4 draft token passed in the `X-Wish-Draft-Token` request header. **Tokens are never accepted via URL query parameters**.
+   - **Creator Moderation Endpoints**: Secured exclusively via the universe creator edit token passed in the `X-Edit-Token` or `Authorization: Bearer <token>` header. Query string tokens are rejected with HTTP 401.
+   - **Webhook Endpoints**: Meta incoming webhooks are validated via `X-Hub-Signature-256` HMAC-SHA256 signature verification using the Meta App Secret.
+4. **Input Sanitization & Validation**: Text fields (`message`, `display_name`) are sanitized using Bleach to strip all HTML/script tags before storage. Limits: `message` (2 to 1000 characters), `display_name` (1 to 100 characters).
+5. **No Secret Leaks in Logging**: Custom middleware automatically masks `X-Wish-Draft-Token`, `X-Edit-Token`, `verification_code`, and phone numbers in all access and application logs.
 
 ---
 
-## 2. Public Collaborative Wishes Endpoints
+## 2. Category A: Public Collaborative Wishes & Contributor Lifecycle (6 Endpoints)
 
 ### 2.1. List Approved Wishes (Public Wall)
 Retrieves a paginated list of approved and verified community birthday wishes for a universe.
@@ -39,239 +48,323 @@ Retrieves a paginated list of approved and verified community birthday wishes fo
   "items": [
     {
       "id": "7b8f9e01-1234-4a56-b789-0123456789ab",
-      "message": "Happy Birthday Kuheli! Thank you for always bringing so much warmth and light into our lives. May this year bring you everything your heart desires! ✨",
+      "message": "Happy Birthday Kuheli! Thank you for always bringing warmth and light into our lives.",
       "display_name": "Rohan Sharma",
       "is_anonymous": false,
-      "avatar_fallback": "RS",
-      "published_at": "2027-11-16T00:05:22Z",
-      "created_at": "2027-11-15T18:45:10Z",
+      "created_at": "2026-11-16T10:30:00Z",
       "media": [
         {
-          "id": "c1d2e3f4-5678-490a-bcde-f12345678901",
+          "id": "8c9a0b12-3456-789a-bcde-f0123456789a",
           "media_type": "photo",
-          "secure_url": "https://res.cloudinary.com/kq78b3j1/image/upload/v1794773079/universes/kuheli-02c7/wishes/7b8f/photo_1.jpg",
-          "width": 1200,
-          "height": 900,
-          "format": "jpg",
+          "url": "https://res.cloudinary.com/little-universe/image/upload/v1/universes/kuheli-birthday-02c7/wishes/7b8f9e01/media/photo_1.jpg",
           "display_order": 0
-        },
-        {
-          "id": "d2e3f4a5-6789-401b-cdef-012345678902",
-          "media_type": "audio",
-          "secure_url": "https://res.cloudinary.com/kq78b3j1/video/upload/v1794773082/universes/kuheli-02c7/wishes/7b8f/audio_voice.mp3",
-          "duration": 42.5,
-          "format": "mp3",
-          "display_order": 1
         }
       ]
     },
     {
-      "id": "8c9a0b12-2345-4b67-c890-1234567890bc",
-      "message": "Wishing you the happiest of birthdays! Your kindness and joy are truly unforgettable. Have the most magical day!",
-      "display_name": "A Dear Friend",
+      "id": "9d0e1f23-4567-89ab-cdef-0123456789bc",
+      "message": "Wishing you the happiest birthday ever! Always stay kind and radiant.",
+      "display_name": "A Kind Soul",
       "is_anonymous": true,
-      "avatar_fallback": "✨",
-      "published_at": "2027-11-16T00:12:00Z",
-      "created_at": "2027-11-15T21:10:00Z",
+      "created_at": "2026-11-16T11:15:00Z",
       "media": []
     }
   ],
-  "next_cursor": "MjAyNy0xMS0xNVQyMToxMDowMFo6OGM5YTBiMTItMjM0NS00YjY3LWM4OTAtMTIzNDU2Nzg5MGJj",
-  "has_more": true,
-  "total_count": 28
+  "next_cursor": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMS0xNlQxMToxNTowMFoiLCJpZCI6IjlkMGUxZjIzIn0=",
+  "has_more": false,
+  "total_count": 2
 }
 ```
-
-> **Zero PII Leakage Guarantee**: Note that `phone_number`, `contact_id`, `raw_name`, and `verification_status` fields are completely excluded from the schema.
 
 ---
 
 ### 2.2. Submit a Birthday Wish (Draft Creation)
-Initiates a new wish submission. Creates a draft wish and returns a scoped submission token.
+Creates a new draft wish. Returns a cryptographically random UUIDv4 `draft_token` in the response payload.
 
 - **HTTP Method**: `POST`
 - **Path**: `/api/v1/universes/{slug}/wishes`
-- **Authentication**: None
-- **Rate Limit**: 5 submissions / hour per IP; 1 submission / 120s per phone number
+- **Authentication**: None (Public)
+- **Rate Limit**: 5 submissions / hour per IP
 
 #### Request Body:
 ```json
 {
-  "message": "Happy Birthday Kuheli! You are a truly wonderful soul. Here are some memories from our trip!",
+  "message": "Happy Birthday Kuheli! Wishing you joy and endless adventures in your new year.",
+  "display_name": "Rohan Sharma",
+  "is_anonymous": false
+}
+```
+
+#### Response `201 Created`:
+```json
+{
+  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab",
+  "draft_token": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "publication_status": "draft",
+  "verification_status": "unverified",
+  "message": "Happy Birthday Kuheli! Wishing you joy and endless adventures in your new year.",
   "display_name": "Rohan Sharma",
   "is_anonymous": false,
+  "created_at": "2026-11-16T10:30:00Z"
+}
+```
+
+---
+
+### 2.3. Get Single Public Wish
+Retrieves details for a single wish. Returns approved wishes to anyone; returns draft wishes only if authorized with `X-Wish-Draft-Token`.
+
+- **HTTP Method**: `GET`
+- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}`
+- **Authentication**: Optional (`X-Wish-Draft-Token`)
+- **Rate Limit**: 60 requests / minute per IP
+
+#### Response `200 OK`:
+```json
+{
+  "id": "7b8f9e01-1234-4a56-b789-0123456789ab",
+  "message": "Happy Birthday Kuheli! Wishing you joy and endless adventures in your new year.",
+  "display_name": "Rohan Sharma",
+  "is_anonymous": false,
+  "publication_status": "published",
+  "created_at": "2026-11-16T10:30:00Z",
+  "media": []
+}
+```
+
+---
+
+### 2.4. Update Wish Draft
+Allows contributor to update their wish draft prior to creator publication.
+
+- **HTTP Method**: `PATCH`
+- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
+- **Rate Limit**: 20 requests / hour per IP
+
+#### Request Body:
+```json
+{
+  "message": "Happy Birthday Kuheli! Wishing you laughter, joy, and endless adventures.",
+  "display_name": "Rohan Sharma (College)",
+  "is_anonymous": false
+}
+```
+
+#### Response `200 OK`:
+```json
+{
+  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab",
+  "publication_status": "draft",
+  "message": "Happy Birthday Kuheli! Wishing you laughter, joy, and endless adventures.",
+  "display_name": "Rohan Sharma (College)",
+  "is_anonymous": false,
+  "updated_at": "2026-11-16T10:35:00Z"
+}
+```
+
+---
+
+### 2.5. Delete Wish Draft
+Allows contributor to permanently delete their draft wish.
+
+- **HTTP Method**: `DELETE`
+- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
+
+#### Response `200 OK`:
+```json
+{
+  "status": "deleted",
+  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab"
+}
+```
+
+---
+
+### 2.6. Publish Wish (Transition to Review Queue)
+Finalizes the wish and transitions it from `draft` to `pending_approval` (or `published` if auto-moderation is active). Requires phone verification to have completed.
+
+- **HTTP Method**: `POST`
+- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/publish`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
+
+#### Response `200 OK`:
+```json
+{
+  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab",
+  "publication_status": "pending_approval",
+  "message": "Your wish has been submitted for creator review."
+}
+```
+
+---
+
+## 3. Category B: Contributor Phone Verification & OTP Security (2 Endpoints)
+
+### 3.1. Request Phone Verification OTP
+Submits contributor phone number and triggers dispatch of a 6-digit verification code.
+
+- **HTTP Method**: `POST`
+- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/request-otp`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
+- **Rate Limit**: Max 1 request / 60 seconds per phone number; max 5 requests / 24 hours per IP
+
+#### Request Body:
+```json
+{
   "country_code": "+91",
   "phone_number": "9876543210"
 }
 ```
 
-#### Field Validation Rules:
-- `message`: Required, string, 2 to 1,000 characters. Stripped of HTML tags.
-- `is_anonymous`: Required, boolean.
-- `display_name`: Required if `is_anonymous` is false (max 60 characters). If `is_anonymous` is true, ignored and stored as `null`.
-- `country_code`: Required, string (e.g. `"+91"`, `"+1"`, `"+44"`).
-- `phone_number`: Required, valid national or E.164 number format.
-
-#### Response `201 Created`:
+#### Response `200 OK`:
 ```json
 {
-  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab",
-  "status": "pending_verification",
-  "submission_token": "sub_tok_8f9a2b3c4d5e6f7a8b9c0d1e2f3a4b5c",
-  "verification_required": true,
-  "message": "Wish created in draft status. Please verify your phone number via the OTP sent to your WhatsApp/SMS.",
-  "otp_expires_in_seconds": 300
+  "status": "otp_sent",
+  "expires_in_seconds": 300,
+  "channel": "sms"
 }
 ```
 
 ---
 
-### 2.3. Verify Contributor Phone Number (Submit OTP)
-Submits the OTP code received by the contributor to unlock their wish for moderation.
+### 3.2. Verify Phone Verification OTP
+Verifies the 6-digit code against the stored keyed HMAC hash.
 
 - **HTTP Method**: `POST`
-- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/verify-phone`
-- **Headers**: `X-Submission-Token: sub_tok_...`
-- **Rate Limit**: 3 attempts per OTP token; 60-second cooldown on resends
+- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/verify-otp`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
+- **Rate Limit**: Max 3 verification attempts per OTP code
 
 #### Request Body:
 ```json
 {
-  "otp_code": "481920"
+  "code": "592814"
 }
 ```
 
 #### Response `200 OK`:
 ```json
 {
-  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab",
-  "status": "pending_approval",
-  "message": "Phone number successfully verified. Your wish has been submitted for creator approval."
+  "status": "verified",
+  "verification_status": "verified",
+  "verified_at": "2026-11-16T10:32:00Z"
 }
 ```
 
-#### Error Response `400 Bad Request`:
+#### Error Response `400 Bad Request` (Invalid Code):
 ```json
 {
-  "detail": "Invalid verification code. 2 attempts remaining."
+  "error": "invalid_code",
+  "message": "The verification code is incorrect. 2 attempts remaining.",
+  "attempts_remaining": 2
+}
+```
+
+#### Error Response `403 Forbidden` (Lockout):
+```json
+{
+  "error": "verification_locked",
+  "message": "Maximum verification attempts exceeded. Please try again in 60 minutes."
 }
 ```
 
 ---
 
-### 2.4. Report a Wish (Public Moderation Flag)
-Allows public visitors to report an abusive, offensive, or inappropriate wish.
+## 4. Category C: Wish Media Attachments (3 Endpoints)
 
-- **HTTP Method**: `POST`
-- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/report`
-- **Authentication**: None
-- **Rate Limit**: 5 reports / hour per IP
-
-#### Request Body:
-```json
-{
-  "reason": "offensive",
-  "details": "This message contains inappropriate personal language."
-}
-```
-
-#### Response `200 OK`:
-```json
-{
-  "report_id": "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d",
-  "message": "Thank you for bringing this to our attention. The creator and moderators have been alerted."
-}
-```
-
----
-
-## 3. Wish Media Upload Endpoints
-
-### 3.1. Request Signed Media Upload Authorization
-Generates signed parameters for uploading a photo or voice note directly to Cloudinary.
+### 4.1. Request Signed Upload Authorization
+Generates signed parameters for direct-to-Cloudinary asset uploads.
 
 - **HTTP Method**: `POST`
 - **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/media/signature`
-- **Headers**: `X-Submission-Token: sub_tok_...`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
+- **Rate Limit**: 10 requests / minute per IP
 
 #### Request Body:
 ```json
 {
   "media_type": "photo",
-  "mime_type": "image/jpeg",
-  "file_size_bytes": 2450890
+  "file_size_bytes": 1048576,
+  "mime_type": "image/jpeg"
 }
 ```
-
-#### Validation Rules:
-- `media_type`: `'photo'` or `'audio'`.
-- `mime_type`:
-  - Photos: `'image/jpeg'`, `'image/png'`, `'image/webp'`.
-  - Audio: `'audio/mpeg'`, `'audio/mp3'`, `'audio/wav'`, `'audio/webm'`, `'audio/mp4'`, `'audio/x-m4a'`.
-- Max limits: Max 3 photos per wish, max 1 audio recording per wish.
 
 #### Response `200 OK`:
 ```json
 {
-  "signature": "8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b",
-  "timestamp": 1794773100,
-  "public_id": "photo_7b8f9e01_1794773100",
-  "folder": "universes/kuheli-02c7/wishes/7b8f9e01-1234-4a56-b789-0123456789ab/media",
+  "upload_url": "https://api.cloudinary.com/v1_1/little-universe/image/upload",
+  "signature": "c8f2b3e4a5d6...",
+  "timestamp": 1794774000,
   "api_key": "123456789012345",
-  "cloud_name": "kq78b3j1",
-  "resource_type": "image",
-  "upload_url": "https://api.cloudinary.com/v1_1/kq78b3j1/image/upload"
+  "folder": "universes/kuheli-birthday-02c7/wishes/7b8f9e01-1234-4a56-b789-0123456789ab/media"
 }
 ```
 
 ---
 
-### 3.2. Verify Uploaded Wish Media
-Verifies the Cloudinary asset server-to-server and links it to the wish.
+### 4.2. Verify & Attach Uploaded Media
+Confirms that the file was successfully uploaded to Cloudinary and links it to the wish.
 
 - **HTTP Method**: `POST`
 - **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/media/verify`
-- **Headers**: `X-Submission-Token: sub_tok_...`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
 
 #### Request Body:
 ```json
 {
-  "public_id": "universes/kuheli-02c7/wishes/7b8f9e01-1234-4a56-b789-0123456789ab/media/photo_7b8f9e01_1794773100",
+  "public_id": "universes/kuheli-birthday-02c7/wishes/7b8f9e01/media/photo_1",
   "media_type": "photo",
-  "display_order": 0
+  "url": "https://res.cloudinary.com/little-universe/image/upload/v1/universes/kuheli-birthday-02c7/wishes/7b8f9e01/media/photo_1.jpg",
+  "file_size_bytes": 1048576,
+  "duration_seconds": null
 }
 ```
 
 #### Response `201 Created`:
 ```json
 {
-  "id": "c1d2e3f4-5678-490a-bcde-f12345678901",
-  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab",
+  "media_id": "8c9a0b12-3456-789a-bcde-f0123456789a",
   "media_type": "photo",
-  "secure_url": "https://res.cloudinary.com/kq78b3j1/image/upload/v1794773079/universes/kuheli-02c7/wishes/7b8f/photo_1.jpg",
-  "width": 1200,
-  "height": 900,
-  "bytes": 2450890,
-  "format": "jpg",
+  "url": "https://res.cloudinary.com/little-universe/image/upload/v1/universes/kuheli-birthday-02c7/wishes/7b8f9e01/media/photo_1.jpg",
   "display_order": 0
 }
 ```
 
 ---
 
-## 4. Creator Moderation Endpoints
+### 4.3. Delete Wish Media Item
+Removes an attached media item from a draft wish.
 
-### 4.1. List Wishes for Creator Review
-Returns all wishes for a universe, including pending, hidden, and rejected items.
+- **HTTP Method**: `DELETE`
+- **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/media/{media_id}`
+- **Authentication**: Header `X-Wish-Draft-Token: <token>`
+
+#### Response `200 OK`:
+```json
+{
+  "status": "deleted",
+  "media_id": "8c9a0b12-3456-789a-bcde-f0123456789a"
+}
+```
+
+---
+
+## 5. Category D: Creator Moderation & Administration (4 Endpoints)
+
+### 5.1. List Wishes for Creator Review
+Returns all wishes for the universe across all moderation states. For anonymous contributors, contact numbers are 100% redacted.
 
 - **HTTP Method**: `GET`
 - **Path**: `/api/v1/universes/{slug}/creator/wishes`
-- **Headers**: `X-Edit-Token: <secret_creator_token>`
+- **Authentication**: Header `X-Edit-Token: <creator_token>`
 
 #### Query Parameters:
-- `status`: Filter by `'pending_approval'`, `'published'`, `'hidden'`, `'rejected'`, or `'all'` (default).
-- `page`: integer (default 1).
-- `page_size`: integer (default 20, max 100).
+| Parameter | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `status` | string | No | `all` | Filter: `pending_approval`, `published`, `rejected`, `all` |
+| `limit` | integer | No | 50 | Items per page |
 
 #### Response `200 OK`:
 ```json
@@ -279,238 +372,203 @@ Returns all wishes for a universe, including pending, hidden, and rejected items
   "items": [
     {
       "id": "7b8f9e01-1234-4a56-b789-0123456789ab",
-      "message": "Happy Birthday Kuheli! Thank you for always bringing so much warmth and light...",
+      "message": "Happy Birthday Kuheli!",
       "display_name": "Rohan Sharma",
       "is_anonymous": false,
+      "contributor_phone_masked": "+91 ••••• ••210",
       "publication_status": "pending_approval",
       "verification_status": "verified",
-      "created_at": "2027-11-15T18:45:10Z",
-      "media_count": 2,
-      "reports_count": 0,
-      "media": [...]
+      "created_at": "2026-11-16T10:30:00Z",
+      "media": []
+    },
+    {
+      "id": "9d0e1f23-4567-89ab-cdef-0123456789bc",
+      "message": "Wishing you joy and peace.",
+      "display_name": "A Kind Soul",
+      "is_anonymous": true,
+      "contributor_phone_masked": null,
+      "publication_status": "pending_approval",
+      "verification_status": "verified",
+      "created_at": "2026-11-16T11:15:00Z",
+      "media": []
     }
   ],
-  "total_pending": 3,
-  "total_published": 15,
-  "total_hidden": 1
+  "total_count": 2
 }
 ```
 
 ---
 
-### 4.2. Update Wish Moderation Status
-Approve, hide, or reject a submitted wish.
+### 5.2. Update Wish Moderation Status
+Approve, reject, or hide a wish.
 
 - **HTTP Method**: `PATCH`
 - **Path**: `/api/v1/universes/{slug}/creator/wishes/{wish_id}`
-- **Headers**: `X-Edit-Token: <secret_creator_token>`
+- **Authentication**: Header `X-Edit-Token: <creator_token>`
 
 #### Request Body:
 ```json
 {
-  "action": "approve"  // "approve", "hide", "reject"
+  "publication_status": "published"
 }
 ```
 
 #### Response `200 OK`:
 ```json
 {
-  "id": "7b8f9e01-1234-4a56-b789-0123456789ab",
+  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab",
   "publication_status": "published",
-  "published_at": "2027-11-16T00:05:22Z",
-  "message": "Wish has been published to the public universe wall."
+  "published_at": "2026-11-16T10:45:00Z"
 }
 ```
 
 ---
 
-### 4.3. Creator Universe Wish Settings
-Configures publication policies for community wishes.
+### 5.3. Creator Delete Wish
+Permanently deletes a wish and triggers background cleanup of attached Cloudinary media.
 
-- **HTTP Method**: `PUT`
-- **Path**: `/api/v1/universes/{slug}/creator/wishes/settings`
-- **Headers**: `X-Edit-Token: <secret_creator_token>`
-
-#### Request Body:
-```json
-{
-  "wishes_enabled": true,
-  "moderation_policy": "manual_approval", // "manual_approval" or "auto_publish_verified"
-  "allow_anonymous": true,
-  "allow_photos": true,
-  "allow_audio": true
-}
-```
+- **HTTP Method**: `DELETE`
+- **Path**: `/api/v1/universes/{slug}/creator/wishes/{wish_id}`
+- **Authentication**: Header `X-Edit-Token: <creator_token>`
 
 #### Response `200 OK`:
 ```json
 {
-  "status": "success",
-  "settings": {
-    "wishes_enabled": true,
-    "moderation_policy": "manual_approval",
-    "allow_anonymous": true,
-    "allow_photos": true,
-    "allow_audio": true
-  }
+  "status": "deleted",
+  "wish_id": "7b8f9e01-1234-4a56-b789-0123456789ab"
 }
 ```
 
 ---
 
-## 5. Recipient WhatsApp Delivery Endpoints
+### 5.4. Creator Moderation Stats
+Returns summary metrics for the moderation badge in Creation Studio.
 
-### 5.1. Get Notification Settings
-Inspects current recipient WhatsApp delivery configuration and schedule.
+- **HTTP Method**: `GET`
+- **Path**: `/api/v1/universes/{slug}/creator/wishes/stats`
+- **Authentication**: Header `X-Edit-Token: <creator_token>`
+
+#### Response `200 OK`:
+```json
+{
+  "pending_approval": 3,
+  "published": 14,
+  "rejected": 1,
+  "total_wishes": 18
+}
+```
+
+---
+
+## 6. Category E: Recipient Delivery Configuration & Consent (3 Endpoints)
+
+### 6.1. Get Recipient Notification Settings
+Retrieves the automated delivery configuration. Recipient phone is returned masked.
 
 - **HTTP Method**: `GET`
 - **Path**: `/api/v1/universes/{slug}/notification-settings`
-- **Headers**: `X-Edit-Token: <secret_creator_token>`
+- **Authentication**: Header `X-Edit-Token: <creator_token>`
 
 #### Response `200 OK`:
 ```json
 {
-  "is_configured": true,
+  "channel": "whatsapp",
+  "recipient_phone_masked": "+91 ••••• ••670",
   "is_enabled": true,
-  "masked_phone": "+91 ***** 45670",
-  "country_code": "+91",
-  "recipient_timezone": "Asia/Kolkata",
-  "consent_status": "active",
-  "consent_timestamp": "2026-11-16T09:12:00Z",
-  "delivery_schedule": {
-    "target_instant_utc": "2027-11-15T18:30:00Z",
-    "target_local_formatted": "November 16, 2027 at 12:00:00 AM IST",
-    "status": "scheduled",
-    "job_id": "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d"
-  }
+  "opt_out": false,
+  "scheduled_at_utc": "2027-11-15T18:30:00Z",
+  "scheduled_local_time": "2027-11-16 00:00:00 IST",
+  "job_status": "scheduled"
 }
 ```
 
 ---
 
-### 5.2. Configure Recipient Delivery & Affirm Consent
-Configures recipient number and records affirmative consent.
-
-- **HTTP Method**: `PUT`
-- **Path**: `/api/v1/universes/{slug}/notification-settings`
-- **Headers**: `X-Edit-Token: <secret_creator_token>`
-
-#### Request Body:
-```json
-{
-  "country_code": "+91",
-  "recipient_phone": "9812345670",
-  "is_enabled": true,
-  "affirmative_consent": true,
-  "consent_text_version": "v1.0"
-}
-```
-
-#### Validation Rules:
-- `affirmative_consent` must be strictly `true` if `is_enabled` is true. If false, returns `HTTP 422 Unprocessable Entity ("Notification cannot be enabled without affirmative recipient consent")`.
-
-#### Response `200 OK`:
-```json
-{
-  "status": "success",
-  "message": "Recipient delivery configured and scheduled for November 16, 2027 at 12:00 AM IST.",
-  "scheduled_at_utc": "2027-11-15T18:30:00Z"
-}
-```
-
----
-
-### 5.3. Send Test WhatsApp Notification
-Allows the creator to test the WhatsApp template delivery on their own phone number.
+### 6.2. Configure Recipient Delivery & Affirm Consent
+Schedules midnight WhatsApp delivery and records creator's third-party consent affirmation.
 
 - **HTTP Method**: `POST`
-- **Path**: `/api/v1/universes/{slug}/notifications/test`
-- **Headers**: `X-Edit-Token: <secret_creator_token>`
-- **Rate Limit**: Max 2 test messages / 24 hours per universe
+- **Path**: `/api/v1/universes/{slug}/notification-settings`
+- **Authentication**: Header `X-Edit-Token: <creator_token>`
 
 #### Request Body:
 ```json
 {
-  "test_phone_country_code": "+91",
-  "test_phone_number": "9876543210"
+  "channel": "whatsapp",
+  "country_code": "+91",
+  "phone_number": "9812345670",
+  "affirm_consent": true,
+  "consent_version": "v1.0",
+  "confirm_adult_or_parent": true
 }
 ```
 
 #### Response `200 OK`:
 ```json
 {
-  "status": "test_dispatched",
-  "provider_message_id": "wamid.HBgLMjA2M...",
-  "message": "Test birthday message dispatched to your WhatsApp number."
+  "status": "scheduled",
+  "scheduled_at_utc": "2027-11-15T18:30:00Z",
+  "scheduled_local_time": "2027-11-16 00:00:00 IST",
+  "message": "Automated WhatsApp birthday delivery successfully scheduled for midnight."
 }
 ```
 
 ---
 
-## 6. WhatsApp Cloud API Webhook Contracts
+### 6.3. Cancel Recipient Notification
+Disables automated delivery and revokes scheduled jobs.
 
-### 6.1. Meta Verification Challenge (Hub Challenge)
-Handles initial Meta webhook endpoint verification handshake.
+- **HTTP Method**: `DELETE`
+- **Path**: `/api/v1/universes/{slug}/notification-settings`
+- **Authentication**: Header `X-Edit-Token: <creator_token>`
+
+#### Response `200 OK`:
+```json
+{
+  "status": "cancelled",
+  "message": "Scheduled WhatsApp delivery has been cancelled."
+}
+```
+
+---
+
+## 7. Category F: Meta WhatsApp Cloud API Webhooks (2 Endpoints)
+
+### 7.1. Meta Verification Challenge (Hub Challenge)
+Responds to Meta's initial webhook registration handshake.
 
 - **HTTP Method**: `GET`
 - **Path**: `/api/v1/webhooks/whatsapp`
-- **Query Parameters**:
-  - `hub.mode`: `'subscribe'`
-  - `hub.verify_token`: Must match backend `WHATSAPP_WEBHOOK_VERIFY_TOKEN`
-  - `hub.challenge`: Echo challenge integer
+- **Authentication**: Meta Query Parameters (`hub.verify_token`)
 
-#### Response `200 OK`:
-Returns raw text containing `hub.challenge`.
+#### Query Parameters:
+- `hub.mode`: `"subscribe"`
+- `hub.challenge`: Random challenge integer from Meta
+- `hub.verify_token`: Must match configured `WHATSAPP_WEBHOOK_VERIFY_TOKEN`
+
+#### Response: Plain text integer `hub.challenge` (HTTP 200).
 
 ---
 
-### 6.2. Status Callback Webhook
-Receives real-time delivery and read receipts from Meta.
+### 7.2. Inbound Webhook Event Processor
+Ingests message status updates (`sent`, `delivered`, `read`, `failed`) and processes recipient opt-out keywords (`STOP`, `UNSUBSCRIBE`).
 
 - **HTTP Method**: `POST`
 - **Path**: `/api/v1/webhooks/whatsapp`
-- **Headers**: `X-Hub-Signature-256: sha256=...` (Verified using `WHATSAPP_APP_SECRET`)
+- **Authentication**: Header `X-Hub-Signature-256: sha256=<hmac>` (Validated with `META_APP_SECRET`)
 
-#### Incoming Webhook Payload (Meta Cloud API):
-```json
-{
-  "object": "whatsapp_business_account",
-  "entry": [
-    {
-      "id": "104928374920192",
-      "changes": [
-        {
-          "value": {
-            "messaging_product": "whatsapp",
-            "metadata": {
-              "display_phone_number": "+16505551234",
-              "phone_number_id": "102938475610293"
-            },
-            "statuses": [
-              {
-                "id": "wamid.HBgLMjA2M...",
-                "status": "delivered",
-                "timestamp": "1794773120",
-                "recipient_id": "919812345670",
-                "conversation": {
-                  "id": "5f6e7d8c9b0a1b2c",
-                  "origin": {
-                    "type": "utility"
-                  }
-                }
-              }
-            ]
-          },
-          "field": "messages"
-        }
-      ]
-    }
-  ]
-}
-```
+#### Processing Logic:
+1. Validates `X-Hub-Signature-256` HMAC against raw request body bytes.
+2. If inbound text message contains `STOP` or `UNSUBSCRIBE`:
+   - Matches recipient phone number hash.
+   - Updates `recipient_notification_settings.opt_out = true`.
+   - Cancels all active scheduled jobs for that recipient.
+3. If inbound status event (`statuses` payload):
+   - Extracts `wamid`, status (`sent`, `delivered`, `read`, `failed`), and timestamp.
+   - Reconciles matching `notification_jobs` row (including jobs in `ambiguous_timeout`).
+   - Appends audit entry into `notification_delivery_logs`.
 
-#### Webhook Handler Actions:
-1. Validates `X-Hub-Signature-256` HMAC-SHA256 signature against raw request bytes.
-2. Extracts `statuses[0].id` (`provider_message_id`) and status (`sent`, `delivered`, `read`, `failed`).
-3. Updates `notification_delivery_logs` and `notification_jobs` in Neon PostgreSQL.
-4. Returns HTTP 200 OK within 2,000ms to prevent Meta retry backoffs.
+#### Response: `HTTP 200 OK` (Always returned immediately to Meta).
+
+---
+*End of Phase 5 REST API Specification*

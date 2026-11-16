@@ -1,113 +1,137 @@
 # A Little Universe — Phase 5 Security & Privacy Architecture
 ## Threat Modeling, Cryptographic Controls & DPDP Act 2023 Compliance
+### Document Version: 5.0.1 (Architecture Correction & Production Readiness Review)
 
 ---
 
 ## 1. Comprehensive Threat Model & Defense-in-Depth Matrix
 
-The introduction of collaborative public wish submissions and automated external messaging significantly expands the platform's attack surface. The matrix below outlines identified threat vectors and their architectural mitigations:
+To protect user trust and ensure strict compliance with modern privacy regulations, Phase 5 addresses potential attack vectors across the entire collaboration lifecycle:
 
-| Threat Vector | Severity | Vulnerability Description | Mitigation Strategy | Implementation Phase |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Public Endpoint Spam & Flooding** | High | Bots or malicious actors flooding `/wishes` with thousands of junk entries to exhaust DB storage or deface the page. | • Per-IP sliding-window rate limiting (slowapi / Redis).<br/>• Cloudflare Turnstile bot detection on composer submission.<br/>• Duplicate payload rejection within 120s.<br/>• Default `manual_approval` moderation gate. | Phase 5.1 |
-| **2. Fake Phone Numbers & Ghost Submissions** | High | Spammers submitting arbitrary fake mobile numbers to bypass identity verification. | • Mandatory international E.164 phone validation via `phonenumbers` library.<br/>• Mandatory OTP verification before wishes unlock for creator review.<br/>• Burner number / VoIP blocklist checks. | Phase 5.1 & 5.4 |
-| **3. OTP Toll Fraud & SMS Bombing** | Critical | Attackers using the OTP endpoint to drain platform messaging credits or harass victims with verification SMS. | • Max 1 OTP dispatch per 60 seconds per phone number.<br/>• Max 5 OTP requests per 24 hours per IP address.<br/>• 3-attempt brute-force lockout per OTP token.<br/>• Preference for WhatsApp OTP over costly international SMS. | Phase 5.4 |
-| **4. Malicious File Uploads & Executable Injection** | Critical | Attackers uploading web shells, `.php`, `.sh`, or malicious SVG files disguised as JPEG images. | • Server-side signed upload signatures locked to explicit Cloudinary formats.<br/>• Strict MIME-type whitelist: `image/jpeg`, `image/png`, `image/webp`, `audio/mpeg`.<br/>• SVGs strictly prohibited.<br/>• Cloudinary Admin API server-to-server asset verification prior to DB linking. | Phase 5.2 |
-| **5. Oversized Media & Storage Exhaustion** | Medium | Users uploading 100 MB files to consume Cloudinary bandwidth and quotas. | • Client-side Canvas downscaling prior to upload.<br/>• Cloudinary signature enforces strict byte limits: Photos max 10 MB, Audio max 15 MB.<br/>• Max 3 photos and 1 audio per wish. | Phase 5.2 |
-| **6. MIME Spoofing & Header Tampering** | Medium | Changing file extension from `.exe` to `.jpg` to bypass client checks. | • Cloudinary automatically performs deep byte magic-number inspection upon ingress and rejects disguised binaries.<br/>• Backend verifies `resource_type` and `format` match expectations. | Phase 5.2 |
-| **7. Cloudinary Public ID Tampering** | High | Attacker specifying another universe's folder in upload params to overwrite existing photos. | • Backend strictly controls and signs `folder` and `public_id`.<br/>• Scoped paths: `universes/{id}/wishes/{wish_id}/media/`.<br/>• Cloudinary secret is never shared with client. | Phase 5.2 |
-| **8. Cross-Universe Media Contamination** | Critical | Contributor photo inadvertently linking into creator's 11-photo gallery or soundtrack. | • Distinct database tables: `wish_media` vs `universe_media`.<br/>• Endpoint isolation: `/media` endpoints reject wish IDs; `/wishes/media` endpoints reject universe photo IDs. | Phase 5.2 |
-| **9. Anonymous Identity Disclosure** | Critical | Accidental exposure of an anonymous contributor's real name or phone number in API responses or HTML sources. | • Database separates `display_name = NULL` from contact table.<br/>• Dedicated Pydantic response models (`WishPublicResponse`) that completely exclude phone number and contact foreign key fields.<br/>• Zero-PII serialization tests. | Phase 5.1 |
-| **10. Phone Number Scraping & Harvesting** | Critical | Competitors or spammers scraping contact numbers from public pages to build spam lists. | • Contributor phone numbers are **never returned** by any public endpoint under any circumstances.<br/>• Creator moderation endpoints display only masked digits (`+91 ***** 12345`) for named contributors, and strictly hide numbers for anonymous contributors. | Phase 5.1 & 5.3 |
-| **11. WhatsApp Notification Spam & Harassment** | Critical | Malicious creators inputting stranger's numbers to send unsolicited midnight birthday links. | • Mandatory affirmative consent checkbox with legal audit record (`notification_consents`).<br/>• Recipient opt-out mechanism (`STOP` keyword handler via webhook).<br/>• Pre-approved Meta Utility template language strictly enforced. | Phase 5.4 & 5.6 |
-| **12. Duplicate Notifications on Worker Restarts** | High | Background worker crashing and re-sending birthday WhatsApp messages multiple times. | • UUID `idempotency_key` per annual birthday cycle.<br/>• Database row-level locking (`SELECT FOR UPDATE`) on job execution.<br/>• Atomic transition from `scheduled` to `processing`. | Phase 5.6 |
-| **13. Webhook Spoofing & Replay Attacks** | High | Attackers faking WhatsApp delivery receipts to manipulate audit logs. | • Mandatory `X-Hub-Signature-256` HMAC validation against raw request body using `WHATSAPP_APP_SECRET`.<br/>• Timestamp freshness check within 300 seconds to prevent replay. | Phase 5.6 |
-| **14. Stored XSS in Messages & Display Names** | High | Injecting `<script>alert(1)</script>` or malicious iframe payloads in birthday wishes. | • Automatic Pydantic validator stripping all HTML tags.<br/>• React JSX automatic contextual escaping on public wall.<br/>• Content-Security-Policy (CSP) headers restricting script execution. | Phase 5.1 |
-| **15. SQL Injection across Cursors & Filters** | High | Tampering with pagination cursors to execute SQL injection on PostgreSQL. | • Strict SQLAlchemy 2.0 parameterized queries.<br/>• Base64 cursors parse strictly into ISO-8601 timestamp and UUIDv4 types; non-conforming inputs abort with HTTP 400. | Phase 5.1 |
-| **16. Insecure Direct Object References (IDOR)** | Medium | Contributor attempting to delete or edit someone else's wish. | • Scoped submission tokens (`X-Submission-Token`) bound strictly to `wish_id`.<br/>• Creator moderation actions require `X-Edit-Token` matching `universe.id`. | Phase 5.1 & 5.3 |
+| Threat Vector | Severity | Attack Mechanism | Architectural Countermeasure |
+| :--- | :--- | :--- | :--- |
+| **Phone Number PII Leak** | **Critical** | Database breach or SQL injection exposing unencrypted contributor or recipient phone numbers. | **AES-256-GCM** encryption at rest; **HMAC-SHA256 blind indexing** for searchability; dedicated application secrets isolated from database. |
+| **OTP Brute-Force & Enumeration** | **Critical** | Attacker iterates through 6-digit codes ($10^6$ combinations) to verify fraudulent submissions. | **Per-record 16-byte random salt** + **Keyed HMAC-SHA256** storage; strict 3-attempt limit triggering 60-minute lockout; 5-minute TTL; IP & phone rate limits. |
+| **Offline Hash Cracking** | **High** | Attacker with read access to DB attempts rainbow table / dictionary attack on 6-digit OTP hashes. | **Keyed HMAC-SHA256 (`OTP_SECRET_KEY`)** prevents offline cracking even if DB is compromised, because the secret key resides outside the database. |
+| **Anonymous Deanonymization** | **High** | Creator inspects masked phone digits or API payloads to deduce identity of anonymous contributors within a small social circle. | **100% Redaction**: Anonymous contributor phone numbers are completely omitted from creator and public API responses; zero partial digits rendered. |
+| **Replay Attacks on OTP** | **Medium** | Re-using an intercepted or previously validated OTP code. | Immediate invalidation upon successful verification: `verification_code_hash = NULL`, `verification_salt = NULL`, `verification_expires_at = NULL`. |
+| **Unconsented WhatsApp Spam** | **High** | Creator inputs a stranger's phone number without consent. | Mandatory affirmative third-party consent assertion; template states creator name and purpose; instant recipient opt-out via `STOP` webhook handler. |
+| **Media Cross-Contamination** | **High** | Contributor audio/photo assets pollute creator's 11-photo gallery or soundtrack. | Strict table separation (`wish_media` vs `universe_media`); separate Cloudinary folders; hard-coded query isolation. |
 
 ---
 
-## 2. Cryptographic Architecture & Contact PII Protection
+## 2. Contributor Identity Tiers & Privacy Access Matrix
 
-### 2.1. Dual-Key Encryption & Blind Indexing System
+The system formally defines **three distinct tiers of identity**:
+
+1. **Public Display Identity**: The public representation shown on the public wishes wall (`display_name` if named, romantic celestial pseudonym like *"A Kind Soul"* if anonymous).
+2. **Private Contributor Contact Information**: The phone number collected for anti-abuse and ownership (`phone_number_encrypted` via AES-256-GCM, `phone_number_hash` via HMAC-SHA256 blind index).
+3. **Platform-Only Verification Identity**: Cryptographic verification artifacts (`verification_code_hash`, `verification_salt`, attempt counters, IP hashes, and audit logs).
+
+### Comprehensive Access Control Matrix:
+
+| Identity Attribute | Public Wall Visitors | Birthday Creator (Named Wish) | Birthday Creator (Anonymous Wish) | Recipient | Platform Admin / System |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Display Name** | Visible (`display_name`) | Visible | Celestial Pseudonym (e.g. "A Dear Friend") | Visible | Visible |
+| **Wish Message & Media** | Visible | Visible (in Moderation Hub) | Visible (in Moderation Hub) | Visible | Visible |
+| **Masked Phone Number** | **Hidden (404/Omitted)** | Visible (e.g. `+91 ••••• ••210`) * | **Hidden (100% Redacted)** * | **Hidden** | Encrypted / Blind Index |
+| **Full Phone Number** | **Hidden** | **Hidden** | **Hidden** | **Hidden** | AES-256-GCM Encrypted |
+| **OTP & Verification Data** | **Hidden** | **Hidden** | **Hidden** | **Hidden** | Keyed HMAC (Zero Plaintext) |
+
+*\* Note: Masked phone visibility for named contributors and 100% redaction for anonymous contributors represent the platform's privacy-preserving recommendations and are marked as awaiting creator approval.*
+
+---
+
+## 3. Cryptographic Architecture & Contact PII Protection
+
+### 3.1. Dual-Key Encryption & Blind Indexing System
+
+Phone numbers represent sensitive Personally Identifiable Information (PII). A Little Universe implements a **dual-key cryptographic architecture**:
 
 ```mermaid
 flowchart TD
-    RawPhone["Raw Contributor Phone<br/>(e.g., '+919876543210')"]
+    InputPhone["E.164 Cleaned Phone<br/>'+919876543210'"] --> EncryptPath
+    InputPhone --> HashPath
 
-    subgraph EncryptionEngine["Application Cryptographic Layer"]
-        AES["AES-256-GCM Encryption<br/>Key: FIELD_ENCRYPTION_KEY<br/>Generates unique 12-byte IV per record"]
-        HMAC["HMAC-SHA256 Blind Index<br/>Key: PHONE_BLIND_INDEX_KEY<br/>Deterministic 64-character hex hash"]
+    subgraph EncryptPath["Path 1: Reversible Encryption at Rest"]
+        GenIV["Generate Unique 96-bit IV (Nonce)"]
+        AES["AES-256-GCM Cipher<br/>Key: PII_ENCRYPTION_KEY"]
+        Ciphertext["phone_number_encrypted<br/>(Base64 IV + Ciphertext + Tag)"]
+        GenIV --> AES
+        AES --> Ciphertext
     end
 
-    subgraph DatabaseTier["Neon PostgreSQL (contributor_contacts)"]
-        EncCol[("phone_number_encrypted<br/>Base64(IV + Ciphertext + Tag)")]
-        HashCol[("phone_number_hash<br/>Indexed Column for Exact Lookups")]
+    subgraph HashPath["Path 2: Irreversible Blind Index for Search"]
+        HMAC["Keyed HMAC-SHA256<br/>Key: BLIND_INDEX_SECRET_KEY"]
+        BlindIndex["phone_number_hash<br/>(64-char Hex Hash)"]
+        HMAC --> BlindIndex
     end
 
-    RawPhone --> AES --> EncCol
-    RawPhone --> HMAC --> HashCol
-
-    Query["Lookup by Phone (Rate Limits / Abuse Checks)"] --> HMAC
-    HMAC --> Search["SELECT * FROM contributor_contacts<br/>WHERE phone_number_hash = :hash"]
-    Search --> HashCol
+    Ciphertext --> NeonDB[("Neon PostgreSQL Store")]
+    BlindIndex --> NeonDB
 ```
 
 #### Why Standard SHA-256 is Inadequate:
-Phone numbers have an extremely constrained keyspace ($\sim 10$ digits per country code). An attacker with an unauthorized database dump can pre-compute rainbow tables for all 1 billion Indian phone numbers in under 30 minutes on a commodity GPU.
-
-#### The Architecture Solution:
-1. **`phone_number_encrypted` (AES-256-GCM)**:
-   - Uses authenticated encryption with associated data (AEAD).
-   - Generates a random 96-bit Initialization Vector (IV) for every write.
-   - Even if the identical phone number is stored twice, the ciphertexts are completely distinct.
-2. **`phone_number_hash` (Keyed HMAC-SHA256)**:
-   - Uses a secret blind index key (`PHONE_BLIND_INDEX_KEY`) known only to the backend application server.
-   - Without the secret key, pre-computed rainbow tables are completely useless.
-   - Permits fast, indexed equality queries (`WHERE phone_number_hash = :h`) to enforce rate limits and duplicate prevention.
-
-### 2.2. Zero PII Logging & Secret Masking
-- Application loggers (`logger.info`, `logger.error`) must **never** write unmasked phone numbers, OTP codes, or secret tokens.
-- Automatic log masking utility:
-  ```python
-  def mask_phone_for_logs(phone: str) -> str:
-      if len(phone) < 6:
-          return "***"
-      return f"{phone[:3]}*****{phone[-2:]}"
-  ```
+A standard unsalted `SHA-256(phone)` or unsalted `SHA-256(otp)` is vulnerable to offline rainbow table attacks because the total search space of phone numbers (and especially 6-digit OTPs: $10^6$) is trivial for modern compute. A keyed `HMAC-SHA256` prevents attackers with database access from computing matching hashes without the application's external secret key.
 
 ---
 
-## 3. Contributor Phone Verification Security (OTP Lifecycle)
+## 4. Contributor Phone Verification Security (Keyed HMAC OTP Lifecycle)
+
+### 4.1. Cryptographic OTP Generation & Keyed Storage
+
+1. **Secure Random Generation**:
+   Codes are generated using the operating system's cryptographic random source:
+   ```python
+   import secrets
+   otp_code = f"{secrets.SystemRandom().randint(100000, 999999):06d}"
+   ```
+2. **Per-Record Random Salt**:
+   A 16-byte cryptographic salt is generated for each OTP request:
+   ```python
+   salt = secrets.token_hex(16)
+   ```
+3. **Keyed HMAC Storage**:
+   The verification code is never stored in plaintext or unsalted hash. It is stored as a Keyed HMAC:
+   $$\text{verification\_code\_hash} = \text{HMAC-SHA256}(\text{otp\_code} + \text{salt}, \text{OTP\_SECRET\_KEY})$$
+   Even if the database is completely compromised, an attacker cannot crack the 6-digit code without `OTP_SECRET_KEY`.
+
+### 4.2. OTP Verification State Machine & Throttling Rules
 
 ```mermaid
 flowchart TD
-    Request["Contributor requests OTP"] --> RateCheck{"Rate Limits Passed?<br/>(1/60s phone, 5/24h IP)"}
-    RateCheck -->|No| Reject429["HTTP 429 Too Many Requests"]
-    RateCheck -->|Yes| GenCode["Generate 6-digit Code<br/>secrets.SystemRandom().randint(100000, 999999)"]
+    Request["Contributor Requests OTP"] --> RateLimitCheck{"Rate Limits Passed?<br/>(1/60s phone, 5/24h IP)"}
+    RateLimitCheck -->|No| Reject429["HTTP 429 Too Many Requests"]
+    RateLimitCheck -->|Yes| Gen["Generate 6-digit OTP & 16-byte Salt"]
+    Gen --> Store["Store Keyed HMAC-SHA256 in DB<br/>TTL = 300s (5m), attempts = 0"]
+    Store --> Dispatch["Dispatch via SMS / WhatsApp Provider<br/>(Zero OTP logged)"]
+
+    Dispatch --> InputCode["Contributor submits code"]
+    InputCode --> ExpiryCheck{"Time < 300s?"}
+    ExpiryCheck -->|No| ExpiredErr["HTTP 400: Code expired"]
+    ExpiryCheck -->|Yes| LockoutCheck{"attempts < 3?"}
+    LockoutCheck -->|No| LockoutErr["HTTP 403: 60-minute lockout"]
+    LockoutCheck -->|Yes| HMACCheck{"HMAC-SHA256 Matches?"}
     
-    GenCode --> SaltHash["Hash Code with Per-Record Salt<br/>SHA-256(code + salt)"]
-    SaltHash --> SaveDB["Store verification_code_hash in DB/Redis<br/>TTL = 300 seconds (5 mins)<br/>attempts = 0"]
-    
-    SaveDB --> Send["Dispatch via WhatsApp Cloud API Authentication Template"]
-    
-    Send --> UserInput["Contributor inputs code"]
-    UserInput --> CheckExpiry{"Time < 300s?"}
-    CheckExpiry -->|No| Expired["HTTP 400: Code Expired"]
-    CheckExpiry -->|Yes| CheckAttempts{"attempts < 3?"}
-    CheckAttempts -->|No| Lockout["HTTP 400: Maximum attempts exceeded.<br/>Lockout for 60 minutes."]
-    CheckAttempts -->|Yes| Validate{"Hash matches?"}
-    
-    Validate -->|No| Increment["Increment attempts counter<br/>Return HTTP 400 with attempts left"]
-    Validate -->|Yes| Success["verification_status = 'verified'<br/>Clear code hash from memory<br/>Set verified_at = NOW()"]
+    HMACCheck -->|No| IncAttempts["Increment attempts + 1<br/>Return HTTP 400 (N attempts left)"]
+    HMACCheck -->|Yes| Success["verification_status = 'verified'<br/>Invalidate OTP: hash=NULL, salt=NULL<br/>Set verified_at = NOW()"]
 ```
+
+### 4.3. Comparison of Verification Delivery Channels
+
+| Evaluation Dimension | SMS Gateway (Fast2SMS / MSG91) | WhatsApp Cloud API Authentication Template |
+| :--- | :--- | :--- |
+| **Delivery Reliability** | High across all mobile handsets regardless of data/apps. | Requires recipient to have an active WhatsApp account and internet connection. |
+| **User Experience** | Traditional SMS notification; manual code entry. | High-converting: supports 1-tap autofill and "Copy Code" button in WhatsApp. |
+| **Cost Profile (India)** | Estimated $\sim ₹0.15 - ₹0.25$ per SMS. | Estimated $\sim ₹0.11 - ₹0.15$ per authentication conversation (subject to Meta rates). |
+| **Setup Complexity** | Simple REST API key integration. | Requires Meta Business Verification and template pre-approval. |
+| **Recommendation Status** | **Recommended as Primary Channel** (Universal reach). | **Recommended as Fallback / Secondary Channel**. *(Awaiting Creator Approval)* |
 
 ---
 
-## 4. India Digital Personal Data Protection (DPDP) Act 2023 Compliance Review
+## 5. India Digital Personal Data Protection (DPDP) Act 2023 Compliance Review
 
-Because A Little Universe is operated from India and processes personal phone numbers of contributors and recipients, it operates as a **Data Fiduciary** under the **Digital Personal Data Protection Act, 2023 (DPDP Act)**.
+Because A Little Universe is operated from India and processes personal phone numbers, it operates as a **Data Fiduciary** under the **Digital Personal Data Protection Act, 2023 (DPDP Act)**.
 
 ### Compliance Checklist:
 
@@ -119,36 +143,11 @@ Because A Little Universe is operated from India and processes personal phone nu
 | **Sec 6(1): Data Minimization** | Only phone numbers and optional names are collected. No device contacts, location data, or social profiles are accessed. | Confirmed Technical Standard |
 | **Sec 8(7): Storage Limitation & Erasure** | Deleting a universe soft-deletes related records; a background janitor scrubs encrypted contacts and Cloudinary assets after 30 days. | Confirmed Technical Standard |
 | **Sec 9: Processing Children's Data** | Birthday experiences created for minors under 18 require verifiable parental/guardian consent before public photo or audio sharing. | **Requires Professional Legal Review** |
-| **Sec 12: Right to Withdraw Consent** | Creators can revoke WhatsApp delivery consent at any time prior to delivery via a single toggle in the studio. | Confirmed Technical Standard |
+| **Sec 12: Right to Withdraw Consent & Opt-Out** | Creators can revoke WhatsApp delivery consent at any time prior to delivery. Recipients can opt out instantly by texting `STOP` via WhatsApp webhook. | Confirmed Technical Standard |
 | **Sec 16: International Data Transfers** | Primary database resides on AWS `us-east-2` (Neon). India DPDP allows transfers unless explicitly restricted by Central Government negative list. | Confirmed Technical Standard |
 
+> [!WARNING]
+> **Legal Notice**: This section provides a technical architecture evaluation of privacy and security capabilities. It does not constitute formal legal counsel. Prior to commercial deployment, professional legal review by qualified Indian legal counsel is required.
+
 ---
-
-## 5. Security Phasing Matrix (Phase 5.1 vs Future Milestones)
-
-```mermaid
-flowchart LR
-    subgraph P51["Phase 5.1: Core Wishes Security"]
-        S1["AES-256-GCM Phone Encryption"]
-        S2["HMAC-SHA256 Blind Indexing"]
-        S3["Zero-PII Public Serialization"]
-        S4["XSS Text Sanitization"]
-        S5["X-Edit-Token Header Guard"]
-    end
-
-    subgraph P52["Phase 5.2 & 5.4: Media & Verification"]
-        S6["Cloudinary Signed Upload Sigs"]
-        S7["MIME & Magic Number Verification"]
-        S8["OTP Rate Limiting & Hashing"]
-        S9["Turnstile Bot Protection"]
-    end
-
-    subgraph P55["Phase 5.5 & 5.6: Notification Security"]
-        S10["WhatsApp Webhook HMAC Signature"]
-        S11["Affirmative Consent Audit Logging"]
-        S12["Durable Idempotency Locking"]
-        S13["At-Most-Once Delivery Guarantee"]
-    end
-
-    P51 --> P52 --> P55
-```
+*End of Phase 5 Security & Privacy Architecture Document*

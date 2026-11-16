@@ -1,22 +1,21 @@
 # A Little Universe — Phase 5 Architecture Decision Records (ADR)
 ## Technical Decisions, Alternatives Evaluated & Architectural Invariants
+### Document Version: 5.0.1 (Architecture Correction & Production Readiness Review)
 
 ---
 
 ## ADR Index
 
-| ADR ID | Title | Status | Category | Date |
-| :--- | :--- | :--- | :--- | :--- |
-| **ADR-001** | Dedicated `wish_media` Table for Strict Media Isolation | **Approved** | Database Architecture | 2026-11-16 |
-| **ADR-002** | Dual-Key Cryptography (AES-256-GCM + HMAC Blind Index) for Phone Numbers | **Approved** | Security & Privacy | 2026-11-16 |
-| **ADR-003** | Structural Separation of Public vs Private Contributor Identity | **Approved** | Privacy & API Design | 2026-11-16 |
-| **ADR-004** | Direct Meta WhatsApp Business Cloud API with Twilio Dev Fallback | **Approved** | External Integration | 2026-11-16 |
-| **ADR-005** | PostgreSQL-Backed Redis + ARQ Background Worker Pattern | **Approved** | Background Processing | 2026-11-16 |
-| **ADR-006** | Direct Client-to-Cloudinary Signed Uploads for Contributor Attachments | **Approved** | Storage & Performance | 2026-11-16 |
-| **ADR-007** | OTP Phone Verification Prior to Wish Moderation & Publication | **Approved** | Abuse Prevention | 2026-11-16 |
-| **ADR-008** | Default Manual Creator Moderation Policy for Wishes Wall | **Approved** | Product & Safety | 2026-11-16 |
-| **ADR-009** | Affirmative Legal Recipient Consent Requirement for Automated WhatsApp | **Approved** | Legal & Compliance | 2026-11-16 |
-| **ADR-010** | Gradual Subsystem Modularity over Monolithic Restructuring | **Approved** | Codebase Organization | 2026-11-16 |
+- **ADR-001**: Dedicated `wish_media` Table for Strict Media Isolation
+- **ADR-002**: Dual-Key Cryptography (AES-256-GCM + Blind Index) & Keyed HMAC OTP Storage
+- **ADR-003**: Structural Separation of Public vs Private Contributor Identity & 100% Redaction for Anonymous Wishes
+- **ADR-004**: Direct Meta WhatsApp Business Cloud API (Graph API v21.0) with Twilio Dev Fallback
+- **ADR-005**: PostgreSQL-Backed Redis + ARQ Background Worker & Defensively Monitored At-Most-Once Delivery
+- **ADR-006**: Direct Client-to-Cloudinary Signed Uploads for Contributor Attachments
+- **ADR-007**: OTP Phone Verification Prior to Wish Moderation & Multi-Channel Provider Strategy
+- **ADR-008**: Default Manual Creator Moderation Policy for Wishes Wall
+- **ADR-009**: Affirmative Third-Party Consent Assertion & Automated Webhook Opt-Out Protocol
+- **ADR-010**: Gradual Subsystem Modularity over Monolithic Restructuring
 
 ---
 
@@ -25,201 +24,160 @@
 ### ADR-001: Dedicated `wish_media` Table for Strict Media Isolation
 
 #### Context & Problem Statement
-In Phase 4.2.1, the project experienced a severe data-integrity defect: because `universe_media` was used polymorphically for both photos and audio soundtracks without query-level isolation, an uploaded MP3 was miscounted as a 12th photo. Deleting the phantom photo severed the soundtrack foreign key.
-
-With Phase 5 introducing community-submitted photos and voice notes, sharing `universe_media` for contributor uploads risks catastrophic contamination of the creator's curated 11-photo gallery.
+In Phase 4.3, A Little Universe resolved a critical media integrity issue where audio assets were accidentally returned in photo listings. With Phase 5 introducing photo and voice note uploads from arbitrary community contributors, there is a risk of community assets polluting the creator's curated gallery or soundtrack.
 
 #### Decision
-Create a completely separate table, **`wish_media`**, dedicated exclusively to contributor attachments.
-- `universe_media` remains restricted to creator photos (max 11) and soundtracks.
-- `wish_media` links strictly to `birthday_wishes.id` via foreign key with `ON DELETE CASCADE`.
-- Cloudinary storage paths are partitioned: `universes/{id}/wishes/{wish_id}/media/`.
-
-#### Alternatives Considered
-1. *Polymorphic `universe_media` with an additional `wish_id` column*: Rejected. Increases query complexity, risks `COUNT(*)` regressions, and entangles creator and contributor lifecycles.
-2. *Storing media URLs as JSON strings in `birthday_wishes`*: Rejected. Lacks foreign-key integrity, prevents structured query indexing (bytes, duration, formats), and complicates orphaned asset cleanup.
+Create a dedicated relational table: `wish_media` with foreign key `wish_id` referencing `birthday_wishes.id`. The existing `universe_media` table remains exclusively dedicated to the creator's 11 photos and 1 soundtrack. Furthermore, Cloudinary storage paths are strictly partitioned:
+- Creator assets: `universes/{slug}/media/`
+- Wish assets: `universes/{slug}/wishes/{wish_id}/media/`
 
 #### Consequences
-- **Positive**: Absolute mathematical guarantee that contributor photos can never appear in creator galleries or break soundtrack references.
-- **Positive**: Clean cascade: deleting a wish automatically purges its related media rows and Cloudinary assets.
-- **Negative**: Requires maintaining two separate media tables with similar metadata columns.
+- **Positive**: Complete physical and query-level isolation. Zero chance of community photos appearing in the hero gallery.
+- **Negative**: Requires separate migration and distinct media management endpoints.
 
 ---
 
-### ADR-002: Dual-Key Cryptography (AES-256-GCM + HMAC Blind Index) for Phone Numbers
+### ADR-002: Dual-Key Cryptography (AES-256-GCM + Blind Index) & Keyed HMAC OTP Storage
 
 #### Context & Problem Statement
-Phase 5 requires collecting phone numbers from contributors (for verification) and recipients (for WhatsApp delivery). Phone numbers are protected personal data under India's Digital Personal Data Protection (DPDP) Act 2023.
-
-Storing raw phone numbers exposes the platform to catastrophic breach liability. Storing standard SHA-256 hashes alone is vulnerable to rainbow table pre-computation because the phone number keyspace is small ($\sim 10^{10}$). Storing random-IV AES ciphertext alone prevents exact equality searches (`WHERE phone = :p`) needed for rate-limiting and duplicate detection.
+Contributor phone numbers are PII and must be protected. However, phone numbers must be searchable for abuse detection. Furthermore, 6-digit OTP codes have a small search space ($10^6$ combinations) and must not be stored in plaintext or standard unsalted SHA-256.
 
 #### Decision
-Implement a dual-key cryptographic protection layer:
-1. **`phone_number_encrypted`**: Encrypted at rest using **AES-256-GCM** with a master application encryption key (`FIELD_ENCRYPTION_KEY`). Each write produces a unique random 96-bit IV and authentication tag.
-2. **`phone_number_hash`**: A keyed hash computed via **HMAC-SHA256** using an isolated secret key (`PHONE_BLIND_INDEX_KEY`). This provides a deterministic blind index for fast SQL lookups (`WHERE phone_number_hash = :h`) without exposing plaintext numbers.
-
-#### Alternatives Considered
-1. *Plaintext storage with column-level database permissions*: Rejected. Leaves data vulnerable to database dumps, SQL injection, or unencrypted backups.
-2. *Deterministic AES encryption without IV*: Rejected. Vulnerable to frequency analysis and pattern identification.
-3. *Unsalted SHA-256 hashing*: Rejected. Trivial to reverse using rainbow tables.
+1. **Reversible Storage**: Phone numbers are encrypted using **AES-256-GCM** with a unique 96-bit initialization vector (nonce) per row, authenticated with an encryption key (`PII_ENCRYPTION_KEY`).
+2. **Searchability**: A blind index column `phone_number_hash` is computed using **HMAC-SHA256** with an independent server secret (`BLIND_INDEX_SECRET_KEY`).
+3. **Keyed HMAC OTP Storage**: OTP verification codes are stored using a **per-record 16-byte random salt** and a **Keyed HMAC-SHA256 (`HMAC-SHA256(otp + salt, OTP_SECRET_KEY)`)**. Standard unsalted SHA-256 is strictly prohibited.
+4. **Replay Prevention**: Upon successful verification, `verification_code_hash`, `verification_salt`, and `verification_expires_at` are immediately set to `NULL`.
 
 #### Consequences
-- **Positive**: Complete compliance with India DPDP Act 2023 principles of purpose limitation and security safeguards.
-- **Positive**: Fast, indexed database queries for anti-spam rate limiting and duplicate detection.
-- **Negative**: Requires managing two distinct 256-bit server secrets in environment configurations.
+- **Positive**: Defense-in-depth against SQL injection and database dumps. Offline cracking is prevented because the HMAC key resides outside the database.
+- **Negative**: Requires managing separate cryptographic keys in the application environment.
 
 ---
 
-### ADR-003: Structural Separation of Public vs Private Contributor Identity
+### ADR-003: Structural Separation of Public vs Private Contributor Identity & 100% Redaction for Anonymous Wishes
 
 #### Context & Problem Statement
-Contributors must be permitted to submit either named wishes or anonymous wishes. Simply storing a generic name like "Anonymous" while returning the original author record or contact ID in the API payload creates an unacceptable risk of accidental deanonymization via network traffic inspection.
+Contributors must be able to submit wishes either with their real name or anonymously. If a creator can view even masked phone digits (e.g. `+91 ••••• ••210`) for an anonymous wish, they can easily deduce the contributor's identity within a small circle of friends, violating contributor trust.
 
 #### Decision
-Enforce strict structural separation between public wish data and private contributor identity:
-- When a wish is marked anonymous (`is_anonymous = true`), `display_name` is set to `NULL` at the database level.
-- Private contact records (`contributor_contacts`) are stored in a separate table and never joined in public queries.
-- Public Pydantic response models (`WishPublicResponse`) contain zero fields relating to phone numbers, contact IDs, or real names.
-- Public responses render romantic pseudonyms (e.g. *"A Dear Friend"*, *"A Well-Wisher"*).
+1. Formally establish **three tiers of identity**:
+   - *Public Display Identity*: Display name or romantic celestial pseudonym (e.g. "A Kind Soul").
+   - *Private Contributor Contact Information*: AES-256-GCM encrypted phone number.
+   - *Platform-Only Verification Identity*: Keyed HMAC OTP hashes, attempt counters, and audit logs.
+2. **Anonymous Contact Redaction Policy**: For anonymous wishes, creators see **zero phone digits** (100% redacted). *(Marked as awaiting creator approval)*.
 
 #### Consequences
-- **Positive**: Zero risk of anonymous identity leakage via API inspection or client-side reverse engineering.
-- **Positive**: High trust for contributors sharing intimate or vulnerable birthday wishes.
-- **Negative**: Platform cannot publicly credit an anonymous contributor if they change their mind after publication without database updates.
+- **Positive**: Guarantees true anonymity; protects contributors from social deanonymization.
+- **Negative**: Creators cannot verify the identity behind anonymous messages.
 
 ---
 
-### ADR-004: Direct Meta WhatsApp Business Cloud API with Twilio Dev Fallback
+### ADR-004: Direct Meta WhatsApp Business Cloud API (Graph API v21.0) with Twilio Dev Fallback
 
 #### Context & Problem Statement
-Automated birthday notifications require sending business-initiated WhatsApp messages to recipients outside the 24-hour service window. The platform evaluated integrating directly with Meta's official Cloud API versus third-party aggregators (Twilio, Gupshup, MessageBird).
+Automated birthday notifications require high delivery reliability and cost efficiency. The platform needs an integration strategy for WhatsApp messaging.
 
 #### Decision
-Implement an abstract `NotificationProvider` interface. Use **Meta WhatsApp Business Cloud API (Graph API v21.0)** as the production provider, and provide a **Twilio Sandbox / Mock Provider** for local offline testing.
-
-#### Alternatives Considered
-1. *Twilio as exclusive production provider*: Evaluated. Rejected for production due to Twilio's \$0.005 per message markup on top of Meta's raw fee, dual-dashboard template approval overhead, and additional network latency.
-2. *Unofficial WhatsApp Web automation (e.g., Puppeteer / Baileys)*: Strictly rejected. Violates WhatsApp Terms of Service, risks instant phone number bans, and cannot support production SLAs.
+Integrate directly with **Meta WhatsApp Business Cloud API (Graph API v21.0)** for production. Maintain a lightweight Twilio adapter for local developer sandboxes and integration testing.
 
 #### Consequences
-- **Positive**: Lowest per-message delivery costs ($\sim 60\%$ savings compared to Twilio in India).
-- **Positive**: Direct access to native Meta features: Utility templates, OTP Authentication templates with Copy Code buttons, and real-time delivery receipts.
-- **Negative**: Requires completing official Meta Business Manager verification prior to production launch.
+- **Positive**: Pure Meta wholesale conversation rates; direct access to native WhatsApp features (Authentication templates, OTP buttons).
+- **Negative**: Requires Meta Business Verification and template pre-approval.
 
 ---
 
-### ADR-005: PostgreSQL-Backed Redis + ARQ Background Worker Pattern
+### ADR-005: PostgreSQL-Backed Redis + ARQ Worker & Defensively Monitored At-Most-Once Delivery
 
 #### Context & Problem Statement
-Automated birthday notifications must be scheduled months or days in advance and dispatched at exact recipient midnight (`00:00:00` in their local timezone).
-
-In-memory schedulers (e.g., standard APScheduler in FastAPI) run inside the web server process. When Render or Vercel restarts, scales, or deploys new code, in-memory schedules are completely wiped out. Conversely, enterprise task frameworks like Celery with RabbitMQ introduce heavy operational complexity (Erlang brokers, separate workers, thread pool tuning).
+Meta's WhatsApp Cloud API does **not** accept client-provided idempotency keys on `POST /{phone_number_id}/messages`. If an asynchronous worker crashes after Meta accepts a message but before the database can commit the status update from `processing` to `sent`, the job remains in an ambiguous state. Blind retries would send duplicate birthday greetings.
 
 #### Decision
-Adopt the **Dual-Write State Sync Pattern** using **Redis + ARQ** with **Neon PostgreSQL as the durable source of truth**:
-1. All scheduled notification jobs are persisted in Neon PostgreSQL (`notification_jobs`).
-2. Jobs due for execution are enqueued in Redis via ARQ for sub-second asynchronous dispatch.
-3. Every 5 minutes, an ARQ cron task reconciles PostgreSQL, automatically re-enqueuing any due jobs missed due to worker restarts.
-4. Worker claims jobs via database row-level locking (`SELECT FOR UPDATE`) to guarantee at-most-once delivery.
+1. **Durable Source of Truth**: Neon PostgreSQL stores all job records. Redis + ARQ acts as the ephemeral execution layer.
+2. **Defensively Monitored At-Most-Once Delivery**:
+   - Job claimed with row lock (`SELECT FOR UPDATE WHERE status='scheduled'`).
+   - Status updated to `processing` with `locked_at = NOW()` and `worker_id`.
+   - If a lock expires (> 5 minutes), status transitions to `ambiguous_timeout` instead of blindly re-dispatching.
+   - Inbound Meta status webhooks matching the recipient phone and timestamp safely reconcile orphaned jobs to `sent` or `delivered`.
 
 #### Consequences
-- **Positive**: Zero data loss even if Redis is completely flushed or restarted.
-- **Positive**: 100% native Python `asyncio` synergy with FastAPI and SQLAlchemy async.
-- **Positive**: Extremely economical (Upstash free tier or \$7/mo Render Redis).
-- **Negative**: Requires running a dedicated background worker process alongside the web API.
+- **Positive**: Prevents duplicate WhatsApp messages even during worker crashes or network timeouts.
+- **Negative**: Requires webhook receiver to handle state reconciliation for in-flight jobs.
 
 ---
 
 ### ADR-006: Direct Client-to-Cloudinary Signed Uploads for Contributor Attachments
 
 #### Context & Problem Statement
-Allowing contributors to upload high-resolution photos (up to 10 MB) and voice recordings (up to 15 MB) through the FastAPI web server would consume heavy network bandwidth, tie up web worker threads during slow mobile uploads, and risk server memory exhaustion.
+Contributor photos and voice recordings can create substantial network bandwidth load. Streaming multi-megabyte audio files through the FastAPI backend would exhaust server resources.
 
 #### Decision
-Extend the signed direct-upload pattern established in Phase 3.2:
-1. Client requests a cryptographic upload signature from the backend: `POST /wishes/{id}/media/signature`.
-2. Backend validates file type and size constraints, generates a timestamped signature, and assigns a strict folder path: `universes/{id}/wishes/{wish_id}/media/`.
-3. Client streams media directly from the browser to Cloudinary's multi-region CDN.
-4. Client notifies the backend (`POST /wishes/{id}/media/verify`); backend verifies the asset server-to-server and links it to the database.
+Use **Direct-to-Cloudinary Signed Uploads**. The client requests an upload authorization signature (`POST /media/signature`), uploads directly to Cloudinary via multipart form data, and then confirms the asset via `POST /media/verify`.
 
 #### Consequences
-- **Positive**: Near-zero CPU and memory load on the FastAPI backend during file uploads.
-- **Positive**: Fast uploads leveraging Cloudinary's edge ingress network worldwide.
-- **Negative**: Requires two-step API handshake (sign $\to$ upload $\to$ verify).
+- **Positive**: Backend handles zero heavy binary streaming; minimal latency and memory usage.
+- **Negative**: Requires client-side coordination of two-step upload lifecycle.
 
 ---
 
-### ADR-007: OTP Phone Verification Prior to Wish Moderation & Publication
+### ADR-007: OTP Phone Verification Prior to Wish Moderation & Multi-Channel Provider Strategy
 
 #### Context & Problem Statement
-Allowing unverified public submissions to appear on moderation dashboards or public walls creates an immediate vector for spam bots, abusive flooding, and offensive harassment.
+Allowing unverified submissions on the public wishes wall creates an unacceptable vector for spam, harassment, and bot abuse.
 
 #### Decision
-Require contributors to verify their phone number via a 6-digit One-Time Password (OTP) before their wish is submitted for creator review:
-- OTPs are cryptographically generated, valid for 5 minutes, and rate-limited to 3 attempts.
-- Only salted hashes (or Redis TTL keys) are stored in the database.
-- Wishes remain in `pending_verification` until the OTP succeeds.
+Require contributors to verify their phone number via a 6-digit OTP before a wish transitions to the creator's moderation queue.
+- **Provider Recommendation**: Primary SMS gateway (Fast2SMS/MSG91) for universal reach, with Meta WhatsApp Authentication templates as secondary fallback. *(Marked as awaiting creator approval)*.
+- **Security Limits**: 5-minute TTL, max 3 attempts before 60-minute lockout, max 1 request/60s per phone, max 5 requests/24h per IP.
 
 #### Consequences
-- **Positive**: Stops automated bots and spam scripts; raises the barrier for abusive submissions.
-- **Positive**: Creates an authentic, verified community space for the birthday recipient.
-- **Negative**: Introduces a minor friction point for well-wishers submitting quick text messages.
+- **Positive**: Drastically suppresses spam and creates verifiable accountability.
+- **Negative**: Adds friction to the contribution flow; incurs small per-verification cost ($\sim ₹0.15$).
 
 ---
 
 ### ADR-008: Default Manual Creator Moderation Policy for Wishes Wall
 
 #### Context & Problem Statement
-Community birthday wishes are personal and emotionally sensitive. If a malicious or offensive message publishes automatically on a public birthday page, the celebrant's special day can be spoiled before the creator has a chance to react.
+A birthday universe is a deeply personal and emotional gift. Unvetted content appearing publicly could ruin the celebrant's experience.
 
 #### Decision
-Set the platform default moderation policy to **`manual_approval`**:
-- Wishes verified via OTP enter `pending_approval` status.
-- Creators receive review badges in the Creation Studio and Dashboard.
-- Only when the creator clicks *"Approve & Publish"* does the wish appear on the public wall.
-- Creators who prefer spontaneous real-time contributions can opt in to *"Auto-Publish Verified"*.
+Adopt **Default Manual Creator Moderation (`approved = false`)**. Contributed wishes must be reviewed and explicitly approved by the creator in the Creation Studio before appearing on the public page. *(Marked as awaiting creator approval)*.
 
 #### Consequences
-- **Positive**: Maximum emotional safety and quality control for the birthday recipient.
-- **Positive**: Zero risk of uncurated offensive content on public pages by default.
-- **Negative**: Approved wishes require creator action, causing a slight delay before they appear on the public wall.
+- **Positive**: Creator maintains 100% control over the celebrant's surprise experience.
+- **Negative**: Slight delay between contribution and publication on the wall.
 
 ---
 
-### ADR-009: Affirmative Legal Recipient Consent Requirement for Automated WhatsApp
+### ADR-009: Affirmative Third-Party Consent Assertion & Automated Webhook Opt-Out Protocol
 
 #### Context & Problem Statement
-Sending automated WhatsApp messages to a recipient without valid consent violates Meta's WhatsApp Business Messaging Policy and India's DPDP Act 2023. Violations risk immediate suspension of the business phone number and platform liability.
+Sending automated WhatsApp messages to a birthday celebrant involves processing personal data under the India Digital Personal Data Protection Act, 2023 (DPDP Act). The creator supplies the recipient's number.
 
 #### Decision
-Enforce strict affirmative consent recording in the Creation Studio:
-- Creators must actively check an unbundled, affirmative consent confirmation box stating that the celebrant agreed to receive the birthday greeting.
-- The system logs an immutable audit trail in `notification_consents` (timestamp, IP hash, consent text version `v1.0`).
-- Disabling the notification toggle immediately revokes consent and cancels scheduled jobs.
+1. Reframe the creator's confirmation as a **third-party assertion of consent**, explicitly recording the timestamp, creator IP hash, and consent version.
+2. The outbound WhatsApp message template must clearly identify the creator and the purpose of the message.
+3. Implement an immediate **automated opt-out protocol**: if the recipient replies with `STOP` or `UNSUBSCRIBE`, the webhook receiver immediately updates `recipient_notification_settings.opt_out = true` and cancels all scheduled jobs.
+4. If the recipient is a minor (under 18), creator must affirm legal parental/guardian consent.
+5. All PII is soft-deleted and permanently scrubbed 30 days after the birthday.
 
 #### Consequences
-- **Positive**: Full compliance with Meta Business Policies and Indian data protection laws.
-- **Positive**: Clear audit defensibility in the event of recipient spam complaints.
-- **Negative**: Adds a mandatory legal confirmation step during notification setup.
+- **Positive**: Aligns with global privacy principles (DPDP Act, GDPR) and Meta Business Policies.
+- **Negative**: Requires maintaining webhook infrastructure for inbound keyword parsing.
 
 ---
 
 ### ADR-010: Gradual Subsystem Modularity over Monolithic Restructuring
 
 #### Context & Problem Statement
-The existing application has clean, functioning modules in `backend/app/api/v1/` and `app/crud/`. Completely reorganizing the entire project into a new folder hierarchy (e.g. `app/modules/universe/`, `app/modules/wishes/`) during Phase 5 risks breaking existing import paths, test fixtures, and Alembic environments.
+The existing application operates cleanly with dedicated files (`main.py`, `crud.py`, `models.py`). Refactoring everything into separate microservices or isolated packages prior to feature delivery risks regressions.
 
 #### Decision
-Adopt a **gradual modular evolution strategy**:
-- Keep existing core files intact in `backend/app/api/v1/universes.py`, `app/models/universe.py`, and `app/crud/universe.py`.
-- Introduce new Phase 5 capabilities as cleanly decoupled sibling files:
-  - Models: `app/models/wishes.py`, `app/models/notifications.py`
-  - Routers: `app/api/v1/wishes.py`, `app/api/v1/notifications.py`
-  - Services: `app/services/whatsapp_service.py`, `app/services/scheduler_service.py`
-  - Workers: `app/workers/tasks.py`
-- Consolidate into full domain modules only during a subsequent scheduled cleanup milestone.
+Organize Phase 5 code into modular domain folders under `backend/app/` (e.g. `wishes/`, `verification/`, `notifications/`, `wish_media/`) while keeping shared database sessions and existing FastAPI routers intact.
 
 #### Consequences
-- **Positive**: Zero disruption to working Phase 4.3 features, existing test suites, or live production deployments.
-- **Positive**: Clean, independent PRs and commits for each Phase 5 sub-milestone.
-- **Negative**: Codebase temporarily spans both legacy and modular organizational styles.
+- **Positive**: Preserves existing working code while maintaining clean separation of concerns for new Phase 5 features.
+- **Negative**: Requires maintaining clear boundaries to prevent cross-subsystem circular imports.
+
+---
+*End of Phase 5 Architecture Decision Records*
