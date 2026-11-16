@@ -359,6 +359,41 @@ Per project owner directive in `docs/phase-5/PHASE_5_0_2_FINAL_SCOPE_REVISION.md
 
 ---
 
+### Phase 5.2.1: Voice Recording Compatibility & Audio File Upload Enhancement (Completed ✅)
+
+#### Implementation Summary
+- [x] **MIME Normalization & Browser Compatibility (Issue A)**:
+  - Resolved `Unsupported audio format 'audio/webm;codecs=opus'` by adding `normalize_mime_type(mime)` to `wish_media_service.py` and client-side normalization in `WishComposer.jsx`.
+  - Normalized all browser MIME types before validation, extracting base MIME types and discarding codec parameter strings (e.g., `audio/webm;codecs=opus` -> `audio/webm`).
+  - Expanded whitelist to include `audio/webm`, `video/webm`, `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/x-m4a`, `audio/m4a`, `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/ogg`, `audio/opus`, `audio/aac`.
+  - Cloudinary Admin API verification accepts `mp3`, `webm`, `m4a`, `mp4`, `wav`, `opus`, `ogg`, `aac`.
+- [x] **Dual Independent Audio Controls in Composer UI (Issue B)**:
+  - Redesigned `WishComposer.jsx` to feature two clearly distinguished, independent options:
+    - **Option 1: Record Voice Note**:
+      - Microphone recording using `MediaRecorder`.
+      - Live timer display (`0:xx / 1:00`) with bouncing soundwave animation bars.
+      - Automatic stop at 60 seconds.
+      - Audio playback preview with play/pause, duration badge, file size, "Re-record", and "Delete" actions.
+    - **Option 2: Upload Audio File**:
+      - Dedicated file picker for MP3, M4A, WAV, WebM files.
+      - Client-side duration detection using temporary HTML5 `<audio>` element metadata.
+      - Friendly client-side rejection if duration > 60s or file size > 10MB before network transmission.
+      - Audio preview card displaying filename, detected duration badge, file size, "Replace", and "Delete" actions.
+  - Enforced mutual exclusion: maximum of 1 audio item per wish (recording a note clears an uploaded file and vice versa).
+- [x] **Authoritative Server Validation**:
+  - Validates `file_size_bytes` (1 byte to 10 MB).
+  - Validates `duration_seconds` (1 to 60 seconds).
+  - Strictly rejects empty recordings (0 bytes or 0 seconds).
+  - Strictly rejects duplicate audio attachments per wish (returns HTTP 400 and destroys any orphaned Cloudinary asset).
+- [x] **Automated Testing & Verification (14 Scenarios)**:
+  - Added `test_phase_5_2_1_audio_compatibility_and_uploads` in `backend/tests/test_wishes.py` covering all 14 specified audio scenarios against the live database.
+  - Updated frontend unit tests in `frontend/tests/wishComposer.test.js` (53/53 tests passing).
+  - Verified 6/6 tests in `test_media_isolation_regression.py`.
+  - ESLint passing with 0 errors and 0 warnings.
+  - Frontend production build verified (`npm run build`).
+
+---
+
 ### Upcoming Phases
 - [ ] **Phase 5.3**: Public Wishes Wall (Grid/feed of approved community wishes on public birthday page)
 - [ ] **Phase 5.4**: Creation Studio Wish Moderation Hub & Universe Deletion / Recovery Key Architecture

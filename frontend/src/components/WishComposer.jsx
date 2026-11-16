@@ -44,11 +44,20 @@ export default function WishComposer({
   // Recording State
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const recordingSecondsRef = useRef(0);
   const [recordingError, setRecordingError] = useState(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const timerRef = useRef(null);
   const streamRef = useRef(null);
+
+  // Helper to format seconds as M:SS
+  const formatDuration = (seconds) => {
+    if (!seconds || isNaN(seconds)) return "0:00";
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+  };
 
   // Voice Note Playback State
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -196,6 +205,8 @@ export default function WishComposer({
 
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
         : MediaRecorder.isTypeSupported("audio/mp4")
         ? "audio/mp4"
         : "";
@@ -215,31 +226,38 @@ export default function WishComposer({
         const recordedBlob = new Blob(audioChunksRef.current, {
           type: mimeType || "audio/webm",
         });
+        if (voiceNoteRef.current?.previewUrl) {
+          URL.revokeObjectURL(voiceNoteRef.current.previewUrl);
+        }
         const previewUrl = URL.createObjectURL(recordedBlob);
+        const finalSeconds = recordingSecondsRef.current || 1;
         setVoiceNote({
           blob: recordedBlob,
           previewUrl,
-          duration: recordingSeconds,
-          name: `Voice Note (${recordingSeconds}s)`,
+          duration: finalSeconds,
+          name: `Voice Recording (${formatDuration(finalSeconds)})`,
           size: recordedBlob.size,
+          source: "recorded",
         });
         stopMicrophoneStream();
         setIsRecording(false);
-        if (timerRef.current) clearInterval(timerRef.current);
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
       };
 
       mediaRecorder.start(250);
       setIsRecording(true);
       setRecordingSeconds(0);
+      recordingSecondsRef.current = 0;
 
       timerRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => {
-          if (prev >= 59) {
-            stopRecording();
-            return 60;
-          }
-          return prev + 1;
-        });
+        recordingSecondsRef.current += 1;
+        setRecordingSeconds(recordingSecondsRef.current);
+        if (recordingSecondsRef.current >= 60) {
+          stopRecording();
+        }
       }, 1000);
     } catch (err) {
       console.warn("Microphone access error:", err);
@@ -265,11 +283,14 @@ export default function WishComposer({
     setVoiceNote(null);
     setIsPlayingAudio(false);
     setRecordingSeconds(0);
+    recordingSecondsRef.current = 0;
   };
 
   const handleAudioFileSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    setRecordingError(null);
 
     const allowedMimes = [
       "audio/mpeg",
@@ -281,33 +302,67 @@ export default function WishComposer({
       "audio/m4a",
       "audio/wav",
       "audio/x-wav",
+      "audio/wave",
+      "audio/ogg",
     ];
     const maxBytes = 10 * 1024 * 1024; // 10MB
+    const baseMime = (file.type || "").split(";")[0].trim().toLowerCase();
+    const hasValidExt = /\.(mp3|webm|m4a|wav|ogg)$/i.test(file.name);
 
-    if (!allowedMimes.includes(file.type.toLowerCase()) && !file.name.match(/\.(mp3|webm|m4a|wav)$/i)) {
-      alert("Unsupported audio file. Please select an MP3, WebM, M4A, or WAV file.");
+    if (!allowedMimes.includes(baseMime) && !hasValidExt) {
+      setRecordingError("Unsupported audio file. Please select an MP3, M4A, WAV, or WebM file.");
+      if (audioFileInputRef.current) audioFileInputRef.current.value = "";
       return;
     }
 
     if (file.size > maxBytes) {
-      alert("Audio file exceeds the 10 MB limit.");
+      setRecordingError("Audio file exceeds the 10 MB limit.");
+      if (audioFileInputRef.current) audioFileInputRef.current.value = "";
       return;
     }
 
-    if (voiceNote?.previewUrl) {
-      URL.revokeObjectURL(voiceNote.previewUrl);
-    }
+    // Temporary audio object to detect duration before accepting
+    const tempUrl = URL.createObjectURL(file);
+    const audioTest = new Audio();
+    audioTest.preload = "metadata";
+    audioTest.src = tempUrl;
 
-    const previewUrl = URL.createObjectURL(file);
-    setVoiceNote({
-      blob: file,
-      previewUrl,
-      duration: null,
-      name: file.name,
-      size: file.size,
-    });
+    audioTest.onloadedmetadata = () => {
+      let duration = audioTest.duration;
+      if (!isFinite(duration) || isNaN(duration)) {
+        duration = 0;
+      }
+      const roundedDuration = Math.round(duration);
+      URL.revokeObjectURL(tempUrl);
 
-    if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+      if (roundedDuration > 60) {
+        setRecordingError(`Audio duration (${formatDuration(roundedDuration)}) exceeds the 60-second limit. Please upload an audio clip of 60 seconds or less.`);
+        if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+        return;
+      }
+
+      if (voiceNoteRef.current?.previewUrl) {
+        URL.revokeObjectURL(voiceNoteRef.current.previewUrl);
+      }
+
+      const previewUrl = URL.createObjectURL(file);
+      setVoiceNote({
+        blob: file,
+        previewUrl,
+        duration: roundedDuration > 0 ? roundedDuration : null,
+        name: file.name,
+        size: file.size,
+        source: "uploaded",
+      });
+
+      if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+    };
+
+    audioTest.onerror = () => {
+      URL.revokeObjectURL(tempUrl);
+      setRecordingError("Could not verify audio file metadata. Please ensure the file is an uncorrupted MP3, M4A, WAV, or WebM audio file.");
+      if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+    };
   };
 
   const toggleAudioPlayback = () => {
@@ -390,14 +445,17 @@ export default function WishComposer({
       if (voiceNote) {
         setStatusStep("Uploading your voice note...");
 
-        const voiceMime = voiceNote.blob.type || "audio/webm";
+        // Normalize MIME type before generating signature (e.g. "audio/webm;codecs=opus" -> "audio/webm")
+        const rawMime = voiceNote.blob.type || "audio/webm";
+        const normalizedMime = rawMime.split(";")[0].trim().toLowerCase() || "audio/webm";
+
         const sigData = await universeApi.getWishMediaSignature(
           slug,
           wishId,
           {
             mediaType: "audio",
             fileSize: voiceNote.blob.size,
-            mimeType: voiceMime,
+            mimeType: normalizedMime,
           },
           draftToken
         );
@@ -732,131 +790,212 @@ export default function WishComposer({
                   )}
                 </div>
 
-                {/* 2. Voice Note Section */}
-                <div className="p-3.5 rounded-2xl bg-purple-50/40 border border-purple-100/70 space-y-2.5">
+                {/* 2. Voice Note & Audio Section */}
+                <div className="p-4 rounded-2xl bg-purple-50/40 border border-purple-100/70 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <Mic className="w-4 h-4 text-purple-600" />
-                      <span className="text-xs font-semibold text-gray-800">Voice Note (Max 60s)</span>
+                      <span className="text-xs font-semibold text-gray-800">Voice Note or Audio Clip</span>
                     </div>
-
-                    {!voiceNote && (
-                      <div className="flex items-center gap-1 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => setAudioInputMode("record")}
-                          className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
-                            audioInputMode === "record"
-                              ? "bg-purple-200 text-purple-900"
-                              : "text-gray-500 hover:text-gray-800"
-                          }`}
-                        >
-                          Record
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAudioInputMode("upload")}
-                          className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
-                            audioInputMode === "upload"
-                              ? "bg-purple-200 text-purple-900"
-                              : "text-gray-500 hover:text-gray-800"
-                          }`}
-                        >
-                          Upload File
-                        </button>
-                      </div>
-                    )}
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-100/80 text-purple-700 font-medium">
+                      Max 60s • 1 allowed
+                    </span>
                   </div>
 
                   {recordingError && (
-                    <p className="text-[11px] text-rose-600 leading-normal">{recordingError}</p>
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <span className="leading-normal">{recordingError}</span>
+                    </div>
                   )}
 
-                  {/* Already recorded/attached voice note view */}
+                  {/* Attached audio preview card */}
                   {voiceNote ? (
-                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-white border border-purple-200/80">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={toggleAudioPlayback}
-                          className="w-8 h-8 rounded-full bg-purple-100 hover:bg-purple-200 text-purple-700 flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          {isPlayingAudio ? (
-                            <Pause className="w-4 h-4" />
+                    <div className="p-3 rounded-2xl bg-white border border-purple-200/90 shadow-sm space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <button
+                            type="button"
+                            onClick={toggleAudioPlayback}
+                            className="w-10 h-10 rounded-full bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center transition-all shadow-sm cursor-pointer shrink-0"
+                            aria-label={isPlayingAudio ? "Pause preview" : "Play preview"}
+                          >
+                            {isPlayingAudio ? (
+                              <Pause className="w-4 h-4 fill-white" />
+                            ) : (
+                              <Play className="w-4 h-4 fill-white ml-0.5" />
+                            )}
+                          </button>
+                          <div className="min-w-0 truncate">
+                            <p className="text-xs font-medium text-gray-900 truncate">
+                              {voiceNote.name}
+                            </p>
+                            <div className="flex items-center gap-2 text-[11px] text-gray-500 pt-0.5">
+                              <span className="font-mono">{formatDuration(voiceNote.duration)}</span>
+                              <span>•</span>
+                              <span>{Math.round(voiceNote.size / 1024)} KB</span>
+                              <span>•</span>
+                              <span className="capitalize text-purple-700 font-medium">
+                                {voiceNote.source === "recorded" ? "Recorded" : "Uploaded Audio"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {voiceNote.source === "recorded" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                removeVoiceNote();
+                                startRecording();
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-purple-200 text-purple-700 hover:bg-purple-50 text-xs font-medium transition-colors cursor-pointer"
+                            >
+                              Re-record
+                            </button>
                           ) : (
-                            <Play className="w-4 h-4 fill-purple-700 ml-0.5" />
+                            <button
+                              type="button"
+                              onClick={() => audioFileInputRef.current?.click()}
+                              className="px-2.5 py-1 rounded-lg border border-purple-200 text-purple-700 hover:bg-purple-50 text-xs font-medium transition-colors cursor-pointer"
+                            >
+                              Replace
+                            </button>
                           )}
-                        </button>
-                        <audio
-                          ref={audioPlayerRef}
-                          src={voiceNote.previewUrl}
-                          onEnded={() => setIsPlayingAudio(false)}
-                          className="hidden"
-                        />
-                        <div className="text-left">
-                          <p className="text-xs font-medium text-gray-800">{voiceNote.name}</p>
-                          <p className="text-[10px] text-gray-400">
-                            {Math.round(voiceNote.size / 1024)} KB
-                          </p>
+                          <button
+                            type="button"
+                            onClick={removeVoiceNote}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Delete audio note"
+                            aria-label="Delete audio note"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={removeVoiceNote}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        title="Remove voice note"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ) : audioInputMode === "record" ? (
-                    /* RECORDING CONTROLS */
-                    <div className="flex items-center gap-3">
-                      {isRecording ? (
-                        <div className="flex items-center gap-3 w-full">
-                          <button
-                            type="button"
-                            onClick={stopRecording}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium shadow-md transition-all cursor-pointer"
-                          >
-                            <Square className="w-3.5 h-3.5 fill-white" />
-                            <span>Stop ({recordingSeconds}s / 60s)</span>
-                          </button>
-                          <span className="flex h-3 w-3 relative">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
-                          </span>
-                          <span className="text-xs text-rose-600 font-mono animate-pulse">
-                            Recording...
-                          </span>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={startRecording}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-purple-200 bg-white hover:bg-purple-50 text-xs font-medium text-purple-700 transition-colors shadow-sm cursor-pointer"
-                        >
-                          <Mic className="w-3.5 h-3.5 text-purple-600" />
-                          <span>Record with Microphone</span>
-                        </button>
-                      )}
+                      <audio
+                        ref={audioPlayerRef}
+                        src={voiceNote.previewUrl}
+                        onEnded={() => setIsPlayingAudio(false)}
+                        className="hidden"
+                      />
                     </div>
                   ) : (
-                    /* AUDIO FILE PICKER */
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => audioFileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-purple-200 bg-white hover:bg-purple-50 text-xs font-medium text-purple-700 transition-colors shadow-sm cursor-pointer"
-                      >
-                        <Upload className="w-3.5 h-3.5 text-purple-600" />
-                        <span>Select Audio File (MP3, WebM, M4A)</span>
-                      </button>
+                    /* Two Distinct Independent Audio Options */
+                    <div className="space-y-3">
+                      {/* Segmented Option Selector */}
+                      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-purple-100/60 border border-purple-200/50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAudioInputMode("record");
+                            setRecordingError(null);
+                          }}
+                          className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                            audioInputMode === "record"
+                              ? "bg-white text-purple-900 shadow-sm font-semibold"
+                              : "text-purple-700/80 hover:text-purple-900"
+                          }`}
+                        >
+                          <Mic className="w-3.5 h-3.5" />
+                          <span>Option 1: Record Voice Note</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAudioInputMode("upload");
+                            setRecordingError(null);
+                          }}
+                          className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                            audioInputMode === "upload"
+                              ? "bg-white text-purple-900 shadow-sm font-semibold"
+                              : "text-purple-700/80 hover:text-purple-900"
+                          }`}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Option 2: Upload Audio File</span>
+                        </button>
+                      </div>
+
+                      {/* Option 1: Record Voice Note */}
+                      {audioInputMode === "record" ? (
+                        <div className="p-3.5 rounded-xl bg-white border border-purple-150 space-y-2 text-center">
+                          {isRecording ? (
+                            <div className="py-2 space-y-3">
+                              <div className="flex items-center justify-center gap-3">
+                                <span className="flex h-3 w-3 relative">
+                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                                  <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+                                </span>
+                                <span className="text-xs font-semibold text-rose-600 font-mono tracking-wider">
+                                  RECORDING {formatDuration(recordingSeconds)} / 1:00
+                                </span>
+                                <div className="flex items-center gap-0.5">
+                                  <span className="w-1 h-3 bg-rose-500 rounded-full animate-bounce"></span>
+                                  <span className="w-1 h-5 bg-rose-500 rounded-full animate-bounce [animation-delay:0.15s]"></span>
+                                  <span className="w-1 h-2 bg-rose-500 rounded-full animate-bounce [animation-delay:0.3s]"></span>
+                                  <span className="w-1 h-4 bg-rose-500 rounded-full animate-bounce [animation-delay:0.45s]"></span>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={stopRecording}
+                                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-md transition-all cursor-pointer"
+                              >
+                                <Square className="w-3.5 h-3.5 fill-white" />
+                                <span>Finish Recording</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="py-1 flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
+                              <div className="space-y-0.5">
+                                <p className="text-xs font-medium text-gray-800">Speak from the heart</p>
+                                <p className="text-[11px] text-gray-500">
+                                  Record up to 60 seconds with your device microphone.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={startRecording}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition-all cursor-pointer shrink-0"
+                              >
+                                <Mic className="w-3.5 h-3.5" />
+                                <span>Start Recording</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        /* Option 2: Upload Audio File */
+                        <div className="p-3.5 rounded-xl bg-white border border-purple-150 space-y-2">
+                          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
+                            <div className="space-y-0.5">
+                              <p className="text-xs font-medium text-gray-800">Upload Pre-recorded Audio</p>
+                              <p className="text-[11px] text-gray-500">
+                                MP3, M4A, WAV, or WebM • Max 10 MB • Max 60 seconds
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => audioFileInputRef.current?.click()}
+                              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-purple-300 bg-white hover:bg-purple-50 text-purple-700 text-xs font-semibold shadow-sm transition-all cursor-pointer shrink-0"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Browse Audio File</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Hidden File Input for Audio Upload */}
                       <input
                         ref={audioFileInputRef}
                         type="file"
-                        accept="audio/mpeg,audio/mp3,audio/webm,video/webm,audio/mp4,audio/x-m4a,audio/m4a,audio/wav"
+                        accept="audio/mpeg,audio/mp3,audio/webm,video/webm,audio/mp4,audio/x-m4a,audio/m4a,audio/wav,audio/ogg"
                         onChange={handleAudioFileSelect}
                         className="hidden"
                       />

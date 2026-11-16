@@ -27,6 +27,7 @@ logger = logging.getLogger("uvicorn.error")
 
 ALLOWED_PHOTO_MIMES: Set[str] = {
     "image/jpeg",
+    "image/jpg",
     "image/png",
     "image/webp",
 }
@@ -48,6 +49,10 @@ ALLOWED_AUDIO_MIMES: Set[str] = {
     "audio/m4a",
     "audio/wav",
     "audio/x-wav",
+    "audio/wave",
+    "audio/ogg",
+    "audio/opus",
+    "audio/aac",
 }
 
 ALLOWED_AUDIO_FORMATS: Set[str] = {
@@ -56,6 +61,9 @@ ALLOWED_AUDIO_FORMATS: Set[str] = {
     "m4a",
     "mp4",
     "wav",
+    "opus",
+    "ogg",
+    "aac",
 }
 
 MAX_PHOTO_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB
@@ -63,6 +71,22 @@ MAX_AUDIO_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB
 MAX_AUDIO_DURATION_SECONDS: int = 60           # 60 seconds capped
 MAX_PHOTOS_PER_WISH: int = 3
 MAX_VOICE_PER_WISH: int = 1
+
+
+def normalize_mime_type(raw_mime: str) -> str:
+    """Normalize MIME type by stripping whitespace and discarding codec/parameter strings.
+
+    Examples:
+    - 'audio/webm;codecs=opus' -> 'audio/webm'
+    - 'audio/webm; codecs=opus' -> 'audio/webm'
+    - 'audio/webm;codecs="opus"' -> 'audio/webm'
+    - 'AUDIO/MPEG ' -> 'audio/mpeg'
+    """
+    if not raw_mime:
+        return ""
+    cleaned = raw_mime.strip().lower()
+    base_mime = cleaned.split(";")[0].strip()
+    return base_mime
 
 
 def configure_cloudinary() -> None:
@@ -112,7 +136,10 @@ def generate_wish_upload_signature(
     - Cloudinary API Secret is strictly retained on server and never exposed.
     """
     clean_media_type = media_type.strip().lower()
-    clean_mime = mime_type.strip().lower()
+    clean_mime = normalize_mime_type(mime_type)
+
+    if file_size_bytes <= 0:
+        raise ValueError("File size must be greater than 0 bytes.")
 
     if clean_media_type == "photo":
         if clean_mime not in ALLOWED_PHOTO_MIMES:
@@ -227,6 +254,8 @@ def verify_and_validate_wish_media(
             )
 
     bytes_size = resource.get("bytes") or 0
+    if bytes_size <= 0:
+        raise ValueError("Uploaded asset is empty (0 bytes).")
     max_bytes = MAX_PHOTO_SIZE_BYTES if clean_media_type == "photo" else MAX_AUDIO_SIZE_BYTES
     if bytes_size > max_bytes:
         raise ValueError(f"Uploaded asset size ({bytes_size} bytes) exceeds maximum limit of {max_bytes} bytes")
@@ -242,10 +271,13 @@ def verify_and_validate_wish_media(
         else:
             actual_duration = None
 
-        if actual_duration is not None and actual_duration > MAX_AUDIO_DURATION_SECONDS:
-            raise ValueError(
-                f"Voice note duration ({actual_duration}s) exceeds maximum allowed limit of {MAX_AUDIO_DURATION_SECONDS} seconds"
-            )
+        if actual_duration is not None:
+            if actual_duration <= 0:
+                raise ValueError("Voice note duration must be at least 1 second.")
+            if actual_duration > MAX_AUDIO_DURATION_SECONDS:
+                raise ValueError(
+                    f"Voice note duration ({actual_duration}s) exceeds maximum allowed limit of {MAX_AUDIO_DURATION_SECONDS} seconds"
+                )
 
     secure_url = resource.get("secure_url")
     if not secure_url or not secure_url.startswith("https://"):

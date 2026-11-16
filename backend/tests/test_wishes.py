@@ -593,6 +593,350 @@ async def test_wish_media_attachments_and_isolation():
                     )
 
 
+@pytest.mark.asyncio
+async def test_phase_5_2_1_audio_compatibility_and_uploads():
+    """Phase 5.2.1: Comprehensive Regression Tests for Audio Compatibility and Uploads.
+    
+    Verifies all 14 specified audio scenarios:
+    1. audio/webm;codecs=opus acceptance in signature and verification
+    2. WebM/Opus recording upload and verification
+    3. MP3 upload
+    4. M4A upload
+    5. WAV upload
+    6. Unsupported MIME rejection
+    7. Files > 10MB rejection
+    8. Audio > 60s rejection
+    9. Empty or 0-duration audio rejection
+    10. Duplicate audio attachment rejection (max 1 audio per wish)
+    11. Audio replacement and deletion
+    12. Cross-wish and cross-universe ownership rejection
+    13. Cloudinary cleanup after deleted upload
+    14. Media isolation from creator gallery and soundtrack
+    """
+    from unittest.mock import patch
+    from app.services.wish_media_service import normalize_mime_type
+
+    # Unit checks for MIME normalization
+    assert normalize_mime_type("audio/webm;codecs=opus") == "audio/webm"
+    assert normalize_mime_type("audio/webm; codecs=opus") == "audio/webm"
+    assert normalize_mime_type('audio/webm;codecs="opus"') == "audio/webm"
+    assert normalize_mime_type("AUDIO/MPEG ; charset=utf-8") == "audio/mpeg"
+    assert normalize_mime_type("audio/x-m4a") == "audio/x-m4a"
+    assert normalize_mime_type("") == ""
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        unique_id = secrets.token_hex(4)
+        birthday_time = (datetime.now(timezone.utc) + timedelta(days=20)).strftime("%Y-%m-%d")
+
+        # 1. Create test universe
+        create_resp = await client.post(
+            "/api/v1/universes",
+            json={
+                "recipient_name": f"Riya-{unique_id}",
+                "birthday_date": birthday_time,
+                "personal_message": "Audio compatibility testing universe",
+                "sender_name": "Dev",
+                "theme": "celestial-blush",
+            },
+        )
+        assert create_resp.status_code == 201
+        univ_data = create_resp.json()
+        slug = univ_data["public_slug"]
+        token = univ_data["edit_token"]
+        universe_id = univ_data["id"]
+
+        try:
+            # 2. Submit test wish
+            wish_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes",
+                json={
+                    "message": "Happy Birthday Riya! Sing loud under the stars!",
+                    "is_anonymous": False,
+                    "display_name": "Dev",
+                },
+            )
+            assert wish_resp.status_code == 201
+            wish_data = wish_resp.json()
+            wish_id = wish_data["wish_id"]
+            draft_token = wish_data["draft_token"]
+
+            # Scenario 1: audio/webm;codecs=opus in signature request
+            sig_opus_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 500000, "mime_type": "audio/webm;codecs=opus"},
+            )
+            assert sig_opus_resp.status_code == 200
+            sig_opus_data = sig_opus_resp.json()
+            assert sig_opus_data["resource_type"] == "video"
+            assert sig_opus_data["folder"] == f"universes/{universe_id}/wishes/{wish_id}/media"
+
+            # Scenario 2: WebM/Opus verification (Cloudinary returns format='webm', resource_type='video')
+            public_id_opus = f"universes/{universe_id}/wishes/{wish_id}/media/audio_opus_1"
+            mock_opus_resource = {
+                "public_id": public_id_opus,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{public_id_opus}.webm",
+                "resource_type": "video",
+                "format": "webm",
+                "bytes": 500000,
+                "duration": 30.0,
+                "created_at": "2026-11-16T12:00:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_opus_resource):
+                verify_opus = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": public_id_opus,
+                        "media_type": "audio",
+                        "url": mock_opus_resource["secure_url"],
+                        "file_size_bytes": 500000,
+                        "duration_seconds": 30,
+                    },
+                )
+                assert verify_opus.status_code == 201
+                opus_media = verify_opus.json()
+                assert opus_media["media_type"] == "audio"
+                assert opus_media["duration_seconds"] == 30
+                opus_media_id = opus_media["id"]
+
+            # Scenario 10: Duplicate audio attachment rejection (enforcing max 1 audio per wish)
+            dup_sig = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 400000, "mime_type": "audio/mp3"},
+            )
+            assert dup_sig.status_code == 400
+            assert "maximum limit of 1 voice note" in dup_sig.json()["detail"].lower()
+
+            # Scenario 11 & 13: Audio replacement and deletion + Cloudinary cleanup
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}) as mock_destroy:
+                del_resp = await client.delete(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/{opus_media_id}",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                )
+                assert del_resp.status_code == 200
+                assert del_resp.json()["status"] == "deleted"
+                mock_destroy.assert_called_once()
+
+            # Confirm voice slot is freed
+            wish_check = await client.get(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}",
+                headers={"X-Wish-Draft-Token": draft_token},
+            )
+            assert len(wish_check.json()["media"]) == 0
+
+            # Scenario 3: MP3 upload
+            sig_mp3 = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 1024 * 1024, "mime_type": "audio/mpeg"},
+            )
+            assert sig_mp3.status_code == 200
+            public_id_mp3 = f"universes/{universe_id}/wishes/{wish_id}/media/audio_mp3"
+            mock_mp3_res = {
+                "public_id": public_id_mp3,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{public_id_mp3}.mp3",
+                "resource_type": "video",
+                "format": "mp3",
+                "bytes": 1024 * 1024,
+                "duration": 48.0,
+                "created_at": "2026-11-16T12:05:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_mp3_res):
+                verify_mp3 = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": public_id_mp3,
+                        "media_type": "audio",
+                        "url": mock_mp3_res["secure_url"],
+                        "file_size_bytes": 1024 * 1024,
+                        "duration_seconds": 48,
+                    },
+                )
+                assert verify_mp3.status_code == 201
+                mp3_id = verify_mp3.json()["id"]
+
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                await client.delete(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/{mp3_id}",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                )
+
+            # Scenario 4: M4A upload
+            sig_m4a = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 800000, "mime_type": "audio/m4a"},
+            )
+            assert sig_m4a.status_code == 200
+            public_id_m4a = f"universes/{universe_id}/wishes/{wish_id}/media/audio_m4a"
+            mock_m4a_res = {
+                "public_id": public_id_m4a,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{public_id_m4a}.m4a",
+                "resource_type": "video",
+                "format": "m4a",
+                "bytes": 800000,
+                "duration": 22.0,
+                "created_at": "2026-11-16T12:10:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_m4a_res):
+                verify_m4a = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": public_id_m4a,
+                        "media_type": "audio",
+                        "url": mock_m4a_res["secure_url"],
+                        "file_size_bytes": 800000,
+                        "duration_seconds": 22,
+                    },
+                )
+                assert verify_m4a.status_code == 201
+                m4a_id = verify_m4a.json()["id"]
+
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                await client.delete(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/{m4a_id}",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                )
+
+            # Scenario 5: WAV upload
+            sig_wav = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 2000000, "mime_type": "audio/wav"},
+            )
+            assert sig_wav.status_code == 200
+            public_id_wav = f"universes/{universe_id}/wishes/{wish_id}/media/audio_wav"
+            mock_wav_res = {
+                "public_id": public_id_wav,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{public_id_wav}.wav",
+                "resource_type": "video",
+                "format": "wav",
+                "bytes": 2000000,
+                "duration": 18.0,
+                "created_at": "2026-11-16T12:15:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_wav_res):
+                verify_wav = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": public_id_wav,
+                        "media_type": "audio",
+                        "url": mock_wav_res["secure_url"],
+                        "file_size_bytes": 2000000,
+                        "duration_seconds": 18,
+                    },
+                )
+                assert verify_wav.status_code == 201
+                wav_id = verify_wav.json()["id"]
+
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                await client.delete(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/{wav_id}",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                )
+
+            # Scenario 6: Unsupported MIME rejection
+            bad_mime_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 500000, "mime_type": "audio/flac"},
+            )
+            assert bad_mime_resp.status_code == 400
+            assert "unsupported" in bad_mime_resp.json()["detail"].lower()
+
+            # Scenario 7: Files > 10MB rejection
+            oversize_sig = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 15 * 1024 * 1024, "mime_type": "audio/mp3"},
+            )
+            assert oversize_sig.status_code in (400, 422)
+
+            # Scenario 8: Audio > 60s rejection
+            public_id_toolong = f"universes/{universe_id}/wishes/{wish_id}/media/audio_toolong"
+            mock_toolong_res = {
+                "public_id": public_id_toolong,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{public_id_toolong}.mp3",
+                "resource_type": "video",
+                "format": "mp3",
+                "bytes": 500000,
+                "duration": 65.5,
+                "created_at": "2026-11-16T12:20:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_toolong_res):
+                toolong_verify = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": public_id_toolong,
+                        "media_type": "audio",
+                        "url": mock_toolong_res["secure_url"],
+                        "file_size_bytes": 500000,
+                        "duration_seconds": 66,
+                    },
+                )
+                assert toolong_verify.status_code == 400
+                assert "exceeds" in toolong_verify.json()["detail"].lower()
+
+            # Scenario 9: Empty or 0-duration audio rejection
+            zero_bytes_sig = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 0, "mime_type": "audio/mp3"},
+            )
+            assert zero_bytes_sig.status_code == 422
+
+            zero_dur_verify = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={
+                    "public_id": f"universes/{universe_id}/wishes/{wish_id}/media/audio_zero",
+                    "media_type": "audio",
+                    "url": "https://res.cloudinary.com/test.mp3",
+                    "file_size_bytes": 50000,
+                    "duration_seconds": 0,
+                },
+            )
+            assert zero_dur_verify.status_code in (400, 422)
+
+            # Scenario 12: Cross-wish and cross-universe ownership rejection
+            foreign_public_id = "universes/00000000-0000-0000-0000-000000000000/wishes/other/media/audio_hack"
+            foreign_verify = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={
+                    "public_id": foreign_public_id,
+                    "media_type": "audio",
+                    "url": "https://res.cloudinary.com/test/hacked.mp3",
+                    "file_size_bytes": 50000,
+                },
+            )
+            assert foreign_verify.status_code == 403
+
+            # Scenario 14: Media isolation check against creator gallery and soundtrack
+            creator_gallery = await client.get(f"/api/v1/universes/{slug}/media")
+            assert creator_gallery.status_code == 200
+            assert len(creator_gallery.json()) == 0
+
+            creator_soundtrack = await client.get(f"/api/v1/universes/{slug}/audio")
+            assert creator_soundtrack.status_code == 200
+            assert creator_soundtrack.json()["is_configured"] is False
+
+        finally:
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                with patch("cloudinary.api.delete_resources_by_prefix", return_value={"deleted": {}}):
+                    await client.delete(
+                        f"/api/v1/universes/{slug}",
+                        headers={"X-Edit-Token": token},
+                    )
+
+
 def test_sqlite_alembic_migration_wishes_upgrade_and_downgrade():
     """Verify that Alembic migrations f5a1c8b92d04 and a7c4e2d19f8b upgrade and downgrade cleanly on SQLite."""
     from alembic.config import Config

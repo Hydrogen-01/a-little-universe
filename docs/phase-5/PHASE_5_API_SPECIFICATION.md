@@ -185,7 +185,13 @@ Generates signed Cloudinary upload credentials for direct client-to-CDN upload o
 - **Path**: `/api/v1/universes/{slug}/wishes/{wish_id}/media/signature`
 - **Authentication**: Header `X-Wish-Draft-Token: <token>`
 
-#### Request Body:
+#### MIME Normalization & Supported Formats (Phase 5.2.1):
+- **Normalization Engine**: The backend automatically normalizes MIME types by stripping whitespace and discarding browser codec parameter clauses (e.g. `audio/webm;codecs=opus` is normalized to base `audio/webm`).
+- **Permitted Photo MIMEs**: `image/jpeg`, `image/jpg`, `image/png`, `image/webp` (max 10MB, max 3 photos per wish).
+- **Permitted Audio MIMEs**: `audio/mpeg`, `audio/mp3`, `audio/webm`, `video/webm`, `audio/mp4`, `audio/x-m4a`, `audio/m4a`, `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/ogg`, `audio/opus`, `audio/aac` (max 10MB, max 60 seconds duration, max 1 voice note per wish).
+- **Supported Audio Delivery Formats**: `mp3`, `webm`, `m4a`, `mp4`, `wav`, `opus`, `ogg`, `aac`.
+
+#### Request Body (Photo):
 ```json
 {
   "media_type": "photo",
@@ -194,14 +200,27 @@ Generates signed Cloudinary upload credentials for direct client-to-CDN upload o
 }
 ```
 
+#### Request Body (Voice Note / Audio File):
+```json
+{
+  "media_type": "audio",
+  "file_size_bytes": 524288,
+  "mime_type": "audio/webm;codecs=opus"
+}
+```
+
 #### Response `200 OK`:
 ```json
 {
-  "upload_url": "https://api.cloudinary.com/v1_1/little-universe/image/upload",
+  "upload_url": "https://api.cloudinary.com/v1_1/little-universe/video/upload",
   "signature": "c8f2b3e4a5d6...",
   "timestamp": 1794774000,
+  "public_id": "media_audio_a1b2c3d4_1794774000",
+  "expected_full_public_id": "universes/7b8f9e01-1234-4a56-b789-0123456789ab/wishes/c9a8b7d6-5432-10fe-dcba-9876543210fe/media/media_audio_a1b2c3d4_1794774000",
+  "folder": "universes/7b8f9e01-1234-4a56-b789-0123456789ab/wishes/c9a8b7d6-5432-10fe-dcba-9876543210fe/media",
   "api_key": "123456789012345",
-  "folder": "universes/kuheli-birthday-02c7/wishes/7b8f9e01-1234-4a56-b789-0123456789ab/media"
+  "cloud_name": "little-universe",
+  "resource_type": "video"
 }
 ```
 

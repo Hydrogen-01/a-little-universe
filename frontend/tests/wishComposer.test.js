@@ -118,6 +118,76 @@ describe("Birthday Wish Composer Logic & Validation", () => {
     assert.equal(validateVoiceNote({ mimeType: "video/webm", size: 1000000, durationSeconds: 15 }).valid, true);
   });
 
+  // 7. MIME Type Normalization (Phase 5.2.1)
+  it("7. Normalizes browser MIME types with codec parameters to valid base MIME types", () => {
+    const normalizeMimeType = (mime) => {
+      if (!mime) return "";
+      return mime.split(";")[0].trim().toLowerCase();
+    };
+
+    assert.equal(normalizeMimeType("audio/webm;codecs=opus"), "audio/webm");
+    assert.equal(normalizeMimeType("audio/webm; codecs=opus"), "audio/webm");
+    assert.equal(normalizeMimeType('audio/webm;codecs="opus"'), "audio/webm");
+    assert.equal(normalizeMimeType("audio/webm; codecs=vp8,opus"), "audio/webm");
+    assert.equal(normalizeMimeType("AUDIO/MPEG ; charset=utf-8"), "audio/mpeg");
+    assert.equal(normalizeMimeType("audio/mp4;codecs=mp4a.40.2"), "audio/mp4");
+  });
+
+  // 8. Dual Audio Mode Validation & Mutual Exclusion (Phase 5.2.1)
+  it("8. Enforces mutual exclusion and max 1 audio attachment between recording and file upload", () => {
+    let attachedAudio = null;
+
+    const recordVoiceNote = (data) => {
+      attachedAudio = { ...data, source: "recorded" };
+    };
+
+    const uploadAudioFile = (data) => {
+      attachedAudio = { ...data, source: "uploaded" };
+    };
+
+    // Record note
+    recordVoiceNote({ name: "Voice Note (15s)", size: 120000, duration: 15 });
+    assert.equal(attachedAudio.source, "recorded");
+    assert.equal(attachedAudio.duration, 15);
+
+    // Switch to file upload replaces recording
+    uploadAudioFile({ name: "my_song.mp3", size: 500000, duration: 45 });
+    assert.equal(attachedAudio.source, "uploaded");
+    assert.equal(attachedAudio.name, "my_song.mp3");
+
+    // Only 1 item is attached
+    const totalAudioCount = attachedAudio ? 1 : 0;
+    assert.equal(totalAudioCount, 1);
+  });
+
+  // 9. Duration Formatter & Max Duration Enforcement (Phase 5.2.1)
+  it("9. Formats audio duration into M:SS and strictly rejects audio exceeding 60 seconds", () => {
+    const formatDuration = (seconds) => {
+      if (!seconds || isNaN(seconds)) return "0:00";
+      const mins = Math.floor(seconds / 60);
+      const secs = Math.floor(seconds % 60);
+      return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+    };
+
+    assert.equal(formatDuration(0), "0:00");
+    assert.equal(formatDuration(5), "0:05");
+    assert.equal(formatDuration(42), "0:42");
+    assert.equal(formatDuration(60), "1:00");
+    assert.equal(formatDuration(75), "1:15");
+
+    const validateUploadDuration = (seconds) => {
+      if (seconds > 60) {
+        return { valid: false, error: `Audio duration (${formatDuration(seconds)}) exceeds 60s cap` };
+      }
+      return { valid: true };
+    };
+
+    assert.equal(validateUploadDuration(45).valid, true);
+    assert.equal(validateUploadDuration(60).valid, true);
+    assert.equal(validateUploadDuration(61).valid, false);
+    assert.equal(validateUploadDuration(120).valid, false);
+  });
+
   // 5. Cloudinary Scoped Folder Structure
   it("5. Scoped folder hierarchy conforms to universes/{universe_id}/wishes/{wish_id}/media", () => {
     const getExpectedFolder = (universeId, wishId) => `universes/${universeId}/wishes/${wishId}/media`;

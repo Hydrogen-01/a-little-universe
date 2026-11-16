@@ -128,6 +128,14 @@ class WishMediaSignatureRequest(BaseModel):
             raise ValueError(f"Invalid media_type '{v}'. Must be 'photo' or 'audio'.")
         return clean
 
+    @field_validator("mime_type")
+    @classmethod
+    def validate_mime_type(cls, v: str) -> str:
+        clean = v.strip()
+        if not clean:
+            raise ValueError("MIME type cannot be empty.")
+        return clean
+
 
 class WishMediaSignatureResponse(BaseModel):
     """Signed upload credentials for direct client-to-Cloudinary upload."""
@@ -148,7 +156,7 @@ class WishMediaVerifyRequest(BaseModel):
     media_type: str = Field(..., description="'photo' or 'audio'")
     url: str = Field(..., description="Cloudinary delivery URL")
     file_size_bytes: int = Field(..., ge=1, le=10 * 1024 * 1024)
-    duration_seconds: Optional[int] = Field(None, ge=0, le=120)
+    duration_seconds: Optional[int] = Field(None, ge=1, le=120)
 
     @field_validator("media_type")
     @classmethod

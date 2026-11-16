@@ -119,6 +119,16 @@ These architectural and product decisions are finalized and immutable across all
     - **Pending Approval Clear Expectations**: Confirmation UI reinforces that wishes require creator review before appearing on the public wall, preventing premature assumptions of publication.
     - **Critical Media Isolation Guarantee**: Contributor wish photos and audio never appear in the creator's 11-photo gallery or soundtrack player. Wish deletions never touch or cascade into creator media assets.
 
+17. **Voice Recording Compatibility & Audio File Upload Enhancement (Phase 5.2.1 Completed ✅)**:
+    - **MediaRecorder MIME Normalization**: Solved browser codec variation issue (`Unsupported audio format 'audio/webm;codecs=opus'`) by implementing backend MIME normalization (`normalize_mime_type`) that strips whitespace, lowercases, and cleanly extracts the base MIME type before schema validation.
+    - **Extended Audio Whitelist**: Added full support for WebM/Opus, MP3, M4A, WAV, and AAC formats (`audio/webm`, `video/webm`, `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/x-m4a`, `audio/m4a`, `audio/wav`, `audio/x-wav`, `audio/ogg`, `audio/opus`, `audio/aac`) and Cloudinary delivery formats (`mp3`, `webm`, `m4a`, `mp4`, `wav`, `opus`, `ogg`, `aac`).
+    - **Dual Independent Audio Controls in Composer UI**:
+      - **Option 1: Record Voice Note**: Direct microphone recording with live visual countdown (`0:xx / 1:00`), bouncing soundwave bars, 60s auto-stop, audio preview player, re-record action, and safe deletion.
+      - **Option 2: Upload Audio File**: Dedicated file picker for pre-recorded audio files (`.mp3, .m4a, .wav, .webm`) with client-side duration detection via HTML5 `<audio>` metadata and immediate friendly rejection if duration > 60s or file > 10MB.
+    - **Strict Mutual Exclusion**: Enforces maximum of 1 audio item per wish draft (recording a note clears an uploaded file and vice versa).
+    - **Authoritative Server Validation**: Server validates file size (>0 and <=10MB), duration (>=1s and <=60s), format, and rejects duplicate audio attachments per wish.
+    - **Zero Database Changes Needed**: Fully compatible with existing `wish_media` schema (`duration_seconds`, `file_size_bytes`, `media_type`). 100% media isolation from creator gallery preserved.
+
 ---
 
 ## 4. Target Audience & Use Cases
