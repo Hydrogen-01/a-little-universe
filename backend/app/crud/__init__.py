@@ -19,6 +19,10 @@ from app.crud.wishes import (
     toggle_universe_wishes,
     get_wish_stats,
     verify_draft_token,
+    get_wish_media_for_wish,
+    get_wish_media_by_id,
+    add_wish_media,
+    delete_wish_media,
 )
 
 __all__ = [
@@ -40,4 +44,8 @@ __all__ = [
     "toggle_universe_wishes",
     "get_wish_stats",
     "verify_draft_token",
+    "get_wish_media_for_wish",
+    "get_wish_media_by_id",
+    "add_wish_media",
+    "delete_wish_media",
 ]

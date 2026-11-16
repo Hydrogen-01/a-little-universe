@@ -9,12 +9,12 @@ import secrets
 import hmac
 import hashlib
 from datetime import datetime, timezone
-from typing import Optional, List, Tuple, Dict
+from typing import Optional, List, Tuple, Dict, Any
 from sqlalchemy import select, func, and_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.universe import Universe
-from app.models.wishes import BirthdayWish
+from app.models.wishes import BirthdayWish, WishMedia
 from app.schemas.wishes import (
     WishCreateRequest,
     WishDraftUpdateRequest,
@@ -251,3 +251,79 @@ async def toggle_universe_wishes(
     await db.commit()
     await db.refresh(universe)
     return universe
+
+
+# ---------------------------------------------------------------------------
+# Wish Media Attachment CRUD Operations (Phase 5.2)
+# ---------------------------------------------------------------------------
+
+async def get_wish_media_for_wish(
+    db: AsyncSession, wish_id: uuid.UUID
+) -> List[WishMedia]:
+    """Retrieve all media items attached to a specific wish."""
+    stmt = (
+        select(WishMedia)
+        .where(WishMedia.wish_id == wish_id)
+        .order_by(WishMedia.display_order.asc(), WishMedia.created_at.asc())
+    )
+    res = await db.execute(stmt)
+    return list(res.scalars().all())
+
+
+async def get_wish_media_by_id(
+    db: AsyncSession, media_id: uuid.UUID
+) -> Optional[WishMedia]:
+    """Retrieve a single wish media item by ID."""
+    stmt = select(WishMedia).where(WishMedia.id == media_id)
+    res = await db.execute(stmt)
+    return res.scalar_one_or_none()
+
+
+async def add_wish_media(
+    db: AsyncSession,
+    wish: BirthdayWish,
+    media_data: Dict[str, Any],
+) -> WishMedia:
+    """Persist verified wish media attachment with strict count limits.
+    
+    Limits:
+    - Maximum 3 photos per wish.
+    - Maximum 1 voice note per wish.
+    """
+    media_type = media_data["media_type"].strip().lower()
+    existing_media = await get_wish_media_for_wish(db, wish.id)
+
+    if media_type == "photo":
+        photos_count = sum(1 for m in existing_media if m.media_type == "photo")
+        if photos_count >= 3:
+            raise ValueError("Maximum limit of 3 photographs per wish exceeded.")
+    elif media_type == "audio":
+        audio_count = sum(1 for m in existing_media if m.media_type == "audio")
+        if audio_count >= 1:
+            raise ValueError("Maximum limit of 1 voice note per wish exceeded.")
+    else:
+        raise ValueError(f"Invalid media_type '{media_type}'.")
+
+    next_order = len(existing_media)
+
+    item = WishMedia(
+        wish_id=wish.id,
+        media_type=media_type,
+        url=media_data["secure_url"],
+        public_id=media_data["cloudinary_public_id"],
+        duration_seconds=media_data.get("duration_seconds"),
+        file_size_bytes=media_data["file_size_bytes"],
+        display_order=next_order,
+    )
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+async def delete_wish_media(
+    db: AsyncSession, media_item: WishMedia
+) -> None:
+    """Permanently delete a wish media record from the database."""
+    await db.delete(media_item)
+    await db.commit()

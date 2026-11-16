@@ -19,6 +19,7 @@ from app.models import (
     UniverseMedia,
     UniverseSoundtrack,
     BirthdayWish,
+    WishMedia,
 )  # Ensure all models are loaded
 
 config = context.config

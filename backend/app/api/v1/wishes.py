@@ -4,12 +4,15 @@ Provides public wish submission and wall viewing, alongside creator-authenticate
 moderation and submission management endpoints.
 """
 
+from __future__ import annotations
+
 import uuid
-from typing import Optional
+from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Header, Path, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.models.wishes import BirthdayWish
 from app.crud.universe import get_universe_by_slug, verify_edit_token
 from app.crud.wishes import (
     create_wish,
@@ -22,6 +25,10 @@ from app.crud.wishes import (
     toggle_universe_wishes,
     get_wish_stats,
     verify_draft_token,
+    get_wish_media_for_wish,
+    get_wish_media_by_id,
+    add_wish_media,
+    delete_wish_media,
 )
 from app.schemas.wishes import (
     WishCreateRequest,
@@ -34,9 +41,20 @@ from app.schemas.wishes import (
     WishStatusUpdateRequest,
     WishToggleSubmissionsRequest,
     WishModerationStatsResponse,
+    WishMediaPublicResponse,
+    WishMediaResponse,
+    WishMediaSignatureRequest,
+    WishMediaSignatureResponse,
+    WishMediaVerifyRequest,
     resolve_public_display_name,
 )
 from app.services.rate_limiter import wish_rate_limiter, get_client_ip
+from app.services.wish_media_service import (
+    generate_wish_upload_signature,
+    verify_and_validate_wish_media,
+    delete_wish_media_resource,
+    delete_wish_folder,
+)
 from app.api.v1.universes import extract_token
 
 router = APIRouter(prefix="/universes", tags=["wishes"])
@@ -49,6 +67,40 @@ def extract_draft_token(
     if x_wish_draft_token and x_wish_draft_token.strip():
         return x_wish_draft_token.strip()
     return None
+
+
+def _serialize_public_media(wish: BirthdayWish) -> list[WishMediaPublicResponse]:
+    """Convert attached media items to public-safe schemas."""
+    media_list = getattr(wish, "media", []) or []
+    return [
+        WishMediaPublicResponse(
+            id=m.id,
+            media_type=m.media_type,
+            url=m.url,
+            duration_seconds=m.duration_seconds,
+            display_order=m.display_order,
+        )
+        for m in media_list
+    ]
+
+
+def _serialize_moderation_media(wish: BirthdayWish) -> list[WishMediaResponse]:
+    """Convert attached media items to studio moderation schemas."""
+    media_list = getattr(wish, "media", []) or []
+    return [
+        WishMediaResponse(
+            id=m.id,
+            wish_id=m.wish_id,
+            media_type=m.media_type,
+            url=m.url,
+            public_id=m.public_id,
+            duration_seconds=m.duration_seconds,
+            file_size_bytes=m.file_size_bytes,
+            display_order=m.display_order,
+            created_at=m.created_at,
+        )
+        for m in media_list
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -108,6 +160,7 @@ async def submit_birthday_wish(
         display_name=wish.display_name,
         is_anonymous=wish.is_anonymous,
         created_at=wish.created_at,
+        media=_serialize_moderation_media(wish),
     )
 
 
@@ -141,6 +194,7 @@ async def list_published_wishes(
             display_name=resolve_public_display_name(w.display_name, w.is_anonymous, w.id),
             is_anonymous=w.is_anonymous,
             created_at=w.created_at,
+            media=_serialize_public_media(w),
         )
         for w in items
     ]
@@ -180,6 +234,7 @@ async def get_single_wish(
             display_name=resolve_public_display_name(wish.display_name, wish.is_anonymous, wish.id),
             is_anonymous=wish.is_anonymous,
             created_at=wish.created_at,
+            media=_serialize_public_media(wish),
         )
 
     # If unapproved, only contributor with valid draft token can view it
@@ -190,6 +245,7 @@ async def get_single_wish(
             display_name=resolve_public_display_name(wish.display_name, wish.is_anonymous, wish.id),
             is_anonymous=wish.is_anonymous,
             created_at=wish.created_at,
+            media=_serialize_public_media(wish),
         )
 
     # Do not leak existence of unapproved/rejected wish to public visitors
@@ -245,6 +301,7 @@ async def update_draft_wish(
         display_name=updated.display_name,
         is_anonymous=updated.is_anonymous,
         created_at=updated.created_at,
+        media=_serialize_moderation_media(updated),
     )
 
 
@@ -276,8 +333,190 @@ async def delete_draft_wish(
     if not verify_draft_token(wish, raw_draft_token):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid draft management token.")
 
+    # Clean up any Cloudinary media assets attached to this wish
+    delete_wish_folder(universe.id, wish.id)
+
     await delete_wish(db, wish)
     return {"status": "deleted", "wish_id": str(wish_id)}
+
+
+# ---------------------------------------------------------------------------
+# Category B: Wish Media Attachments (Photos & Voice Notes)
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/{slug}/wishes/{wish_id}/media/signature",
+    response_model=WishMediaSignatureResponse,
+    summary="Request signed upload authorization for wish media",
+    description="Generates signed Cloudinary upload parameters for contributor photos or voice notes.",
+)
+async def request_wish_media_signature(
+    sig_req: WishMediaSignatureRequest,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    wish_id: uuid.UUID = Path(..., description="Unique wish identifier"),
+    raw_draft_token: Optional[str] = Depends(extract_draft_token),
+    db: AsyncSession = Depends(get_db),
+):
+    if not raw_draft_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Contributor draft management token is required in 'X-Wish-Draft-Token' header.",
+        )
+
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Birthday universe not found.")
+
+    wish = await get_wish_by_id(db, wish_id)
+    if not wish or wish.universe_id != universe.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wish not found.")
+
+    if not verify_draft_token(wish, raw_draft_token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid draft management token.")
+
+    if wish.publication_status in ("published", "rejected"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot add media to a wish with status '{wish.publication_status}'.",
+        )
+
+    # Check media attachment limits before generating signature
+    existing_media = await get_wish_media_for_wish(db, wish.id)
+    if sig_req.media_type == "photo":
+        photos_count = sum(1 for m in existing_media if m.media_type == "photo")
+        if photos_count >= 3:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Maximum limit of 3 photographs per wish exceeded.",
+            )
+    elif sig_req.media_type == "audio":
+        audio_count = sum(1 for m in existing_media if m.media_type == "audio")
+        if audio_count >= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Maximum limit of 1 voice note per wish exceeded.",
+            )
+
+    try:
+        sig_data = generate_wish_upload_signature(
+            universe.id, wish.id, sig_req.media_type, sig_req.mime_type, sig_req.file_size_bytes
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    return WishMediaSignatureResponse(**sig_data)
+
+
+@router.post(
+    "/{slug}/wishes/{wish_id}/media/verify",
+    response_model=WishMediaResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Verify & attach uploaded wish media",
+    description="Verifies Cloudinary asset server-to-server and attaches it to the unapproved wish draft.",
+)
+async def verify_and_attach_wish_media(
+    verify_req: WishMediaVerifyRequest,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    wish_id: uuid.UUID = Path(..., description="Unique wish identifier"),
+    raw_draft_token: Optional[str] = Depends(extract_draft_token),
+    db: AsyncSession = Depends(get_db),
+):
+    if not raw_draft_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Contributor draft management token is required in 'X-Wish-Draft-Token' header.",
+        )
+
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Birthday universe not found.")
+
+    wish = await get_wish_by_id(db, wish_id)
+    if not wish or wish.universe_id != universe.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wish not found.")
+
+    if not verify_draft_token(wish, raw_draft_token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid draft management token.")
+
+    if wish.publication_status in ("published", "rejected"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot attach media to a wish with status '{wish.publication_status}'.",
+        )
+
+    try:
+        verified_data = verify_and_validate_wish_media(
+            universe.id,
+            wish.id,
+            verify_req.public_id,
+            verify_req.media_type,
+            verify_req.duration_seconds,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    try:
+        media_item = await add_wish_media(db, wish, verified_data)
+    except ValueError as e:
+        # Delete the uploaded asset from Cloudinary since limit was violated
+        delete_wish_media_resource(verified_data["cloudinary_public_id"], verify_req.media_type)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    return WishMediaResponse(
+        id=media_item.id,
+        wish_id=media_item.wish_id,
+        media_type=media_item.media_type,
+        url=media_item.url,
+        public_id=media_item.public_id,
+        duration_seconds=media_item.duration_seconds,
+        file_size_bytes=media_item.file_size_bytes,
+        display_order=media_item.display_order,
+        created_at=media_item.created_at,
+    )
+
+
+@router.delete(
+    "/{slug}/wishes/{wish_id}/media/{media_id}",
+    summary="Delete wish media item",
+    description="Deletes an attached photo or voice note from an unapproved wish draft.",
+)
+async def delete_attached_wish_media(
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    wish_id: uuid.UUID = Path(..., description="Unique wish identifier"),
+    media_id: uuid.UUID = Path(..., description="Unique media item identifier"),
+    raw_draft_token: Optional[str] = Depends(extract_draft_token),
+    db: AsyncSession = Depends(get_db),
+):
+    if not raw_draft_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Contributor draft management token is required in 'X-Wish-Draft-Token' header.",
+        )
+
+    universe = await get_universe_by_slug(db, slug)
+    if not universe:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Birthday universe not found.")
+
+    wish = await get_wish_by_id(db, wish_id)
+    if not wish or wish.universe_id != universe.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wish not found.")
+
+    if not verify_draft_token(wish, raw_draft_token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid draft management token.")
+
+    media_item = await get_wish_media_by_id(db, media_id)
+    if not media_item or media_item.wish_id != wish.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found in this wish.")
+
+    # Delete from Cloudinary
+    delete_wish_media_resource(media_item.public_id, media_item.media_type)
+
+    # Delete from DB
+    await delete_wish_media(db, media_item)
+
+    return {"status": "deleted", "media_id": str(media_id)}
 
 
 # ---------------------------------------------------------------------------
@@ -337,6 +576,7 @@ async def list_wishes_for_creator_moderation(
             created_at=w.created_at,
             updated_at=w.updated_at,
             published_at=w.published_at,
+            media=_serialize_moderation_media(w),
         )
         for w in items
     ]
@@ -426,6 +666,7 @@ async def update_wish_status(
         created_at=updated.created_at,
         updated_at=updated.updated_at,
         published_at=updated.published_at,
+        media=_serialize_moderation_media(updated),
     )
 
 
@@ -446,15 +687,8 @@ async def creator_delete_wish(
     if not wish or wish.universe_id != universe.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wish not found in this universe.")
 
+    # Clean up Cloudinary wish folder
+    delete_wish_folder(universe.id, wish.id)
+
     await delete_wish(db, wish)
     return {"status": "deleted", "wish_id": str(wish_id)}
-
-    stats = await get_wish_stats(db, universe.id)
-    return WishModerationStatsResponse(
-        total_wishes=stats.get("total_wishes", 0),
-        pending_approval=stats.get("pending_approval", 0),
-        published=stats.get("published", 0),
-        rejected=stats.get("rejected", 0),
-        hidden=stats.get("hidden", 0),
-        allow_wishes=getattr(universe, "allow_wishes", True),
-    )

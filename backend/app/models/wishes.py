@@ -56,6 +56,15 @@ class BirthdayWish(Base):
     # Relationship to parent universe
     universe = relationship("Universe", back_populates="wishes")
 
+    # Relationship to attached media (photos & voice notes)
+    media = relationship(
+        "WishMedia",
+        back_populates="wish",
+        cascade="all, delete-orphan",
+        order_by="WishMedia.display_order",
+        lazy="selectin",
+    )
+
     __table_args__ = (
         # Optimized index for public wall queries (approved and ordered)
         Index("ix_wishes_universe_status_order", "universe_id", "publication_status", "display_order"),
@@ -63,3 +72,34 @@ class BirthdayWish(Base):
 
     def __repr__(self):
         return f"<BirthdayWish(id={self.id}, universe_id={self.universe_id}, status={self.publication_status}, anonymous={self.is_anonymous})>"
+
+
+class WishMedia(Base):
+    """Stores structured metadata for photos and voice notes attached to wishes.
+    
+    Guarantees 100% media isolation:
+    - Never shares tables or ownership with creator photo gallery (UniverseMedia).
+    - Scoped strictly to birthday_wishes via wish_id foreign key.
+    - Cloudinary assets reside in universes/{universe_id}/wishes/{wish_id}/media/.
+    """
+    __tablename__ = "wish_media"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    wish_id = Column(GUID, ForeignKey("birthday_wishes.id", ondelete="CASCADE"), nullable=False, index=True)
+    media_type = Column(String(20), nullable=False)  # 'photo' or 'audio'
+    url = Column(Text, nullable=False)  # Cloudinary HTTPS secure delivery URL
+    public_id = Column(String(255), nullable=False, index=True)  # Cloudinary public_id
+    duration_seconds = Column(Integer, nullable=True)  # Audio duration (seconds)
+    file_size_bytes = Column(Integer, nullable=False)  # File size in bytes
+    display_order = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    # Relationship back to parent wish
+    wish = relationship("BirthdayWish", back_populates="media")
+
+    __table_args__ = (
+        Index("ix_wish_media_wish_order", "wish_id", "display_order"),
+    )
+
+    def __repr__(self):
+        return f"<WishMedia(id={self.id}, wish_id={self.wish_id}, type={self.media_type}, order={self.display_order})>"

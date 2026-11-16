@@ -18,6 +18,11 @@ from app.schemas.wishes import (
     WishStatusUpdateRequest,
     WishToggleSubmissionsRequest,
     WishModerationStatsResponse,
+    WishMediaPublicResponse,
+    WishMediaResponse,
+    WishMediaSignatureRequest,
+    WishMediaSignatureResponse,
+    WishMediaVerifyRequest,
 )
 
 __all__ = [
@@ -38,4 +43,9 @@ __all__ = [
     "WishStatusUpdateRequest",
     "WishToggleSubmissionsRequest",
     "WishModerationStatsResponse",
+    "WishMediaPublicResponse",
+    "WishMediaResponse",
+    "WishMediaSignatureRequest",
+    "WishMediaSignatureResponse",
+    "WishMediaVerifyRequest",
 ]

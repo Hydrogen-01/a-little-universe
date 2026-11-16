@@ -353,6 +353,164 @@ export const universeApi = {
       throw new Error(extractErrorMessage(err, "Failed to remove soundtrack"), { cause: err });
     }
   },
+
+  // =========================================================================
+  // Birthday Wishes & Contributor Media API (Phase 5.1 & Phase 5.2)
+  // =========================================================================
+
+  /**
+   * Submit a new birthday wish (named or anonymous).
+   * Returns wish_id and draft_token for self-management.
+   */
+  async submitWish(slug, payload) {
+    try {
+      const response = await apiClient.post(`/api/v1/universes/${slug}/wishes`, payload);
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to submit birthday wish"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch approved and published wishes for the public wall.
+   */
+  async getPublishedWishes(slug, limit = 50, cursor = null) {
+    try {
+      const params = { limit };
+      if (cursor) params.cursor = cursor;
+      const response = await apiClient.get(`/api/v1/universes/${slug}/wishes`, { params });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load birthday wishes"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch a single wish (public if published, or draft if token provided).
+   */
+  async getSingleWish(slug, wishId, draftToken = null) {
+    try {
+      const headers = {};
+      if (draftToken) headers["X-Wish-Draft-Token"] = draftToken;
+      const response = await apiClient.get(`/api/v1/universes/${slug}/wishes/${wishId}`, { headers });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load wish"), { cause: err });
+    }
+  },
+
+  /**
+   * Update an unapproved wish draft before creator moderation.
+   */
+  async updateWishDraft(slug, wishId, payload, draftToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/wishes/${wishId}`,
+        payload,
+        { headers: { "X-Wish-Draft-Token": draftToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update wish draft"), { cause: err });
+    }
+  },
+
+  /**
+   * Retract or delete an unapproved wish draft.
+   */
+  async deleteWishDraft(slug, wishId, draftToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/wishes/${wishId}`,
+        { headers: { "X-Wish-Draft-Token": draftToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete wish draft"), { cause: err });
+    }
+  },
+
+  /**
+   * Request signed Cloudinary upload authorization for wish media.
+   */
+  async getWishMediaSignature(slug, wishId, { mediaType, fileSize, mimeType }, draftToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/wishes/${wishId}/media/signature`,
+        {
+          media_type: mediaType,
+          file_size_bytes: fileSize,
+          mime_type: mimeType,
+        },
+        { headers: { "X-Wish-Draft-Token": draftToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate media upload signature"), { cause: err });
+    }
+  },
+
+  /**
+   * Direct client-to-Cloudinary upload for wish attachments.
+   */
+  async uploadWishMediaToCloudinary(fileOrBlob, signatureData, onProgress) {
+    const formData = new FormData();
+    formData.append("file", fileOrBlob);
+    formData.append("api_key", signatureData.api_key);
+    formData.append("timestamp", signatureData.timestamp);
+    formData.append("signature", signatureData.signature);
+    formData.append("folder", signatureData.folder);
+    formData.append("public_id", signatureData.public_id);
+
+    try {
+      const response = await axios.post(signatureData.upload_url, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (progressEvent) => {
+          if (onProgress && progressEvent.total) {
+            const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            onProgress(percent);
+          }
+        },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(
+        err.response?.data?.error?.message || err.message || "Failed to upload media to Cloudinary",
+        { cause: err }
+      );
+    }
+  },
+
+  /**
+   * Server-verify uploaded Cloudinary media and attach it to the wish.
+   */
+  async verifyWishMedia(slug, wishId, verifyPayload, draftToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/wishes/${wishId}/media/verify`,
+        verifyPayload,
+        { headers: { "X-Wish-Draft-Token": draftToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to verify attached media"), { cause: err });
+    }
+  },
+
+  /**
+   * Delete an attached media item from a wish.
+   */
+  async deleteWishMedia(slug, wishId, mediaId, draftToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/wishes/${wishId}/media/${mediaId}`,
+        { headers: { "X-Wish-Draft-Token": draftToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete attached media"), { cause: err });
+    }
+  },
 };
 
 export default universeApi;

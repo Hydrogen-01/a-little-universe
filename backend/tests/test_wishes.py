@@ -22,6 +22,7 @@ Covers all 16 required test scenarios:
 
 import pytest
 import pytest_asyncio
+import asyncio
 import secrets
 from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient, ASGITransport
@@ -302,18 +303,19 @@ async def test_wishes_comprehensive_lifecycle():
             # -------------------------------------------------------------
             # Test 15: Rate limiting behavior (429 Too Many Requests)
             # -------------------------------------------------------------
-            # Max 10 requests allowed; the 11th should be throttled
-            rate_limited_hit = False
-            for i in range(15):
-                res = await client.post(
+            # Max 10 requests allowed within 60s window; burst 14 concurrent requests
+            rapid_tasks = [
+                client.post(
                     f"/api/v1/universes/{slug}/wishes",
                     json={"message": f"Rapid wish {i}", "is_anonymous": True},
                 )
-                if res.status_code == 429:
-                    rate_limited_hit = True
-                    assert "Retry-After" in res.headers
-                    break
-            assert rate_limited_hit is True
+                for i in range(14)
+            ]
+            rapid_responses = await asyncio.gather(*rapid_tasks)
+            throttled = [r for r in rapid_responses if r.status_code == 429]
+            assert len(throttled) > 0, "Expected at least one request to be throttled with 429"
+            for r in throttled:
+                assert "Retry-After" in r.headers
 
         finally:
             # -------------------------------------------------------------
@@ -330,8 +332,269 @@ async def test_wishes_comprehensive_lifecycle():
             assert check_gone.status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_wish_media_attachments_and_isolation():
+    """Verify wish media upload signatures, verification, limits, cross-ownership rejection, and isolation."""
+    from unittest.mock import patch
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        unique_id = secrets.token_hex(4)
+        birthday_time = (datetime.now(timezone.utc) + timedelta(days=20)).strftime("%Y-%m-%d")
+        create_payload = {
+            "recipient_name": f"MediaTest-{unique_id}",
+            "birthday_date": birthday_time,
+            "personal_message": "Testing community wishes media attachments",
+            "sender_name": "Media Tester",
+            "theme": "rose-quartz",
+        }
+
+        # 1. Create target universe
+        u_resp = await client.post("/api/v1/universes", json=create_payload)
+        assert u_resp.status_code == 201
+        u_data = u_resp.json()
+        slug = u_data["public_slug"]
+        token = u_data["edit_token"]
+        universe_id = u_data["id"]
+
+        try:
+            # 2. Submit a wish
+            w_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes",
+                json={
+                    "message": "Here is a memory photo and a sweet voice note for you!",
+                    "display_name": "Ananya Roy",
+                    "is_anonymous": False,
+                },
+            )
+            assert w_resp.status_code == 201
+            w_data = w_resp.json()
+            wish_id = w_data["wish_id"]
+            draft_token = w_data["draft_token"]
+
+            # 3. Test Signature Generation
+            # A. Missing draft token -> 401
+            sig_unauth = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                json={"media_type": "photo", "file_size_bytes": 1000000, "mime_type": "image/jpeg"},
+            )
+            assert sig_unauth.status_code == 401
+
+            # B. Invalid draft token -> 403
+            sig_forbidden = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": "wish_tok_invalid123"},
+                json={"media_type": "photo", "file_size_bytes": 1000000, "mime_type": "image/jpeg"},
+            )
+            assert sig_forbidden.status_code == 403
+
+            # C. Invalid MIME type -> 400
+            sig_bad_mime = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "photo", "file_size_bytes": 1000000, "mime_type": "image/gif"},
+            )
+            assert sig_bad_mime.status_code == 400
+            assert "unsupported" in sig_bad_mime.json()["detail"].lower()
+
+            # D. Oversized file (> 10MB) -> 422 or 400
+            sig_oversize = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "photo", "file_size_bytes": 15 * 1024 * 1024, "mime_type": "image/jpeg"},
+            )
+            assert sig_oversize.status_code in (400, 422)
+
+            # E. Valid Photo Signature Request -> 200
+            photo_sig_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "photo", "file_size_bytes": 2 * 1024 * 1024, "mime_type": "image/jpeg"},
+            )
+            assert photo_sig_resp.status_code == 200
+            photo_sig_data = photo_sig_resp.json()
+            assert "signature" in photo_sig_data
+            assert photo_sig_data["resource_type"] == "image"
+            assert f"universes/{universe_id}/wishes/{wish_id}/media" == photo_sig_data["folder"]
+
+            # F. Valid Voice Note Signature Request -> 200
+            voice_sig_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/signature",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={"media_type": "audio", "file_size_bytes": 1 * 1024 * 1024, "mime_type": "audio/webm"},
+            )
+            assert voice_sig_resp.status_code == 200
+            voice_sig_data = voice_sig_resp.json()
+            assert voice_sig_data["resource_type"] == "video"
+
+            # 4. Test Verification & Attachment (Mocking Cloudinary Admin API)
+            valid_photo_public_id = f"universes/{universe_id}/wishes/{wish_id}/media/photo_test_1"
+            valid_voice_public_id = f"universes/{universe_id}/wishes/{wish_id}/media/audio_test_1"
+            cross_univ_public_id = "universes/00000000-0000-0000-0000-000000000000/wishes/fake/media/photo_hacked"
+
+            # A. Cross-universe public_id -> 403 Forbidden
+            cross_resp = await client.post(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                headers={"X-Wish-Draft-Token": draft_token},
+                json={
+                    "public_id": cross_univ_public_id,
+                    "media_type": "photo",
+                    "url": "https://res.cloudinary.com/test/image/upload/v1/hacked.jpg",
+                    "file_size_bytes": 100000,
+                },
+            )
+            assert cross_resp.status_code == 403
+
+            # B. Valid Photo Verification
+            mock_photo_resource = {
+                "public_id": valid_photo_public_id,
+                "secure_url": f"https://res.cloudinary.com/test/image/upload/{valid_photo_public_id}.jpg",
+                "resource_type": "image",
+                "format": "jpg",
+                "bytes": 204800,
+                "created_at": "2026-11-16T12:00:00Z",
+            }
+
+            with patch("cloudinary.api.resource", return_value=mock_photo_resource):
+                verify_photo_resp = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": valid_photo_public_id,
+                        "media_type": "photo",
+                        "url": mock_photo_resource["secure_url"],
+                        "file_size_bytes": 204800,
+                    },
+                )
+                assert verify_photo_resp.status_code == 201
+                photo_media_data = verify_photo_resp.json()
+                photo_media_id = photo_media_data["id"]
+                assert photo_media_data["media_type"] == "photo"
+                assert photo_media_data["url"] == mock_photo_resource["secure_url"]
+
+            # C. Voice note exceeding 60-second cap -> 400 Bad Request
+            mock_long_voice = {
+                "public_id": valid_voice_public_id,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{valid_voice_public_id}.webm",
+                "resource_type": "video",
+                "format": "webm",
+                "bytes": 500000,
+                "duration": 75.4,  # Over 60s
+                "created_at": "2026-11-16T12:05:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_long_voice):
+                long_voice_resp = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": valid_voice_public_id,
+                        "media_type": "audio",
+                        "url": mock_long_voice["secure_url"],
+                        "file_size_bytes": 500000,
+                        "duration_seconds": 75,
+                    },
+                )
+                assert long_voice_resp.status_code == 400
+                assert "exceeds" in long_voice_resp.json()["detail"].lower()
+
+            # D. Valid Voice Note Verification (<= 60s)
+            mock_valid_voice = {
+                "public_id": valid_voice_public_id,
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/{valid_voice_public_id}.webm",
+                "resource_type": "video",
+                "format": "webm",
+                "bytes": 350000,
+                "duration": 42.1,
+                "created_at": "2026-11-16T12:06:00Z",
+            }
+            with patch("cloudinary.api.resource", return_value=mock_valid_voice):
+                verify_voice_resp = await client.post(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/verify",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                    json={
+                        "public_id": valid_voice_public_id,
+                        "media_type": "audio",
+                        "url": mock_valid_voice["secure_url"],
+                        "file_size_bytes": 350000,
+                        "duration_seconds": 42,
+                    },
+                )
+                assert verify_voice_resp.status_code == 201
+                voice_media_data = verify_voice_resp.json()
+                voice_media_id = voice_media_data["id"]
+                assert voice_media_data["duration_seconds"] == 42
+                assert voice_media_data["media_type"] == "audio"
+
+            # 5. Verify Creator and Contributor View of Attached Media
+            # Single wish view via draft token includes both attachments
+            single_resp = await client.get(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}",
+                headers={"X-Wish-Draft-Token": draft_token},
+            )
+            assert single_resp.status_code == 200
+            single_media = single_resp.json()["media"]
+            assert len(single_media) == 2
+            assert {m["media_type"] for m in single_media} == {"photo", "audio"}
+
+            # Creator moderation list includes both attachments with full metadata
+            creator_list_resp = await client.get(
+                f"/api/v1/universes/{slug}/creator/wishes",
+                headers={"X-Edit-Token": token},
+            )
+            assert creator_list_resp.status_code == 200
+            creator_item = next(w for w in creator_list_resp.json()["items"] if w["id"] == wish_id)
+            assert len(creator_item["media"]) == 2
+
+            # 6. Delete Attached Photo via Contributor Draft Token
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                del_media_resp = await client.delete(
+                    f"/api/v1/universes/{slug}/wishes/{wish_id}/media/{photo_media_id}",
+                    headers={"X-Wish-Draft-Token": draft_token},
+                )
+                assert del_media_resp.status_code == 200
+                assert del_media_resp.json()["status"] == "deleted"
+
+            # After deletion, only the voice note remains
+            check_del = await client.get(
+                f"/api/v1/universes/{slug}/wishes/{wish_id}",
+                headers={"X-Wish-Draft-Token": draft_token},
+            )
+            assert len(check_del.json()["media"]) == 1
+            assert check_del.json()["media"][0]["media_type"] == "audio"
+
+            # 7. Approve Wish and Verify Public Presentation
+            approve_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/{wish_id}",
+                headers={"X-Edit-Token": token},
+                json={"publication_status": "published"},
+            )
+            assert approve_resp.status_code == 200
+
+            public_wall = await client.get(f"/api/v1/universes/{slug}/wishes")
+            assert public_wall.status_code == 200
+            published_wish = public_wall.json()["items"][0]
+            assert len(published_wish["media"]) == 1
+            assert published_wish["media"][0]["id"] == voice_media_id
+            assert published_wish["media"][0]["duration_seconds"] == 42
+
+            # 8. Media Isolation Guarantee Check:
+            # Confirm that creator photo endpoint returns 0 photos (wishes media never leaks into creator gallery)
+            creator_photos_resp = await client.get(f"/api/v1/universes/{slug}/media")
+            assert creator_photos_resp.status_code == 200
+            assert len(creator_photos_resp.json()) == 0
+
+        finally:
+            # Clean up universe (cascades to wishes and wish_media)
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                with patch("cloudinary.api.delete_resources_by_prefix", return_value={"deleted": {}}):
+                    await client.delete(
+                        f"/api/v1/universes/{slug}",
+                        headers={"X-Edit-Token": token},
+                    )
+
+
 def test_sqlite_alembic_migration_wishes_upgrade_and_downgrade():
-    """Verify that Alembic migration f5a1c8b92d04 upgrades and downgrades cleanly on SQLite."""
+    """Verify that Alembic migrations f5a1c8b92d04 and a7c4e2d19f8b upgrade and downgrade cleanly on SQLite."""
     from alembic.config import Config
     from alembic import command
     from app.config import settings
@@ -360,10 +623,13 @@ def test_sqlite_alembic_migration_wishes_upgrade_and_downgrade():
             conn.commit()
             conn.close()
 
-            # 2. Upgrade to new head (f5a1c8b92d04)
+            # 2. Upgrade to f5a1c8b92d04 (birthday_wishes)
             command.upgrade(alembic_cfg, "f5a1c8b92d04")
 
-            # Verify allow_wishes column exists on universes and birthday_wishes table exists
+            # 3. Upgrade to head a7c4e2d19f8b (wish_media)
+            command.upgrade(alembic_cfg, "a7c4e2d19f8b")
+
+            # Verify allow_wishes column exists on universes, and birthday_wishes + wish_media tables exist
             conn = sqlite3.connect(db_path)
             cur = conn.cursor()
             cur.execute("SELECT allow_wishes FROM universes WHERE public_slug = 'wishes-mig-slug';")
@@ -371,26 +637,42 @@ def test_sqlite_alembic_migration_wishes_upgrade_and_downgrade():
             assert row is not None
             assert row[0] in (1, True, "true")
 
-            # Insert a sample wish directly
+            # Insert a sample wish
             cur.execute("""
                 INSERT INTO birthday_wishes (id, universe_id, message, display_name, is_anonymous, publication_status, display_order)
                 VALUES ('33333333-3333-3333-3333-333333333333', '22222222-2222-2222-2222-222222222222', 'Direct SQL Wish', 'Friend', 0, 'pending_approval', 0);
             """)
             conn.commit()
 
-            cur.execute("SELECT message, publication_status FROM birthday_wishes WHERE id = '33333333-3333-3333-3333-333333333333';")
-            wish_row = cur.fetchone()
-            assert wish_row is not None
-            assert wish_row[0] == "Direct SQL Wish"
-            assert wish_row[1] == "pending_approval"
+            # Insert sample wish_media attached to this wish
+            cur.execute("""
+                INSERT INTO wish_media (id, wish_id, media_type, url, public_id, file_size_bytes, display_order)
+                VALUES ('44444444-4444-4444-4444-444444444444', '33333333-3333-3333-3333-333333333333', 'photo', 'https://res.cloudinary.com/test.jpg', 'public_1', 1024, 0);
+            """)
+            conn.commit()
+
+            cur.execute("SELECT media_type, url FROM wish_media WHERE id = '44444444-4444-4444-4444-444444444444';")
+            media_row = cur.fetchone()
+            assert media_row is not None
+            assert media_row[0] == "photo"
             conn.close()
 
-            # 3. Test downgrade back to e3d8f1a7b9c2
-            command.downgrade(alembic_cfg, "e3d8f1a7b9c2")
+            # 4. Test downgrade back to f5a1c8b92d04
+            command.downgrade(alembic_cfg, "f5a1c8b92d04")
 
             conn = sqlite3.connect(db_path)
             cur = conn.cursor()
-            # Verify birthday_wishes table was dropped
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='wish_media';")
+            assert cur.fetchone() is None
+            # birthday_wishes should still exist
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='birthday_wishes';")
+            assert cur.fetchone() is not None
+            conn.close()
+
+            # 5. Test downgrade back to e3d8f1a7b9c2
+            command.downgrade(alembic_cfg, "e3d8f1a7b9c2")
+            conn = sqlite3.connect(db_path)
+            cur = conn.cursor()
             cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='birthday_wishes';")
             assert cur.fetchone() is None
             conn.close()

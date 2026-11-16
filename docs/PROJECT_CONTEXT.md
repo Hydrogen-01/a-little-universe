@@ -111,6 +111,14 @@ These architectural and product decisions are finalized and immutable across all
     - **Defense-in-Depth Security**: In-memory sliding window rate limiting (10 wishes/min/IP with `Retry-After` header) and zero-dependency HTML/XSS stripping (`sanitizer.py`) that discards `<script>`, `<style>`, and markup while preserving genuine emojis and unicode characters.
     - **Database Migration & Cascade Integrity**: Forward-only migration `f5a1c8b92d04` creating `birthday_wishes` table with indexing on `(universe_id, publication_status)` and adding `allow_wishes` to `universes`. Deleting a universe cascades cleanly to delete all associated wishes.
 
+16. **Birthday Wishes Composer & Contributor Media Uploads (Phase 5.2 Completed ✅)**:
+    - **Dedicated `wish_media` Relational Model**: Stored in a dedicated table `wish_media` (migration `a7c4e2d19f8b`), maintaining 100% architectural and query separation from creator photos (`universe_media`) and soundtracks (`universe_soundtracks`).
+    - **Scoped Cloudinary Storage**: Contributor wish attachments are stored under `universes/{universe_id}/wishes/{wish_id}/media/`. Cross-universe and cross-wish uploads are strictly rejected via server-side verification.
+    - **Media Constraints & Authoritative Verification**: Photos capped at 3 per wish (JPEG, PNG, WebP <= 10MB). Voice notes capped at 1 per wish with a strict 60-second duration limit (MP3, WebM, M4A, WAV <= 10MB).
+    - **Visitor-Facing Birthday Wish Composer**: Romantic interactive modal on `BirthdayUniversePage.jsx` supporting name entry, anonymous mode toggle, rich message input (2–1000 characters) with live preview, photo attachment dropzone, and integrated in-browser voice note recording (`MediaRecorder` API) with waveform animation, live timer, and audio playback preview.
+    - **Pending Approval Clear Expectations**: Confirmation UI reinforces that wishes require creator review before appearing on the public wall, preventing premature assumptions of publication.
+    - **Critical Media Isolation Guarantee**: Contributor wish photos and audio never appear in the creator's 11-photo gallery or soundtrack player. Wish deletions never touch or cascade into creator media assets.
+
 ---
 
 ## 4. Target Audience & Use Cases

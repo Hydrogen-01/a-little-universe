@@ -79,6 +79,86 @@ class WishCreateRequest(BaseModel):
         return cleaned
 
 
+# ---------------------------------------------------------------------------
+# Wish Media Attachment Schemas (Phase 5.2)
+# ---------------------------------------------------------------------------
+
+class WishMediaPublicResponse(BaseModel):
+    """Safe public representation of an attached photo or voice note."""
+    id: uuid.UUID
+    media_type: str  # 'photo' or 'audio'
+    url: str
+    duration_seconds: Optional[int] = None
+    display_order: int = 0
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class WishMediaResponse(BaseModel):
+    """Full wish media item representation with management metadata."""
+    id: uuid.UUID
+    wish_id: uuid.UUID
+    media_type: str
+    url: str
+    public_id: str
+    duration_seconds: Optional[int] = None
+    file_size_bytes: int
+    display_order: int = 0
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class WishMediaSignatureRequest(BaseModel):
+    """Request signed Cloudinary upload credentials for wish attachments."""
+    media_type: str = Field(..., description="'photo' or 'audio'")
+    file_size_bytes: int = Field(
+        ...,
+        ge=1,
+        le=10 * 1024 * 1024,
+        description="File size in bytes (max 10MB)"
+    )
+    mime_type: str = Field(..., description="MIME type e.g. 'image/jpeg', 'audio/webm'")
+
+    @field_validator("media_type")
+    @classmethod
+    def validate_media_type(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if clean not in ("photo", "audio"):
+            raise ValueError(f"Invalid media_type '{v}'. Must be 'photo' or 'audio'.")
+        return clean
+
+
+class WishMediaSignatureResponse(BaseModel):
+    """Signed upload credentials for direct client-to-Cloudinary upload."""
+    upload_url: str
+    signature: str
+    timestamp: int
+    public_id: str
+    expected_full_public_id: str
+    folder: str
+    api_key: str
+    cloud_name: str
+    resource_type: str
+
+
+class WishMediaVerifyRequest(BaseModel):
+    """Payload to verify uploaded asset and attach it to a wish."""
+    public_id: str = Field(..., description="Cloudinary public ID returned after client upload")
+    media_type: str = Field(..., description="'photo' or 'audio'")
+    url: str = Field(..., description="Cloudinary delivery URL")
+    file_size_bytes: int = Field(..., ge=1, le=10 * 1024 * 1024)
+    duration_seconds: Optional[int] = Field(None, ge=0, le=120)
+
+    @field_validator("media_type")
+    @classmethod
+    def validate_media_type(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if clean not in ("photo", "audio"):
+            raise ValueError(f"Invalid media_type '{v}'. Must be 'photo' or 'audio'.")
+        return clean
+
+
 class WishCreateResponse(BaseModel):
     """Response returned to contributor immediately upon submission.
     
@@ -92,6 +172,7 @@ class WishCreateResponse(BaseModel):
     display_name: Optional[str]
     is_anonymous: bool
     created_at: datetime
+    media: List[WishMediaResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -126,6 +207,7 @@ class WishPublicResponse(BaseModel):
     display_name: str
     is_anonymous: bool
     created_at: datetime
+    media: List[WishMediaPublicResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -153,6 +235,7 @@ class WishModerationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     published_at: Optional[datetime]
+    media: List[WishMediaResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

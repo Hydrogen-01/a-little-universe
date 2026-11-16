@@ -313,9 +313,54 @@ Per project owner directive in `docs/phase-5/PHASE_5_0_2_FINAL_SCOPE_REVISION.md
 
 ---
 
+### Phase 5.2: Birthday Wishes Composer & Contributor Media Uploads (Completed ✅)
+
+#### Implementation Summary
+- [x] **Alembic Forward-Only Migration (`a7c4e2d19f8b`)**:
+  - Created `wish_media` table on Neon PostgreSQL:
+    - Primary key: UUID `id`
+    - Foreign key: `wish_id -> birthday_wishes.id` with `ON DELETE CASCADE`
+    - Media metadata: `media_type` ('photo' | 'audio'), `url` (Cloudinary HTTPS secure URL), `public_id` (VARCHAR(255)), `duration_seconds` (Integer, nullable, capped at 60s for voice notes), `file_size_bytes` (Integer, max 10MB), `display_order` (Integer, default 0), `created_at` (TIMESTAMPTZ)
+    - Indexes: `ix_wish_media_wish_id`, `ix_wish_media_public_id`, `ix_wish_media_wish_order` on `(wish_id, display_order)`
+  - Verified clean upgrade and downgrade on SQLite and applied forward migration to active Neon PostgreSQL head `a7c4e2d19f8b`.
+- [x] **SQLAlchemy Models (`WishMedia`)**:
+  - Defined `WishMedia` model in `backend/app/models/wishes.py` with relationship to `BirthdayWish`.
+  - Configured `BirthdayWish.media = relationship("WishMedia", cascade="all, delete-orphan", order_by="WishMedia.display_order", lazy="selectin")`.
+  - Strictly separated from `UniverseMedia` to guarantee 100% media isolation.
+- [x] **Cloudinary Service for Wish Media (`backend/app/services/wish_media_service.py`)**:
+  - Scoped folder hierarchy: `universes/{universe_id}/wishes/{wish_id}/media/`.
+  - Authoritative validation: photos (JPEG, PNG, WebP <= 10MB, max 3 photos/wish), audio voice notes (MP3, WebM, M4A, WAV <= 10MB, max 60s duration, max 1 voice note/wish).
+  - Cross-universe and cross-wish asset attachment strictly rejected with `PermissionError` (HTTP 403 Forbidden).
+  - Safe asset deletion (`delete_wish_media_resource`) and folder cleanup (`delete_wish_folder`).
+- [x] **API Endpoints (Category B Wish Media)**:
+  - `POST /api/v1/universes/{slug}/wishes/{wish_id}/media/signature`: Generates signed Cloudinary upload authorization (`X-Wish-Draft-Token`).
+  - `POST /api/v1/universes/{slug}/wishes/{wish_id}/media/verify`: Verifies asset server-to-server and persists metadata (`X-Wish-Draft-Token`).
+  - `DELETE /api/v1/universes/{slug}/wishes/{wish_id}/media/{media_id}`: Deletes attached asset from Cloudinary and database (`X-Wish-Draft-Token`).
+  - Deleting a wish draft or creator deleting a wish triggers `delete_wish_folder` to safely purge attached Cloudinary assets.
+- [x] **Visitor-Facing Birthday Wish Composer UI (`frontend/src/components/WishComposer.jsx`)**:
+  - Accessible, mobile-first modal dialog with romantic backdrop blur and reduced-motion support.
+  - Name input with "Wish Anonymously" toggle that cleanly hides the name and prevents any PII leakage.
+  - Message textarea (2–1000 characters) with real-time character counter.
+  - Live "Write Message" vs "Preview" tabs to view the formatted card before sending.
+  - Photo attachment picker (up to 3 photos with thumbnail previews and remove actions).
+  - Integrated in-browser voice note recording (`MediaRecorder` API) with live timer, waveform pulse, auto-stop at 60 seconds, and audio playback preview.
+  - Audio file upload fallback (MP3, WebM, M4A, WAV <= 10MB).
+  - Clear multi-stage upload progress indicator ("Delivering wish...", "Uploading photo...", etc.).
+  - Preserves entered text and chosen files on failure for seamless retries.
+  - Clear confirmation screen explaining that wishes are pending creator approval before appearing on the public wall.
+- [x] **Public Birthday Page Integration (`BirthdayUniversePage.jsx`)**:
+  - Added dedicated "Community Birthday Wishes" section inviting visitors to leave a wish.
+  - Respects `universe.allow_wishes` setting (shows graceful notice when closed).
+- [x] **Automated Testing & Verification**:
+  - Backend: 33/33 tests passing (including media signature/verification/cross-universe rejection tests in `test_wishes.py` and 6/6 `test_media_isolation_regression.py`).
+  - Frontend: 50/50 unit tests passing (`wishComposer.test.js`, `countdownEngine.test.js`, etc.).
+  - ESLint passing with 0 errors and 0 warnings.
+  - Production Vite build verified (`npm run build` cleanly compiled in 2.08s).
+
+---
+
 ### Upcoming Phases
-- [ ] **Phase 5.2**: Wish Media Attachments (Cloudinary integration for contributor photo attachments)
-- [ ] **Phase 5.3**: Public Wishes Wall & Contributor Composer UI (React frontend)
+- [ ] **Phase 5.3**: Public Wishes Wall (Grid/feed of approved community wishes on public birthday page)
 - [ ] **Phase 5.4**: Creation Studio Wish Moderation Hub & Universe Deletion / Recovery Key Architecture
 - [ ] **Phase 5.5**: AI Letter Voiceover & Audio Ducking
 - [ ] **Phase 5.6**: Production Deployment, Monitoring & SEO
