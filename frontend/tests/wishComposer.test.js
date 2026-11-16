@@ -163,13 +163,14 @@ describe("Birthday Wish Composer Logic & Validation", () => {
   // 9. Duration Formatter & Max Duration Enforcement (Phase 5.2.1)
   it("9. Formats audio duration into M:SS and strictly rejects audio exceeding 60 seconds", () => {
     const formatDuration = (seconds) => {
-      if (!seconds || isNaN(seconds)) return "0:00";
+      if (!seconds || isNaN(seconds) || seconds <= 0) return "0:01";
       const mins = Math.floor(seconds / 60);
       const secs = Math.floor(seconds % 60);
       return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
     };
 
-    assert.equal(formatDuration(0), "0:00");
+    assert.equal(formatDuration(0), "0:01");
+    assert.equal(formatDuration(null), "0:01");
     assert.equal(formatDuration(5), "0:05");
     assert.equal(formatDuration(42), "0:42");
     assert.equal(formatDuration(60), "1:00");
@@ -186,6 +187,41 @@ describe("Birthday Wish Composer Logic & Validation", () => {
     assert.equal(validateUploadDuration(60).valid, true);
     assert.equal(validateUploadDuration(61).valid, false);
     assert.equal(validateUploadDuration(120).valid, false);
+  });
+
+  // 10. Prevention of 0-second and empty audio attachments (Phase 5.2.1)
+  it("10. Strictly rejects empty files (0 bytes) and recordings under 1 second to eliminate 0s audio", () => {
+    const validateRecordingDuration = (elapsedMs) => {
+      const actualSeconds = Math.round(elapsedMs / 1000);
+      if (elapsedMs < 1000 || actualSeconds < 1) {
+        return { valid: false, error: "Recording was too short. Please speak for at least 1 second." };
+      }
+      return { valid: true, duration: Math.min(60, Math.max(1, actualSeconds)) };
+    };
+
+    // Instant click start then stop (< 1 second)
+    assert.equal(validateRecordingDuration(300).valid, false);
+    assert.equal(validateRecordingDuration(850).valid, false);
+    // Valid 1.2 second recording
+    assert.equal(validateRecordingDuration(1200).valid, true);
+    assert.equal(validateRecordingDuration(1200).duration, 1);
+    // Valid 15 second recording
+    assert.equal(validateRecordingDuration(15000).valid, true);
+    assert.equal(validateRecordingDuration(15000).duration, 15);
+
+    const validateAudioFileSize = (sizeBytes) => {
+      if (sizeBytes <= 0) {
+        return { valid: false, error: "The selected audio file is empty (0 bytes)." };
+      }
+      if (sizeBytes > 10 * 1024 * 1024) {
+        return { valid: false, error: "Audio file exceeds 10MB limit." };
+      }
+      return { valid: true };
+    };
+
+    assert.equal(validateAudioFileSize(0).valid, false);
+    assert.equal(validateAudioFileSize(-1).valid, false);
+    assert.equal(validateAudioFileSize(1024).valid, true);
   });
 
   // 5. Cloudinary Scoped Folder Structure

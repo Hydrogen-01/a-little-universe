@@ -28,17 +28,19 @@ from datetime import datetime, timezone, timedelta
 from httpx import AsyncClient, ASGITransport
 
 from app.main import app
-from app.database import init_db
+from app.database import init_db, engine
 from app.services.rate_limiter import wish_rate_limiter
 
 
 @pytest_asyncio.fixture(autouse=True)
 async def setup_database(request):
-    """Ensure database schema exists and reset rate limiter between test runs."""
+    """Ensure database schema exists, reset rate limiter, and recycle connections between test runs."""
     wish_rate_limiter.reset()
     if "sqlite" not in request.node.name:
         await init_db()
     yield
+    if "sqlite" not in request.node.name:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

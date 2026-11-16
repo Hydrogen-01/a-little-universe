@@ -45,15 +45,16 @@ export default function WishComposer({
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const recordingSecondsRef = useRef(0);
+  const recordingStartTimeRef = useRef(null);
   const [recordingError, setRecordingError] = useState(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const timerRef = useRef(null);
   const streamRef = useRef(null);
 
-  // Helper to format seconds as M:SS
+  // Helper to format seconds as M:SS (strictly non-zero)
   const formatDuration = (seconds) => {
-    if (!seconds || isNaN(seconds)) return "0:00";
+    if (!seconds || isNaN(seconds) || seconds <= 0) return "0:01";
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
     return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
@@ -191,7 +192,17 @@ export default function WishComposer({
   // -------------------------------------------------------------------------
   // Voice Note Recording Handling
   // -------------------------------------------------------------------------
-  const startRecording = async () => {
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && isRecording) {
+      mediaRecorderRef.current.stop();
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    }
+  }, [isRecording]);
+
+  const startRecording = useCallback(async () => {
     setRecordingError(null);
     if (!navigator.mediaDevices?.getUserMedia) {
       setRecordingError("Voice recording is not supported in this browser. Please upload an audio file instead.");
@@ -226,11 +237,29 @@ export default function WishComposer({
         const recordedBlob = new Blob(audioChunksRef.current, {
           type: mimeType || "audio/webm",
         });
+
+        const elapsedMs = recordingStartTimeRef.current
+          ? Date.now() - recordingStartTimeRef.current
+          : recordingSecondsRef.current * 1000;
+        const calculatedSeconds = Math.round(elapsedMs / 1000);
+
+        // Reject recordings under 1 second to prevent 0-second audio files
+        if (elapsedMs < 1000 || calculatedSeconds < 1) {
+          setRecordingError("Recording was too short. Please speak for at least 1 second.");
+          stopMicrophoneStream();
+          setIsRecording(false);
+          if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+          }
+          return;
+        }
+
         if (voiceNoteRef.current?.previewUrl) {
           URL.revokeObjectURL(voiceNoteRef.current.previewUrl);
         }
         const previewUrl = URL.createObjectURL(recordedBlob);
-        const finalSeconds = recordingSecondsRef.current || 1;
+        const finalSeconds = Math.min(60, Math.max(1, calculatedSeconds));
         setVoiceNote({
           blob: recordedBlob,
           previewUrl,
@@ -251,6 +280,7 @@ export default function WishComposer({
       setIsRecording(true);
       setRecordingSeconds(0);
       recordingSecondsRef.current = 0;
+      recordingStartTimeRef.current = Date.now();
 
       timerRef.current = setInterval(() => {
         recordingSecondsRef.current += 1;
@@ -264,17 +294,7 @@ export default function WishComposer({
       setRecordingError("Microphone access was denied or is unavailable. You can upload an audio file instead.");
       setAudioInputMode("upload");
     }
-  };
-
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    }
-  };
+  }, [stopMicrophoneStream, stopRecording]);
 
   const removeVoiceNote = () => {
     if (voiceNote?.previewUrl) {
@@ -291,6 +311,13 @@ export default function WishComposer({
     if (!file) return;
 
     setRecordingError(null);
+
+    // Reject empty files (0 bytes) immediately
+    if (file.size <= 0) {
+      setRecordingError("The selected audio file is empty (0 bytes). Please select a valid audio recording.");
+      if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+      return;
+    }
 
     const allowedMimes = [
       "audio/mpeg",
@@ -328,15 +355,15 @@ export default function WishComposer({
     audioTest.src = tempUrl;
 
     audioTest.onloadedmetadata = () => {
-      let duration = audioTest.duration;
-      if (!isFinite(duration) || isNaN(duration)) {
-        duration = 0;
+      const rawDuration = audioTest.duration;
+      let validDuration = null;
+      if (isFinite(rawDuration) && !isNaN(rawDuration) && rawDuration > 0) {
+        validDuration = Math.max(1, Math.round(rawDuration));
       }
-      const roundedDuration = Math.round(duration);
       URL.revokeObjectURL(tempUrl);
 
-      if (roundedDuration > 60) {
-        setRecordingError(`Audio duration (${formatDuration(roundedDuration)}) exceeds the 60-second limit. Please upload an audio clip of 60 seconds or less.`);
+      if (validDuration && validDuration > 60) {
+        setRecordingError(`Audio duration (${formatDuration(validDuration)}) exceeds the 60-second limit. Please upload an audio clip of 60 seconds or less.`);
         if (audioFileInputRef.current) audioFileInputRef.current.value = "";
         return;
       }
@@ -349,7 +376,7 @@ export default function WishComposer({
       setVoiceNote({
         blob: file,
         previewUrl,
-        duration: roundedDuration > 0 ? roundedDuration : null,
+        duration: validDuration,
         name: file.name,
         size: file.size,
         source: "uploaded",
@@ -831,7 +858,11 @@ export default function WishComposer({
                               {voiceNote.name}
                             </p>
                             <div className="flex items-center gap-2 text-[11px] text-gray-500 pt-0.5">
-                              <span className="font-mono">{formatDuration(voiceNote.duration)}</span>
+                              <span className="font-mono">
+                                {voiceNote.duration && voiceNote.duration > 0
+                                  ? formatDuration(voiceNote.duration)
+                                  : "Audio Clip"}
+                              </span>
                               <span>•</span>
                               <span>{Math.round(voiceNote.size / 1024)} KB</span>
                               <span>•</span>
@@ -878,6 +909,20 @@ export default function WishComposer({
                       <audio
                         ref={audioPlayerRef}
                         src={voiceNote.previewUrl}
+                        onLoadedMetadata={(e) => {
+                          const d = e.target.duration;
+                          if (isFinite(d) && !isNaN(d) && d > 0) {
+                            const rounded = Math.max(1, Math.round(d));
+                            setVoiceNote((prev) => (prev ? { ...prev, duration: rounded } : null));
+                          }
+                        }}
+                        onDurationChange={(e) => {
+                          const d = e.target.duration;
+                          if (isFinite(d) && !isNaN(d) && d > 0) {
+                            const rounded = Math.max(1, Math.round(d));
+                            setVoiceNote((prev) => (prev ? { ...prev, duration: rounded } : null));
+                          }
+                        }}
                         onEnded={() => setIsPlayingAudio(false)}
                         className="hidden"
                       />
