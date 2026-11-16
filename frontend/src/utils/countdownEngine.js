@@ -233,7 +233,7 @@ export function calculateBirthdayCountdown({
       timeRemaining: {
         totalMs: celebrationRemainingMs,
         days: 0,
-        hours: Math.floor((celebrationRemainingMs / (1000 * 60 * 60)) % 24),
+        hours: Math.floor(celebrationRemainingMs / (1000 * 60 * 60)),
         minutes: Math.floor((celebrationRemainingMs / (1000 * 60)) % 60),
         seconds: Math.floor((celebrationRemainingMs / 1000) % 60),
       },

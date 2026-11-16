@@ -291,7 +291,7 @@ export default function BirthdayUniversePage() {
               </span>
             </h1>
 
-            <div className="flex items-center justify-center gap-2 text-xs sm:text-sm text-gray-500 font-medium">
+            <div className={`flex items-center justify-center gap-2 text-xs sm:text-sm ${themeConfig.textMuted} font-medium`}>
               <Calendar className="w-3.5 h-3.5" />
               <span>Celebrating {formattedDate}</span>
             </div>
@@ -303,6 +303,9 @@ export default function BirthdayUniversePage() {
               targetDate={universe.birthday_date}
               recipientTimezone={universe.recipient_timezone}
               recipientName={universe.recipient_name}
+              themeId={universe.theme}
+              themeConfig={themeConfig}
+              personalMessage={universe.personal_message}
             />
           </div>
 
@@ -320,7 +323,7 @@ export default function BirthdayUniversePage() {
                 <span className="font-semibold tracking-wide">Open Your Surprise Letter</span>
                 <Sparkles className="w-4 h-4 text-pink-200" />
               </motion.button>
-              <p className="mt-2 text-xs text-gray-500 font-light">
+              <p className={`mt-2 text-xs ${themeConfig.textMuted} font-light`}>
                 A personal message is waiting for you ✨
               </p>
             </div>
