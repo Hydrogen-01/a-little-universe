@@ -18,6 +18,7 @@ import MemoryGallery from "../components/MemoryGallery";
 import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
 import BirthdayAudioPlayer from "../components/BirthdayAudioPlayer";
 import WishComposer from "../components/WishComposer";
+import WishesWall from "../components/WishesWall";
 import { getTheme } from "../config/themes";
 import platformConfig from "../config/platformConfig";
 import universeApi from "../api/universeApi";
@@ -104,6 +105,7 @@ export default function BirthdayUniversePage() {
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [wishRefreshTrigger, setWishRefreshTrigger] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -341,46 +343,15 @@ export default function BirthdayUniversePage() {
         themeConfig={themeConfig}
       />
 
-      {/* Community Birthday Wishes Invitation Section */}
-      <section className="relative z-10 w-full py-12 sm:py-16 px-4 sm:px-6">
-        <div className="max-w-2xl mx-auto text-center space-y-5">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/70 backdrop-blur-md border border-white/80 shadow-sm text-xs font-medium text-pink-700">
-            <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-            <span>Community Birthday Wishes</span>
-          </div>
-
-          <div className="space-y-2">
-            <h3 className="text-2xl sm:text-3xl font-serif font-light tracking-tight">
-              Wish {universe.recipient_name} a Happy Birthday
-            </h3>
-            <p className={`text-xs sm:text-sm ${themeConfig.textMuted} font-light max-w-lg mx-auto leading-relaxed`}>
-              Leave a heartfelt note, photo memory, or voice note to illuminate their universe.
-            </p>
-          </div>
-
-          {universe.allow_wishes !== false ? (
-            <div className="pt-2">
-              <motion.button
-                type="button"
-                onClick={() => setIsComposerOpen(true)}
-                whileHover={{ scale: 1.04, y: -2 }}
-                whileTap={{ scale: 0.97 }}
-                className={`inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full text-sm font-semibold shadow-lg shadow-pink-500/20 ${themeConfig.primaryButton} transition-all cursor-pointer`}
-              >
-                <Sparkles className="w-4 h-4 text-pink-200" />
-                <span>Send a Birthday Wish</span>
-                <Heart className="w-3.5 h-3.5 text-white/90" />
-              </motion.button>
-            </div>
-          ) : (
-            <div className="pt-2">
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gray-100/80 border border-gray-200 text-xs font-medium text-gray-500">
-                Wish submissions are currently paused for this universe
-              </span>
-            </div>
-          )}
-        </div>
-      </section>
+      {/* Community Birthday Wishes Wall */}
+      <WishesWall
+        slug={slug}
+        recipientName={universe.recipient_name}
+        themeConfig={themeConfig}
+        allowWishes={universe.allow_wishes !== false}
+        onOpenComposer={() => setIsComposerOpen(true)}
+        refreshTrigger={wishRefreshTrigger}
+      />
 
       {/* Birthday Wishes Composer Modal */}
       <WishComposer
@@ -389,6 +360,7 @@ export default function BirthdayUniversePage() {
         themeConfig={themeConfig}
         isOpen={isComposerOpen}
         onClose={() => setIsComposerOpen(false)}
+        onWishSubmitted={() => setWishRefreshTrigger((prev) => prev + 1)}
       />
 
       {/* Interactive Wax-Sealed Love Letter Experience */}
