@@ -98,6 +98,7 @@ export default function BirthdayUniversePage() {
   const [universe, setUniverse] = useState(null);
   const [media, setMedia] = useState([]);
   const [soundtrack, setSoundtrack] = useState(null);
+  const [letterAudio, setLetterAudio] = useState(null);
   const [loadingMedia, setLoadingMedia] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -114,12 +115,14 @@ export default function BirthdayUniversePage() {
       universeApi.getUniverse(slug),
       universeApi.getUniverseMedia(slug).catch(() => []),
       universeApi.getUniverseAudio(slug).catch(() => null),
+      universeApi.getPublicLetterAudio(slug).catch(() => null),
     ])
-      .then(([uData, mData, aData]) => {
+      .then(([uData, mData, aData, laData]) => {
         if (isMounted) {
           setUniverse(uData);
           setMedia(mData || []);
           setSoundtrack(aData);
+          setLetterAudio(laData);
           setLoading(false);
           setLoadingMedia(false);
         }
@@ -374,6 +377,7 @@ export default function BirthdayUniversePage() {
             isOpen={isLetterOpen}
             onClose={() => setIsLetterOpen(false)}
             standalone={false}
+            letterAudio={letterAudio}
           />
         )}
       </AnimatePresence>

@@ -594,6 +594,180 @@ export const universeApi = {
       throw new Error(extractErrorMessage(err, "Failed to toggle wish submissions"), { cause: err });
     }
   },
+
+  // =========================================================================
+  // Letter Audio & AI Narration API (Phase 5.5)
+  // =========================================================================
+
+  /**
+   * Fetch curated catalog of available AI narration voices.
+   */
+  async getAIVoiceCatalog() {
+    try {
+      const response = await apiClient.get("/api/v1/letter-audio/voices");
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load AI voice catalog"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch public letter narration configuration for recipient universe.
+   */
+  async getPublicLetterAudio(slug) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/letter-audio`);
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load letter audio"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch creator letter voiceover and AI narration status (authenticated via X-Edit-Token).
+   */
+  async getCreatorLetterAudio(slug, editToken) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/letter-audio`, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load letter audio settings"), { cause: err });
+    }
+  },
+
+  /**
+   * Request signed Cloudinary upload parameters for personal letter voiceover.
+   */
+  async getVoiceoverUploadSignature(slug, { fileSize, mimeType }, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/letter-audio/voiceover/signature`,
+        {
+          file_size_bytes: fileSize,
+          mime_type: mimeType,
+        },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate voiceover upload signature"), { cause: err });
+    }
+  },
+
+  /**
+   * Direct client-to-Cloudinary upload for letter voiceover audio.
+   */
+  async uploadVoiceoverToCloudinary(file, signatureData, onProgress) {
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${signatureData.cloud_name}/video/upload`;
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("api_key", signatureData.api_key);
+    formData.append("timestamp", signatureData.timestamp);
+    formData.append("signature", signatureData.signature);
+    formData.append("folder", signatureData.folder);
+    formData.append("public_id", signatureData.public_id);
+
+    try {
+      const response = await axios.post(uploadUrl, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (progressEvent) => {
+          if (onProgress && progressEvent.total) {
+            const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            onProgress(percent);
+          }
+        },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(
+        err.response?.data?.error?.message || err.message || "Failed to upload voiceover to Cloudinary",
+        { cause: err }
+      );
+    }
+  },
+
+  /**
+   * Server-verify uploaded voiceover and attach it to the personal letter.
+   */
+  async verifyVoiceover(slug, verifyPayload, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/letter-audio/voiceover/verify`,
+        verifyPayload,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to verify voiceover audio"), { cause: err });
+    }
+  },
+
+  /**
+   * Permanently delete personal voiceover from universe and Cloudinary.
+   */
+  async deleteVoiceover(slug, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/letter-audio/voiceover`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete voiceover"), { cause: err });
+    }
+  },
+
+  /**
+   * Generate or retrieve cached AI narration for the letter.
+   */
+  async generateAINarration(slug, { voiceId, provider = "google" }, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/letter-audio/ai/generate`,
+        {
+          voice_id: voiceId,
+          provider: provider,
+        },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate AI narration"), { cause: err });
+    }
+  },
+
+  /**
+   * Delete AI narration fallback from the universe.
+   */
+  async deleteAINarration(slug, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/letter-audio/ai`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete AI narration"), { cause: err });
+    }
+  },
+
+  /**
+   * Update letter audio preferences (preferred_source, is_voiceover_enabled, is_ai_enabled).
+   */
+  async updateLetterAudioPreferences(slug, prefs, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/letter-audio/preferences`,
+        prefs,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update letter audio preferences"), { cause: err });
+    }
+  },
 };
 
 export default universeApi;

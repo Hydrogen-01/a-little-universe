@@ -93,6 +93,14 @@ class Universe(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    letter_audio = relationship(
+        "UniverseLetterAudio",
+        back_populates="universe",
+        uselist=False,
+        cascade="all, delete-orphan",
+        lazy="noload",
+        passive_deletes=True,
+    )
 
     def __repr__(self):
         return f"<Universe(id={self.id}, slug={self.public_slug}, recipient={self.recipient_name})>"
@@ -164,3 +172,40 @@ class UniverseSoundtrack(Base):
 
     def __repr__(self):
         return f"<UniverseSoundtrack(id={self.id}, universe_id={self.universe_id}, source={self.audio_source})>"
+
+
+class UniverseLetterAudio(Base):
+    """Personal voiceover narration and AI speech synthesis for the love letter."""
+    __tablename__ = "universe_letter_audio"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    universe_id = Column(GUID, ForeignKey("universes.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+
+    # Personal Creator Voiceover (Direct Cloudinary Upload)
+    voiceover_audio_url = Column(String(1024), nullable=True)
+    voiceover_public_id = Column(String(255), nullable=True)
+    voiceover_duration_seconds = Column(Float, nullable=True)
+    voiceover_file_size_bytes = Column(Integer, nullable=True)
+    voiceover_format = Column(String(20), nullable=True)
+    is_voiceover_enabled = Column(Boolean, default=True, nullable=False)
+
+    # AI-Generated Narration Fallback (Cached Audio Asset)
+    ai_narration_url = Column(String(1024), nullable=True)
+    ai_narration_public_id = Column(String(255), nullable=True)
+    ai_voice_id = Column(String(100), nullable=True)  # e.g., 'en-US-Neural2-F'
+    ai_voice_provider = Column(String(50), nullable=True)  # 'google' | 'aws' | 'mock'
+    ai_narration_text_hash = Column(String(64), nullable=True)  # SHA-256 hash of personal message + voice
+    ai_duration_seconds = Column(Float, nullable=True)
+    is_ai_enabled = Column(Boolean, default=True, nullable=False)
+
+    # Active preference: 'voiceover' (personal takes priority), 'ai', or 'none'
+    preferred_source = Column(String(30), default="voiceover", nullable=False)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    universe = relationship("Universe", back_populates="letter_audio")
+
+    def __repr__(self):
+        return f"<UniverseLetterAudio(id={self.id}, universe_id={self.universe_id}, preferred={self.preferred_source})>"
+

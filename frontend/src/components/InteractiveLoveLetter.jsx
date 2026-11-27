@@ -1,7 +1,24 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Sparkles, Heart, X, RotateCcw, Volume2, VolumeX, Check } from "lucide-react";
+import {
+  Sparkles,
+  Heart,
+  X,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+  Check,
+  Mic,
+  Play,
+  Pause,
+  Loader2,
+  Headphones,
+} from "lucide-react";
 import { getTheme } from "../config/themes";
+import {
+  unifiedAudioController,
+  resolveLetterAudioSource,
+} from "../services/unifiedAudioController";
 
 /**
  * Romantic harp chime synthesizer using Web Audio API for seal breaking feedback
@@ -52,6 +69,13 @@ class SealChimeAudio {
 
 const sealAudio = new SealChimeAudio();
 
+function formatTime(seconds) {
+  if (isNaN(seconds) || seconds === null || seconds === undefined) return "0:00";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+}
+
 export default function InteractiveLoveLetter({
   recipientName = "My Love",
   senderName = "",
@@ -60,6 +84,7 @@ export default function InteractiveLoveLetter({
   isOpen = true,
   onClose,
   standalone = false,
+  letterAudio = null,
 }) {
   const prefersReducedMotion = useReducedMotion();
   const theme = getTheme(themeId);
@@ -87,6 +112,15 @@ export default function InteractiveLoveLetter({
   const dialogRef = useRef(null);
   const previousActiveElementRef = useRef(null);
 
+  // Letter Narration State (Phase 5.5)
+  const resolvedAudio = resolveLetterAudioSource(letterAudio);
+  const [isNarrationPlaying, setIsNarrationPlaying] = useState(false);
+  const [narrationCurrentTime, setNarrationCurrentTime] = useState(0);
+  const [narrationDuration, setNarrationDuration] = useState(resolvedAudio.duration || 0);
+  const [isNarrationLoading, setIsNarrationLoading] = useState(false);
+  const narrationAudioRef = useRef(null);
+  const isSeekingNarrationRef = useRef(false);
+
   // Restore focus to original trigger element upon modal dismissal
   const restoreFocus = useCallback(() => {
     if (standalone) return;
@@ -105,9 +139,92 @@ export default function InteractiveLoveLetter({
     }
   }, [standalone]);
 
+  // Handle Letter Narration Playback & Ducking when letter opens
+  useEffect(() => {
+    if (letterState === "open" && resolvedAudio.isConfigured && resolvedAudio.audioUrl) {
+      if (!narrationAudioRef.current) {
+        const audio = new Audio();
+        audio.preload = "metadata";
+        audio.src = resolvedAudio.audioUrl;
+        narrationAudioRef.current = audio;
+        unifiedAudioController.registerNarrationAudio(audio);
+
+        audio.onloadedmetadata = () => {
+          setNarrationDuration(audio.duration || resolvedAudio.duration || 0);
+          setIsNarrationLoading(false);
+        };
+        audio.ontimeupdate = () => {
+          if (!isSeekingNarrationRef.current) {
+            setNarrationCurrentTime(audio.currentTime);
+          }
+        };
+        audio.onwaiting = () => setIsNarrationLoading(true);
+        audio.onplaying = () => {
+          setIsNarrationLoading(false);
+          setIsNarrationPlaying(true);
+        };
+        audio.onpause = () => {
+          setIsNarrationPlaying(false);
+        };
+        audio.onended = () => {
+          setIsNarrationPlaying(false);
+          setNarrationCurrentTime(0);
+          unifiedAudioController.onNarrationEnded();
+        };
+        audio.onerror = (err) => {
+          setIsNarrationLoading(false);
+          setIsNarrationPlaying(false);
+          unifiedAudioController.onNarrationError(err);
+        };
+      }
+
+      unifiedAudioController.startNarration({
+        type: resolvedAudio.narrationType,
+        url: resolvedAudio.audioUrl,
+        sourceId: "love-letter-narration",
+      });
+
+      narrationAudioRef.current
+        .play()
+        .then(() => {
+          setIsNarrationPlaying(true);
+        })
+        .catch((err) => {
+          console.warn("Letter narration auto-play was prevented by browser policy:", err);
+          unifiedAudioController.pauseNarration();
+          setIsNarrationPlaying(false);
+        });
+    }
+
+    return () => {
+      if (letterState === "open") {
+        unifiedAudioController.stopNarration();
+      }
+    };
+  }, [letterState, resolvedAudio.isConfigured, resolvedAudio.audioUrl, resolvedAudio.narrationType, resolvedAudio.duration]);
+
+  // Teardown narration on component unmount
+  useEffect(() => {
+    return () => {
+      unifiedAudioController.stopNarration();
+      if (narrationAudioRef.current) {
+        unifiedAudioController.unregisterNarrationAudio(narrationAudioRef.current);
+        narrationAudioRef.current.pause();
+        narrationAudioRef.current.src = "";
+        narrationAudioRef.current = null;
+      }
+    };
+  }, []);
+
   // Reseal Letter to allow repeating the experience
   const handleReseal = useCallback(() => {
     if (isTransitioning) return;
+    unifiedAudioController.stopNarration();
+    if (narrationAudioRef.current) {
+      narrationAudioRef.current.pause();
+      narrationAudioRef.current.currentTime = 0;
+    }
+    setIsNarrationPlaying(false);
     setIsTransitioning(true);
     setLetterState("sealed");
     setTimeout(() => {
@@ -120,12 +237,52 @@ export default function InteractiveLoveLetter({
     }, 400);
   }, [isTransitioning, standalone]);
 
+  const handleCloseLetter = useCallback(() => {
+    unifiedAudioController.stopNarration();
+    if (narrationAudioRef.current) {
+      narrationAudioRef.current.pause();
+      narrationAudioRef.current.currentTime = 0;
+    }
+    if (onClose) onClose();
+  }, [onClose]);
+
+  const toggleNarrationPlay = useCallback(() => {
+    if (!narrationAudioRef.current || !resolvedAudio.audioUrl) return;
+
+    if (isNarrationPlaying) {
+      narrationAudioRef.current.pause();
+      unifiedAudioController.pauseNarration();
+      setIsNarrationPlaying(false);
+    } else {
+      unifiedAudioController.startNarration({
+        type: resolvedAudio.narrationType,
+        url: resolvedAudio.audioUrl,
+        sourceId: "love-letter-narration",
+      });
+      narrationAudioRef.current
+        .play()
+        .then(() => setIsNarrationPlaying(true))
+        .catch((err) => {
+          console.warn("Letter narration playback failed:", err);
+          unifiedAudioController.pauseNarration();
+        });
+    }
+  }, [isNarrationPlaying, resolvedAudio.audioUrl, resolvedAudio.narrationType]);
+
+  const handleNarrationSeek = (e) => {
+    const newTime = parseFloat(e.target.value);
+    setNarrationCurrentTime(newTime);
+    if (narrationAudioRef.current) {
+      narrationAudioRef.current.currentTime = newTime;
+    }
+  };
+
   // Break Wax Seal & Trigger Unfolding
   const handleBreakSeal = useCallback(() => {
     if (isTransitioning || letterState !== "sealed") return;
     setIsTransitioning(true);
 
-    if (!audioMuted) {
+    if (!audioMuted && !unifiedAudioController.getState().isMuted) {
       sealAudio.playSealBreakChime();
     }
 
@@ -192,9 +349,9 @@ export default function InteractiveLoveLetter({
   }, [standalone, restoreFocus]);
 
   // Keep latest state in ref to avoid rebinding window event listener
-  const keyStateRef = useRef({ letterState, standalone, onClose, handleReseal });
+  const keyStateRef = useRef({ letterState, standalone, handleCloseLetter, handleReseal });
   useEffect(() => {
-    keyStateRef.current = { letterState, standalone, onClose, handleReseal };
+    keyStateRef.current = { letterState, standalone, handleCloseLetter, handleReseal };
   });
 
   // Coordinated keyboard management: Escape handling & Modal Focus Trap
@@ -202,7 +359,7 @@ export default function InteractiveLoveLetter({
     if (!isOpen) return;
 
     const handleKeyDown = (e) => {
-      const { letterState: curState, standalone: isStandalone, onClose: curOnClose, handleReseal: curReseal } = keyStateRef.current;
+      const { letterState: curState, standalone: isStandalone, handleCloseLetter: curClose, handleReseal: curReseal } = keyStateRef.current;
 
       // Escape key handling
       if (e.key === "Escape") {
@@ -210,8 +367,8 @@ export default function InteractiveLoveLetter({
         e.stopPropagation();
         if (curState === "open" && isStandalone) {
           curReseal();
-        } else if (curOnClose) {
-          curOnClose();
+        } else if (curClose) {
+          curClose();
         }
         return;
       }
@@ -492,7 +649,7 @@ export default function InteractiveLoveLetter({
                 {onClose && (
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={handleCloseLetter}
                     title="Close letter"
                     aria-label="Close letter"
                     className="p-1.5 rounded-full hover:bg-pink-100/70 text-gray-400 hover:text-gray-700 transition-colors focus:outline-none focus:ring-2 focus:ring-pink-400"
@@ -502,6 +659,75 @@ export default function InteractiveLoveLetter({
                 )}
               </div>
             </div>
+
+            {/* Letter Narration Player Bar (Phase 5.5) */}
+            {resolvedAudio.isConfigured && resolvedAudio.audioUrl && (
+              <div className="mb-6 p-3 sm:p-3.5 rounded-2xl bg-white/70 backdrop-blur-md border border-pink-200/70 shadow-sm flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-full bg-pink-100 flex items-center justify-center text-pink-600">
+                      {resolvedAudio.narrationType === "voiceover" ? (
+                        <Mic className="w-3.5 h-3.5" />
+                      ) : (
+                        <Headphones className="w-3.5 h-3.5 text-purple-600" />
+                      )}
+                    </span>
+                    <div>
+                      <span className="text-xs font-semibold text-gray-900 block leading-tight">
+                        {resolvedAudio.narrationType === "voiceover"
+                          ? `Spoken by ${senderName || "Your Loved One"}`
+                          : "AI Voice Narration"}
+                      </span>
+                      <span className="text-[10px] text-pink-600/80 font-medium">
+                        {isNarrationPlaying ? "Playing (BGM gently dimmed)" : "Spoken Love Letter"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleNarrationPlay}
+                      className="px-3 py-1.5 rounded-full text-xs font-semibold bg-pink-600 hover:bg-pink-700 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                    >
+                      {isNarrationLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : isNarrationPlaying ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5 fill-white" />
+                          <span>Listen</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Scrubber & Time */}
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="text-[10px] font-mono text-gray-500 w-8 text-left">
+                    {formatTime(narrationCurrentTime)}
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max={narrationDuration || 100}
+                    step="0.2"
+                    value={narrationCurrentTime}
+                    onChange={handleNarrationSeek}
+                    className="w-full h-1 bg-pink-100 rounded-lg appearance-none cursor-pointer accent-pink-600 focus:outline-none"
+                    aria-label="Love letter voiceover scrubber"
+                  />
+                  <span className="text-[10px] font-mono text-gray-500 w-8 text-right">
+                    {formatTime(narrationDuration)}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Dearest Greeting */}
             <div className="mb-6 space-y-1">
@@ -552,7 +778,7 @@ export default function InteractiveLoveLetter({
               {onClose && (
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={handleCloseLetter}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 shadow-md transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
                 >
                   <Check className="w-3.5 h-3.5" />
@@ -590,7 +816,7 @@ export default function InteractiveLoveLetter({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={onClose}
+        onClick={handleCloseLetter}
         className="fixed inset-0 bg-black/45 backdrop-blur-md"
       />
 

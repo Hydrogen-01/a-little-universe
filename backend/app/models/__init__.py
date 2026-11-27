@@ -3,6 +3,7 @@ from app.models.universe import (
     UniverseEditCredential,
     UniverseMedia,
     UniverseSoundtrack,
+    UniverseLetterAudio,
 )
 from app.models.wishes import BirthdayWish, WishMedia
 
@@ -11,6 +12,7 @@ __all__ = [
     "UniverseEditCredential",
     "UniverseMedia",
     "UniverseSoundtrack",
+    "UniverseLetterAudio",
     "BirthdayWish",
     "WishMedia",
 ]

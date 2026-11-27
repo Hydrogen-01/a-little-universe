@@ -18,6 +18,7 @@ import {
   Lock,
   Image as ImageIcon,
   Music,
+  Mic,
   Save,
   Globe,
   MessageSquareHeart,
@@ -26,6 +27,7 @@ import FloatingParticles from "../components/FloatingParticles";
 import MediaUploader from "../components/MediaUploader";
 import MediaManager from "../components/MediaManager";
 import AudioExperienceManager from "../components/AudioExperienceManager";
+import LetterAudioManager from "../components/LetterAudioManager";
 import WishesModerationManager from "../components/WishesModerationManager";
 import TimezoneSelect from "../components/TimezoneSelect";
 import platformConfig from "../config/platformConfig";
@@ -114,7 +116,7 @@ export default function CreationStudioPage() {
     const creds = parseFragmentCredentials();
     if (creds.slug) {
       const savedUi = creatorHistoryService.getEditorUiState(creds.slug);
-      if (savedUi.tab && ["details", "photos", "audio", "wishes"].includes(savedUi.tab)) {
+      if (savedUi.tab && ["details", "photos", "audio", "letter_audio", "wishes"].includes(savedUi.tab)) {
         return savedUi.tab;
       }
     }
@@ -680,6 +682,18 @@ export default function CreationStudioPage() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setActiveStudioTab("letter_audio")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    activeStudioTab === "letter_audio"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>Letter Audio</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setActiveStudioTab("wishes")}
                   className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     activeStudioTab === "wishes"
@@ -764,6 +778,38 @@ export default function CreationStudioPage() {
                   currentAudio={audioConfig}
                   onAudioUpdated={(updated) => setAudioConfig(updated)}
                   themeConfig={selectedThemeConfig}
+                />
+
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioTab("details")}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                  >
+                    ← Edit Universe Details
+                  </button>
+                  <Link
+                    to={`/birthday/${editSession.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  >
+                    <span>View Public Universe</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+            ) : isEditingExisting && activeStudioTab === "letter_audio" ? (
+              <motion.div
+                key="letter-audio-studio-tab"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-8"
+              >
+                <LetterAudioManager
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  personalMessage={formData.personal_message}
                 />
 
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">

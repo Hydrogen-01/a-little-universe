@@ -1,0 +1,625 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  Mic,
+  Sparkles,
+  Upload,
+  Play,
+  Pause,
+  Trash2,
+  RotateCcw,
+  AlertCircle,
+  Check,
+  Loader2,
+  Info,
+  Headphones,
+  FileAudio,
+  Volume2,
+} from "lucide-react";
+import universeApi from "../api/universeApi";
+
+function formatSeconds(secs) {
+  if (!secs || isNaN(secs)) return "0:00";
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
+
+function formatBytes(bytes) {
+  if (!bytes || isNaN(bytes)) return "";
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export default function LetterAudioManager({
+  slug,
+  editToken,
+  personalMessage = "",
+  onLetterAudioUpdated,
+}) {
+  const [loading, setLoading] = useState(true);
+  const [letterAudio, setLetterAudio] = useState(null);
+  const [voices, setVoices] = useState([]);
+  const [selectedVoiceId, setSelectedVoiceId] = useState("en-US-Neural2-F");
+
+  // Inline Audio Audition Player State
+  const [playingChannel, setPlayingChannel] = useState(null); // 'voiceover' | 'ai' | null
+  const previewAudioRef = useRef(null);
+
+  // Upload state
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState(null);
+  const fileInputRef = useRef(null);
+
+  // AI synthesis state
+  const [isSynthesizing, setIsSynthesizing] = useState(false);
+  const [aiError, setAiError] = useState(null);
+
+  // Preferences state
+  const [isUpdatingPrefs, setIsUpdatingPrefs] = useState(false);
+
+  // Initial load
+  useEffect(() => {
+    let isMounted = true;
+    if (!slug || !editToken) return;
+
+    Promise.all([
+      universeApi.getCreatorLetterAudio(slug, editToken),
+      universeApi.getAIVoiceCatalog().catch(() => ({ voices: [] })),
+    ])
+      .then(([audioData, voiceCatalog]) => {
+        if (!isMounted) return;
+        setLetterAudio(audioData);
+        if (voiceCatalog?.voices?.length > 0) {
+          setVoices(voiceCatalog.voices);
+          if (audioData?.ai_narration?.voice_id) {
+            setSelectedVoiceId(audioData.ai_narration.voice_id);
+          } else {
+            setSelectedVoiceId(voiceCatalog.voices[0].voice_id);
+          }
+        }
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        console.warn("Failed to load letter audio configuration:", err);
+        setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current.src = "";
+      }
+    };
+  }, [slug, editToken]);
+
+  // Refresh letter audio after mutations
+  const refreshData = async () => {
+    if (!slug || !editToken) return;
+    try {
+      const audioData = await universeApi.getCreatorLetterAudio(slug, editToken);
+      setLetterAudio(audioData);
+    } catch (err) {
+      console.warn("Failed to refresh letter audio configuration:", err);
+    }
+  };
+
+  // Handle Audition Play/Pause
+  const togglePlay = (channel, url) => {
+    if (!url) return;
+
+    if (playingChannel === channel) {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      setPlayingChannel(null);
+      return;
+    }
+
+    if (!previewAudioRef.current) {
+      previewAudioRef.current = new Audio();
+      previewAudioRef.current.onended = () => {
+        setPlayingChannel(null);
+      };
+      previewAudioRef.current.onerror = () => {
+        setPlayingChannel(null);
+      };
+    }
+
+    previewAudioRef.current.src = url;
+    previewAudioRef.current
+      .play()
+      .then(() => {
+        setPlayingChannel(channel);
+      })
+      .catch((err) => {
+        console.warn("Audio preview playback blocked or failed:", err);
+        setPlayingChannel(null);
+      });
+  };
+
+  // Upload Voiceover
+  const handleVoiceoverFileSelected = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadError(null);
+    const maxBytes = 25 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setUploadError("Audio file exceeds the 25MB limit. Please upload a shorter or compressed audio clip.");
+      return;
+    }
+
+    const validMimes = ["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/m4a", "audio/x-m4a", "audio/aac", "audio/ogg"];
+    const fileExt = file.name.split(".").pop()?.toLowerCase();
+    const isExtensionValid = ["mp3", "wav", "m4a", "aac", "ogg"].includes(fileExt);
+
+    if (!validMimes.includes(file.type) && !isExtensionValid) {
+      setUploadError("Please upload an MP3, M4A, WAV, or AAC audio recording.");
+      return;
+    }
+
+    setIsUploading(true);
+    setUploadProgress(0);
+
+    try {
+      // 1. Request signed upload signature
+      const sigData = await universeApi.getVoiceoverUploadSignature(
+        slug,
+        { fileSize: file.size, mimeType: file.type || "audio/mpeg" },
+        editToken
+      );
+
+      // 2. Direct upload to Cloudinary
+      const uploadRes = await universeApi.uploadVoiceoverToCloudinary(
+        file,
+        sigData,
+        (progress) => setUploadProgress(progress)
+      );
+
+      // 3. Server-side verification
+      const verifyRes = await universeApi.verifyVoiceover(
+        slug,
+        {
+          public_id: uploadRes.public_id,
+          file_size_bytes: uploadRes.bytes || file.size,
+          duration_seconds: uploadRes.duration || null,
+        },
+        editToken
+      );
+
+      setLetterAudio(verifyRes);
+      if (onLetterAudioUpdated) onLetterAudioUpdated(verifyRes);
+    } catch (err) {
+      setUploadError(err.message || "Failed to upload letter voiceover recording.");
+    } finally {
+      setIsUploading(false);
+      setUploadProgress(0);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  // Delete Voiceover
+  const handleDeleteVoiceover = async () => {
+    if (!confirm("Are you sure you want to remove your personal voiceover?")) return;
+    try {
+      if (playingChannel === "voiceover" && previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        setPlayingChannel(null);
+      }
+      await universeApi.deleteVoiceover(slug, editToken);
+      await refreshData();
+    } catch (err) {
+      alert(err.message || "Failed to delete voiceover.");
+    }
+  };
+
+  // Generate AI Narration
+  const handleGenerateAI = async () => {
+    if (!personalMessage || !personalMessage.trim()) {
+      setAiError("Please write your personal letter in the 'Universe Details' tab first before generating AI narration.");
+      return;
+    }
+
+    setAiError(null);
+    setIsSynthesizing(true);
+
+    try {
+      const res = await universeApi.generateAINarration(
+        slug,
+        { voiceId: selectedVoiceId, provider: "google" },
+        editToken
+      );
+      setLetterAudio(res);
+      if (onLetterAudioUpdated) onLetterAudioUpdated(res);
+    } catch (err) {
+      setAiError(err.message || "Failed to generate AI narration.");
+    } finally {
+      setIsSynthesizing(false);
+    }
+  };
+
+  // Delete AI Narration
+  const handleDeleteAI = async () => {
+    if (!confirm("Remove AI-generated narration?")) return;
+    try {
+      if (playingChannel === "ai" && previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        setPlayingChannel(null);
+      }
+      await universeApi.deleteAINarration(slug, editToken);
+      await refreshData();
+    } catch (err) {
+      alert(err.message || "Failed to delete AI narration.");
+    }
+  };
+
+  // Update Preferred Source
+  const handlePreferenceChange = async (source) => {
+    setIsUpdatingPrefs(true);
+    try {
+      const res = await universeApi.updateLetterAudioPreferences(
+        slug,
+        { preferred_source: source },
+        editToken
+      );
+      setLetterAudio(res);
+      if (onLetterAudioUpdated) onLetterAudioUpdated(res);
+    } catch (err) {
+      alert(err.message || "Failed to update audio preferences.");
+    } finally {
+      setIsUpdatingPrefs(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center p-12 space-y-3">
+        <Loader2 className="w-8 h-8 text-pink-600 animate-spin" />
+        <p className="text-sm text-gray-500 font-medium">Loading love letter audio settings...</p>
+      </div>
+    );
+  }
+
+  const hasVoiceover = Boolean(letterAudio?.voiceover?.url);
+  const hasAi = Boolean(letterAudio?.ai_narration?.url);
+  const isStale = Boolean(letterAudio?.ai_narration?.is_stale);
+  const preferredSource = letterAudio?.preferred_source || "voiceover";
+
+  return (
+    <div className="space-y-8">
+      {/* Header and Experience Info */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-pink-100">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pink-50 border border-pink-200 text-pink-700 text-xs font-semibold mb-2">
+            <Mic className="w-3.5 h-3.5" />
+            <span>Interactive Love Letter Narration</span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-serif font-bold text-gray-900 tracking-tight">
+            Give Your Love Letter a Voice
+          </h2>
+          <p className="text-sm text-gray-600 mt-1 max-w-2xl">
+            Surprise your recipient with your own voice when they break the wax seal. If you prefer, let our expressive AI narrator read your letter with warm, angelic cadence.
+          </p>
+        </div>
+
+        {/* Audio Ducking Indicator */}
+        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-50 to-pink-50 border border-amber-200/80 flex items-start gap-3 sm:max-w-xs shadow-sm">
+          <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <p className="text-xs text-amber-900 leading-relaxed">
+            <strong className="font-semibold">Automatic Audio Ducking:</strong> When your letter unfolds, background music smoothly ducks to 20% volume so your spoken words shine clearly.
+          </p>
+        </div>
+      </div>
+
+      {/* Primary Preference Mode Selector */}
+      <div className="glass-panel p-5 rounded-2xl border border-pink-100 space-y-3">
+        <label className="text-xs font-bold uppercase tracking-wider text-gray-600 block">
+          Active Narration Mode
+        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => handlePreferenceChange("voiceover")}
+            disabled={isUpdatingPrefs}
+            className={`p-3.5 rounded-xl border text-left transition-all flex flex-col gap-1 cursor-pointer ${
+              preferredSource === "voiceover"
+                ? "bg-pink-50/90 border-pink-400 ring-2 ring-pink-300/40 shadow-sm"
+                : "bg-white/60 border-gray-200 hover:bg-gray-50/80"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-xs text-gray-900 flex items-center gap-1.5">
+                <Mic className="w-3.5 h-3.5 text-pink-600" />
+                Personal Voiceover
+              </span>
+              {preferredSource === "voiceover" && <Check className="w-4 h-4 text-pink-600" />}
+            </div>
+            <p className="text-[11px] text-gray-500 leading-snug">
+              Plays your personal recording. Automatically falls back to AI if unavailable.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handlePreferenceChange("ai")}
+            disabled={isUpdatingPrefs}
+            className={`p-3.5 rounded-xl border text-left transition-all flex flex-col gap-1 cursor-pointer ${
+              preferredSource === "ai"
+                ? "bg-pink-50/90 border-pink-400 ring-2 ring-pink-300/40 shadow-sm"
+                : "bg-white/60 border-gray-200 hover:bg-gray-50/80"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-xs text-gray-900 flex items-center gap-1.5">
+                <Headphones className="w-3.5 h-3.5 text-purple-600" />
+                AI Narration
+              </span>
+              {preferredSource === "ai" && <Check className="w-4 h-4 text-purple-600" />}
+            </div>
+            <p className="text-[11px] text-gray-500 leading-snug">
+              Always narrates using the selected AI voice, even if personal recording exists.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handlePreferenceChange("none")}
+            disabled={isUpdatingPrefs}
+            className={`p-3.5 rounded-xl border text-left transition-all flex flex-col gap-1 cursor-pointer ${
+              preferredSource === "none"
+                ? "bg-pink-50/90 border-pink-400 ring-2 ring-pink-300/40 shadow-sm"
+                : "bg-white/60 border-gray-200 hover:bg-gray-50/80"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-xs text-gray-900 flex items-center gap-1.5">
+                <Volume2 className="w-3.5 h-3.5 text-gray-500" />
+                Silent Letter
+              </span>
+              {preferredSource === "none" && <Check className="w-4 h-4 text-gray-600" />}
+            </div>
+            <p className="text-[11px] text-gray-500 leading-snug">
+              Quiet reading mode. BGM soundtrack continues at full volume without narration.
+            </p>
+          </button>
+        </div>
+      </div>
+
+      {/* Channel 1: Personal Voiceover Upload */}
+      <div className="p-6 rounded-2xl bg-white border border-pink-100 shadow-sm space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-full bg-pink-100 flex items-center justify-center text-pink-600">
+              <Mic className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">Personal Voice Recording</h3>
+              <p className="text-xs text-gray-500">Upload your voice recording (MP3, M4A, WAV up to 25MB)</p>
+            </div>
+          </div>
+          {hasVoiceover && (
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 flex items-center gap-1">
+              <Check className="w-3 h-3" /> Active Recording
+            </span>
+          )}
+        </div>
+
+        {uploadError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{uploadError}</span>
+          </div>
+        )}
+
+        {hasVoiceover ? (
+          <div className="p-4 rounded-xl bg-pink-50/60 border border-pink-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => togglePlay("voiceover", letterAudio.voiceover.url)}
+                className="w-10 h-10 rounded-full bg-pink-600 hover:bg-pink-700 text-white flex items-center justify-center shadow-md transition-all shrink-0 cursor-pointer"
+                title={playingChannel === "voiceover" ? "Pause" : "Listen to recording"}
+              >
+                {playingChannel === "voiceover" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+              </button>
+              <div>
+                <p className="text-xs font-semibold text-gray-900 flex items-center gap-1.5">
+                  <FileAudio className="w-3.5 h-3.5 text-pink-500" />
+                  Personal Voiceover Audio
+                </p>
+                <p className="text-[11px] text-gray-500">
+                  Duration: {formatSeconds(letterAudio.voiceover.duration_seconds)} • {formatBytes(letterAudio.voiceover.file_size_bytes)} • {letterAudio.voiceover.format?.toUpperCase() || "MP3"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploading}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-pink-100/60 text-gray-700 border border-pink-200 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-pink-600" />
+                <span>Replace</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteVoiceover}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 border border-rose-200 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            className="border-2 border-dashed border-pink-200 hover:border-pink-400 rounded-2xl p-6 text-center cursor-pointer transition-all bg-pink-50/20 hover:bg-pink-50/50 flex flex-col items-center justify-center space-y-2"
+          >
+            {isUploading ? (
+              <div className="space-y-3 w-full max-w-xs">
+                <Loader2 className="w-8 h-8 text-pink-600 animate-spin mx-auto" />
+                <p className="text-xs font-medium text-gray-700">Uploading and processing recording...</p>
+                <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-pink-600 transition-all duration-300"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="w-12 h-12 rounded-full bg-pink-100 flex items-center justify-center text-pink-600">
+                  <Upload className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-gray-800">Click or drag voice recording here</p>
+                  <p className="text-[11px] text-gray-500 mt-0.5">MP3, M4A, WAV, or AAC (Max 25MB)</p>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="audio/mp3,audio/mpeg,audio/wav,audio/x-wav,audio/m4a,audio/x-m4a,audio/aac,audio/ogg"
+          onChange={handleVoiceoverFileSelected}
+          className="hidden"
+        />
+      </div>
+
+      {/* Channel 2: AI Narration Fallback */}
+      <div className="p-6 rounded-2xl bg-white border border-pink-100 shadow-sm space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-full bg-purple-100 flex items-center justify-center text-purple-600">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">AI Speech Narration Fallback</h3>
+              <p className="text-xs text-gray-500">Synthesizes your letter text into natural, emotional spoken audio</p>
+            </div>
+          </div>
+          {hasAi && (
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-100 text-purple-800 flex items-center gap-1">
+              <Check className="w-3 h-3" /> Ready
+            </span>
+          )}
+        </div>
+
+        {aiError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{aiError}</span>
+          </div>
+        )}
+
+        {isStale && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
+            <Info className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>Your personal letter text has been modified since this audio was synthesized. Click Regenerate to update the narration.</span>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          <label className="text-xs font-semibold text-gray-700 block">
+            Select Narration Voice
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {voices.map((v) => (
+              <div
+                key={v.voice_id}
+                onClick={() => setSelectedVoiceId(v.voice_id)}
+                className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                  selectedVoiceId === v.voice_id
+                    ? "bg-purple-50/80 border-purple-400 ring-2 ring-purple-200"
+                    : "bg-white border-gray-200 hover:bg-gray-50"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-gray-900">{v.name}</span>
+                  <span className="text-[10px] uppercase font-bold text-gray-500 tracking-wider">
+                    {v.gender} • {v.accent}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-500 mt-1">{v.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {hasAi ? (
+          <div className="p-4 rounded-xl bg-purple-50/60 border border-purple-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => togglePlay("ai", letterAudio.ai_narration.url)}
+                className="w-10 h-10 rounded-full bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center shadow-md transition-all shrink-0 cursor-pointer"
+                title={playingChannel === "ai" ? "Pause" : "Listen to AI voice"}
+              >
+                {playingChannel === "ai" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+              </button>
+              <div>
+                <p className="text-xs font-semibold text-gray-900 flex items-center gap-1.5">
+                  <Headphones className="w-3.5 h-3.5 text-purple-600" />
+                  Synthesized AI Narration
+                </p>
+                <p className="text-[11px] text-gray-500">
+                  Voice: {letterAudio.ai_narration.voice_id} • Duration: {formatSeconds(letterAudio.ai_narration.duration_seconds)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                onClick={handleGenerateAI}
+                disabled={isSynthesizing}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-purple-100/60 text-purple-700 border border-purple-200 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                {isSynthesizing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                <span>Regenerate</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAI}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 border border-rose-200 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleGenerateAI}
+            disabled={isSynthesizing}
+            className="w-full py-3 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-50"
+          >
+            {isSynthesizing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Synthesizing narration with AI...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-4 h-4" />
+                <span>Synthesize Narration from Love Letter Text</span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
