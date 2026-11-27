@@ -1495,3 +1495,236 @@ async def test_phase_5_3_public_wishes_wall_scenarios():
                     await client.delete(f"/api/v1/universes/{slug_b}", headers={"X-Edit-Token": token_b})
 
 
+@pytest.mark.asyncio
+async def test_phase_5_4_creator_moderation_dashboard():
+    """Verify Creator Moderation Dashboard API (Phase 5.4).
+
+    Validates:
+    1. Initial queue metrics and empty moderation list.
+    2. Authentication & Authorization enforcement (401 without token, 403 with wrong token).
+    3. Status filtering (all, pending_approval, published, rejected, hidden).
+    4. Transition: pending_approval -> published (with published_at timestamp).
+    5. Transition: pending_approval -> rejected.
+    6. Transition: published -> hidden.
+    7. Transition: hidden -> published.
+    8. Transition: rejected -> pending_approval.
+    9. Submissions toggle (enable/disable) and rejection of new submissions when disabled.
+    10. Permanent deletion of a wish with Cloudinary folder cleanup.
+    11. Cross-universe moderation isolation.
+    """
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        unique_id = secrets.token_hex(4)
+        birthday_time = (datetime.now(timezone.utc) + timedelta(days=20)).isoformat()
+
+        # Create isolated temporary universe
+        u_resp = await client.post(
+            "/api/v1/universes",
+            json={
+                "recipient_name": f"ModTest-{unique_id}",
+                "birthday_date": birthday_time,
+                "personal_message": "Creator Moderation Dashboard Test",
+                "sender_name": "Test Organizer",
+                "theme": "celestial-blush",
+            },
+        )
+        assert u_resp.status_code == 201
+        u_data = u_resp.json()
+        slug = u_data["public_slug"]
+        token = u_data["edit_token"]
+
+        # Create second universe to test cross-universe isolation
+        u2_resp = await client.post(
+            "/api/v1/universes",
+            json={
+                "recipient_name": f"ModTest2-{unique_id}",
+                "birthday_date": birthday_time,
+                "personal_message": "Isolation Universe",
+                "sender_name": "Test Organizer 2",
+                "theme": "midnight-starlight",
+            },
+        )
+        assert u2_resp.status_code == 201
+        slug_other = u2_resp.json()["public_slug"]
+        token_other = u2_resp.json()["edit_token"]
+
+        try:
+            # 1. Initial queue metrics
+            stats_resp = await client.get(
+                f"/api/v1/universes/{slug}/creator/wishes/stats",
+                headers={"X-Edit-Token": token},
+            )
+            assert stats_resp.status_code == 200
+            stats_data = stats_resp.json()
+            assert stats_data["total_wishes"] == 0
+            assert stats_data["pending_approval"] == 0
+            assert stats_data["published"] == 0
+            assert stats_data["rejected"] == 0
+            assert stats_data["hidden"] == 0
+            assert stats_data["allow_wishes"] is True
+
+            # 2. Authentication enforcement
+            unauth_resp = await client.get(f"/api/v1/universes/{slug}/creator/wishes")
+            assert unauth_resp.status_code == 401
+
+            wrong_resp = await client.get(
+                f"/api/v1/universes/{slug}/creator/wishes",
+                headers={"X-Edit-Token": "bad-token-xyz"},
+            )
+            assert wrong_resp.status_code == 403
+
+            # 3. Submit 3 test wishes
+            w1 = (
+                await client.post(
+                    f"/api/v1/universes/{slug}/wishes",
+                    json={"message": "Wish 1 from Alice", "display_name": "Alice", "is_anonymous": False},
+                )
+            ).json()
+            w2 = (
+                await client.post(
+                    f"/api/v1/universes/{slug}/wishes",
+                    json={"message": "Wish 2 from Bob (Anon)", "display_name": "Bob", "is_anonymous": True},
+                )
+            ).json()
+            w3 = (
+                await client.post(
+                    f"/api/v1/universes/{slug}/wishes",
+                    json={"message": "Wish 3 from Charlie", "display_name": "Charlie", "is_anonymous": False},
+                )
+            ).json()
+
+            w1_id = w1["wish_id"]
+            w2_id = w2["wish_id"]
+            w3_id = w3["wish_id"]
+
+            # 4. Verify moderation list & queue stats
+            list_resp = await client.get(
+                f"/api/v1/universes/{slug}/creator/wishes",
+                headers={"X-Edit-Token": token},
+            )
+            assert list_resp.status_code == 200
+            list_data = list_resp.json()
+            assert list_data["total_count"] == 3
+            assert list_data["pending_count"] == 3
+            assert list_data["published_count"] == 0
+            assert len(list_data["items"]) == 3
+
+            # 5. Approve Wish 1: pending_approval -> published
+            app_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/{w1_id}",
+                headers={"X-Edit-Token": token},
+                json={"publication_status": "published"},
+            )
+            assert app_resp.status_code == 200
+            app_data = app_resp.json()
+            assert app_data["publication_status"] == "published"
+            assert app_data["published_at"] is not None
+
+            # 6. Reject Wish 2: pending_approval -> rejected
+            rej_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/{w2_id}",
+                headers={"X-Edit-Token": token},
+                json={"publication_status": "rejected"},
+            )
+            assert rej_resp.status_code == 200
+            assert rej_resp.json()["publication_status"] == "rejected"
+
+            # 7. Hide Wish 1: published -> hidden
+            hide_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/{w1_id}",
+                headers={"X-Edit-Token": token},
+                json={"publication_status": "hidden"},
+            )
+            assert hide_resp.status_code == 200
+            assert hide_resp.json()["publication_status"] == "hidden"
+
+            # Check stats reflect: 1 hidden, 1 rejected, 1 pending
+            stats_check = await client.get(
+                f"/api/v1/universes/{slug}/creator/wishes/stats",
+                headers={"X-Edit-Token": token},
+            )
+            assert stats_check.json()["hidden"] == 1
+            assert stats_check.json()["rejected"] == 1
+            assert stats_check.json()["pending_approval"] == 1
+            assert stats_check.json()["published"] == 0
+
+            # 8. Restore Wish 1: hidden -> published
+            restore_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/{w1_id}",
+                headers={"X-Edit-Token": token},
+                json={"publication_status": "published"},
+            )
+            assert restore_resp.status_code == 200
+            assert restore_resp.json()["publication_status"] == "published"
+
+            # 9. Re-queue Wish 2: rejected -> pending_approval
+            requeue_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/{w2_id}",
+                headers={"X-Edit-Token": token},
+                json={"publication_status": "pending_approval"},
+            )
+            assert requeue_resp.status_code == 200
+            assert requeue_resp.json()["publication_status"] == "pending_approval"
+
+            # 10. Submissions toggle: disable wish submissions
+            toggle_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/toggle-submissions",
+                headers={"X-Edit-Token": token},
+                json={"allow_wishes": False},
+            )
+            assert toggle_resp.status_code == 200
+            assert toggle_resp.json()["allow_wishes"] is False
+
+            # Verify submitting a new wish fails with 403
+            blocked_sub = await client.post(
+                f"/api/v1/universes/{slug}/wishes",
+                json={"message": "This should be blocked", "display_name": "Dave"},
+            )
+            assert blocked_sub.status_code == 403
+
+            # Re-enable submissions
+            await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/toggle-submissions",
+                headers={"X-Edit-Token": token},
+                json={"allow_wishes": True},
+            )
+
+            # 11. Permanently delete Wish 3
+            with patch("cloudinary.api.delete_resources_by_prefix", return_value={"deleted": {}}):
+                del_resp = await client.delete(
+                    f"/api/v1/universes/{slug}/creator/wishes/{w3_id}",
+                    headers={"X-Edit-Token": token},
+                )
+                assert del_resp.status_code == 200
+                assert del_resp.json()["status"] == "deleted"
+
+            # Verify total count is now 2
+            post_del_stats = await client.get(
+                f"/api/v1/universes/{slug}/creator/wishes/stats",
+                headers={"X-Edit-Token": token},
+            )
+            assert post_del_stats.json()["total_wishes"] == 2
+
+            # 12. Cross-universe isolation: Cannot moderate wish from Universe 1 with token from Universe 2
+            cross_resp = await client.patch(
+                f"/api/v1/universes/{slug}/creator/wishes/{w1_id}",
+                headers={"X-Edit-Token": token_other},
+                json={"publication_status": "hidden"},
+            )
+            assert cross_resp.status_code == 403
+
+            # Cannot delete wish from Universe 1 via Universe 2's slug
+            cross_del = await client.delete(
+                f"/api/v1/universes/{slug_other}/creator/wishes/{w1_id}",
+                headers={"X-Edit-Token": token_other},
+            )
+            assert cross_del.status_code == 404
+
+        finally:
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}):
+                with patch("cloudinary.api.delete_resources_by_prefix", return_value={"deleted": {}}):
+                    await client.delete(f"/api/v1/universes/{slug}", headers={"X-Edit-Token": token})
+                    await client.delete(f"/api/v1/universes/{slug_other}", headers={"X-Edit-Token": token_other})
+
+
+

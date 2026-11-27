@@ -511,6 +511,89 @@ export const universeApi = {
       throw new Error(extractErrorMessage(err, "Failed to delete attached media"), { cause: err });
     }
   },
+
+  // =========================================================================
+  // Creator Wish Moderation Hub API (Phase 5.4 - Authenticated via X-Edit-Token)
+  // =========================================================================
+
+  /**
+   * Fetch all submitted wishes for creator moderation with status filtering and metrics.
+   */
+  async getCreatorWishes(slug, { status = "all", limit = 100 } = {}, editToken) {
+    try {
+      const params = {};
+      if (status) params.status = status;
+      if (limit) params.limit = limit;
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/wishes`, {
+        params,
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load community wishes for moderation"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch moderation statistics summary (pending, published, rejected, hidden).
+   */
+  async getCreatorWishesStats(slug, editToken) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/wishes/stats`, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load moderation statistics"), { cause: err });
+    }
+  },
+
+  /**
+   * Update wish publication status ('published', 'rejected', 'hidden', 'pending_approval').
+   */
+  async updateWishStatus(slug, wishId, publicationStatus, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/creator/wishes/${wishId}`,
+        { publication_status: publicationStatus },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update wish status"), { cause: err });
+    }
+  },
+
+  /**
+   * Permanently delete a wish from the universe and clean up attached cloud media.
+   */
+  async deleteCreatorWish(slug, wishId, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/creator/wishes/${wishId}`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete wish"), { cause: err });
+    }
+  },
+
+  /**
+   * Toggle acceptance of community wish submissions for this universe.
+   */
+  async toggleWishSubmissions(slug, allowWishes, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/creator/wishes/toggle-submissions`,
+        { allow_wishes: allowWishes },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to toggle wish submissions"), { cause: err });
+    }
+  },
 };
 
 export default universeApi;
