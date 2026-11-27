@@ -1,7 +1,7 @@
 import time
 import uuid
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Union
 import cloudinary
 import cloudinary.uploader
 import cloudinary.api
@@ -18,6 +18,13 @@ def _get_cloudinary_config() -> Dict[str, str]:
         "api_key": settings.CLOUDINARY_API_KEY,
         "api_secret": settings.CLOUDINARY_API_SECRET,
     }
+
+
+def get_universe_letter_audio_folder(universe_id: Union[uuid.UUID, str]) -> str:
+    """Return the scoped folder path for personal letter voiceovers."""
+    prefix = getattr(settings, "media_folder_prefix", "")
+    prefix_str = prefix if isinstance(prefix, str) else ""
+    return f"{prefix_str}universes/{str(universe_id)}/letter_audio"
 
 
 def generate_voiceover_upload_signature(
@@ -40,7 +47,7 @@ def generate_voiceover_upload_signature(
     timestamp = int(time.time())
     unique_suffix = uuid.uuid4().hex[:8]
     public_id = f"voiceover_{unique_suffix}_{timestamp}"
-    folder = f"universes/{str(universe_id)}/letter_audio"
+    folder = get_universe_letter_audio_folder(universe_id)
     expected_full_public_id = f"{folder}/{public_id}"
 
     params_to_sign = {
@@ -80,7 +87,7 @@ def verify_and_validate_voiceover(
     3. Format is supported audio (mp3, m4a, wav, webm, ogg).
     4. Duration and file size are bounded and valid.
     """
-    expected_folder = f"universes/{str(universe_id)}/letter_audio"
+    expected_folder = get_universe_letter_audio_folder(universe_id)
     if not public_id.startswith(expected_folder):
         raise PermissionError(
             f"Access denied: Cloudinary asset '{public_id}' is outside the authorized universe folder '{expected_folder}'."

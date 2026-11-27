@@ -87,7 +87,9 @@ async def synthesize_letter_narration(
     # or make billable provider calls without explicit owner approval."
     # If explicit credentials are not provided in environment, generate synthetic mock audio
     # so development and automated tests function safely without external billing.
-    folder = f"universes/{str(universe_id)}/letter_audio"
+    prefix = getattr(settings, "media_folder_prefix", "")
+    prefix_str = prefix if isinstance(prefix, str) else ""
+    folder = f"{prefix_str}universes/{str(universe_id)}/letter_audio"
     public_id = f"{folder}/ai_narration_{text_hash[:12]}"
 
     # In test / dev environments, create or mock audio resource

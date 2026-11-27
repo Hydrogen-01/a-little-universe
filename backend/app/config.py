@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "A Little Universe API"
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
+    ENVIRONMENT: str = Field(
+        default="development",
+        validation_alias="ENVIRONMENT",
+    )
+    CLOUDINARY_FOLDER_PREFIX: str = Field(
+        default="",
+        validation_alias="CLOUDINARY_FOLDER_PREFIX",
+    )
 
     # Database URLs:
     # Read from backend/.env (Neon PostgreSQL) or fallback to local SQLite async
@@ -113,6 +121,16 @@ class Settings(BaseSettings):
     def database_dialect(self) -> str:
         """Return the dialect name of the active database."""
         return "postgresql" if self.is_production_database else "sqlite"
+
+    @property
+    def media_folder_prefix(self) -> str:
+        """Return the root media prefix for folder names (e.g. 'staging/' or '')."""
+        if self.CLOUDINARY_FOLDER_PREFIX:
+            clean = self.CLOUDINARY_FOLDER_PREFIX.strip("/")
+            return f"{clean}/" if clean else ""
+        if self.ENVIRONMENT.lower() == "staging":
+            return "staging/"
+        return ""
 
     def get_masked_database_url(self) -> str:
         """Return a safe representation of the database URL for logging without credentials."""
