@@ -1,5 +1,7 @@
+import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, status, Response
+from fastapi import FastAPI, status, Response, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
@@ -8,6 +10,8 @@ from app.api.v1.universes import router as universes_router
 from app.api.v1.audio import router as audio_router
 from app.api.v1.wishes import router as wishes_router
 from app.api.v1.letter_audio import router as letter_audio_router
+
+logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -34,6 +38,27 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Enforce standard production security headers on all responses."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Catch unhandled exceptions and sanitize 500 error responses to prevent information leakage."""
+    logger.error(f"Unhandled exception on {request.method} {request.url.path}: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "An internal server error occurred. Please try again later."},
+    )
+
+
 @app.get("/")
 async def root():
     return {
@@ -42,6 +67,7 @@ async def root():
     }
 
 
+@app.get("/healthz")
 @app.get("/api/v1/health")
 async def health(response: Response):
     """Health check endpoint reporting application and database connectivity status."""

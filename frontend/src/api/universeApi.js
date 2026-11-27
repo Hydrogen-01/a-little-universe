@@ -1,7 +1,10 @@
 import axios from "axios";
 import platformConfig from "../config/platformConfig.js";
 
-const API_BASE_URL = platformConfig?.api?.baseUrl || "http://localhost:8000";
+const API_BASE_URL =
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE_URL) ||
+  platformConfig?.api?.baseUrl ||
+  "http://localhost:8000";
 
 // Reusable Axios instance for application backend
 const apiClient = axios.create({
