@@ -19,6 +19,13 @@ import {
   unifiedAudioController,
   resolveLetterAudioSource,
 } from "../services/unifiedAudioController";
+import {
+  isBrowserTtsUrl,
+  extractVoiceIdFromBrowserTtsUrl,
+  getVoicePreviewProfile,
+  selectMatchingSpeechVoice,
+  buildFullNarrationText,
+} from "../utils/voicePreview";
 
 /**
  * Romantic harp chime synthesizer using Web Audio API for seal breaking feedback
@@ -193,9 +200,84 @@ export default function InteractiveLoveLetter({
     }
   }, [standalone]);
 
+  const isUsingBrowserTts = Boolean(
+    resolvedAudio.isConfigured && isBrowserTtsUrl(resolvedAudio.audioUrl)
+  );
+
+  // Start browser-voiced synthesized AI narration (all React state updates happen in async event callbacks)
+  const startBrowserTts = useCallback(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return;
+    }
+
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+
+      const voiceId = extractVoiceIdFromBrowserTtsUrl(resolvedAudio.audioUrl);
+      const voiceMeta = { voice_id: voiceId, language_code: "en-US" };
+      const profile = getVoicePreviewProfile(voiceMeta);
+      const fullText = buildFullNarrationText({
+        personalMessage: message,
+        recipientName,
+        senderName,
+      });
+
+      const utterance = new SpeechSynthesisUtterance(fullText);
+      utterance.rate = profile.rate;
+      utterance.pitch = profile.pitch;
+      utterance.lang = "en-US";
+
+      const browserVoices = synth.getVoices ? synth.getVoices() : [];
+      const matchedVoice = selectMatchingSpeechVoice(browserVoices, voiceMeta);
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
+
+      utterance.onstart = () => {
+        if (isDemoMountedRef.current) {
+          setIsNarrationLoading(false);
+          setIsNarrationPlaying(true);
+        }
+      };
+      utterance.onend = () => {
+        if (isDemoMountedRef.current) {
+          setIsNarrationPlaying(false);
+          setNarrationCurrentTime(0);
+        }
+        unifiedAudioController.onNarrationEnded();
+      };
+      utterance.onerror = () => {
+        if (isDemoMountedRef.current) {
+          setIsNarrationLoading(false);
+          setIsNarrationPlaying(false);
+        }
+        unifiedAudioController.onNarrationError("Browser TTS interrupted");
+      };
+
+      unifiedAudioController.startNarration({
+        type: resolvedAudio.narrationType || "ai",
+        url: resolvedAudio.audioUrl,
+        sourceId: "love-letter-narration",
+      });
+      synth.speak(utterance);
+    } catch {
+      unifiedAudioController.pauseNarration();
+    }
+  }, [resolvedAudio.audioUrl, resolvedAudio.narrationType, message, recipientName, senderName, setIsNarrationLoading, setIsNarrationPlaying, setNarrationCurrentTime]);
+
   // Handle Letter Narration Playback & Ducking when letter opens
   useEffect(() => {
     if (letterState === "open" && resolvedAudio.isConfigured && resolvedAudio.audioUrl) {
+      // Browser-voiced synthesized AI narration: skip <audio> fetch & duck BGM via unified controller
+      if (isUsingBrowserTts) {
+        startBrowserTts();
+        return () => {
+          stopDemoVoiceover();
+          unifiedAudioController.stopNarration();
+        };
+      }
+
       if (!narrationAudioRef.current) {
         const audio = new Audio();
         audio.preload = "metadata";
@@ -252,10 +334,11 @@ export default function InteractiveLoveLetter({
 
     return () => {
       if (letterState === "open") {
+        stopDemoVoiceover();
         unifiedAudioController.stopNarration();
       }
     };
-  }, [letterState, resolvedAudio.isConfigured, resolvedAudio.audioUrl, resolvedAudio.narrationType, resolvedAudio.duration]);
+  }, [letterState, resolvedAudio.isConfigured, resolvedAudio.audioUrl, resolvedAudio.narrationType, resolvedAudio.duration, isUsingBrowserTts, startBrowserTts, stopDemoVoiceover]);
 
   // Teardown narration on component unmount
   useEffect(() => {
@@ -293,7 +376,7 @@ export default function InteractiveLoveLetter({
         });
       }
     }, 400);
-  }, [isTransitioning, standalone, stopDemoVoiceover]);
+  }, [isTransitioning, standalone, stopDemoVoiceover, setIsNarrationPlaying]);
 
   const handleCloseLetter = useCallback(() => {
     stopDemoVoiceover();
@@ -306,7 +389,20 @@ export default function InteractiveLoveLetter({
   }, [onClose, stopDemoVoiceover]);
 
   const toggleNarrationPlay = useCallback(() => {
-    if (!narrationAudioRef.current || !resolvedAudio.audioUrl) return;
+    if (!resolvedAudio.audioUrl) return;
+
+    if (isUsingBrowserTts) {
+      if (isNarrationPlaying) {
+        stopDemoVoiceover();
+        unifiedAudioController.pauseNarration();
+        setIsNarrationPlaying(false);
+      } else {
+        startBrowserTts();
+      }
+      return;
+    }
+
+    if (!narrationAudioRef.current) return;
 
     if (isNarrationPlaying) {
       narrationAudioRef.current.pause();
@@ -326,7 +422,7 @@ export default function InteractiveLoveLetter({
           unifiedAudioController.pauseNarration();
         });
     }
-  }, [isNarrationPlaying, resolvedAudio.audioUrl, resolvedAudio.narrationType]);
+  }, [isNarrationPlaying, resolvedAudio.audioUrl, resolvedAudio.narrationType, isUsingBrowserTts, startBrowserTts, stopDemoVoiceover, setIsNarrationPlaying]);
 
   const handleNarrationSeek = (e) => {
     const newTime = parseFloat(e.target.value);
@@ -766,25 +862,27 @@ export default function InteractiveLoveLetter({
                   </div>
                 </div>
 
-                {/* Scrubber & Time */}
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-[10px] font-mono text-gray-500 w-8 text-left">
-                    {formatTime(narrationCurrentTime)}
-                  </span>
-                  <input
-                    type="range"
-                    min="0"
-                    max={narrationDuration || 100}
-                    step="0.2"
-                    value={narrationCurrentTime}
-                    onChange={handleNarrationSeek}
-                    className="w-full h-1 bg-pink-100 rounded-lg appearance-none cursor-pointer accent-pink-600 focus:outline-none"
-                    aria-label="Love letter voiceover scrubber"
-                  />
-                  <span className="text-[10px] font-mono text-gray-500 w-8 text-right">
-                    {formatTime(narrationDuration)}
-                  </span>
-                </div>
+                {/* Scrubber & Time (for uploaded MP3/M4A/WAV audio files) */}
+                {!isUsingBrowserTts && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-[10px] font-mono text-gray-500 w-8 text-left">
+                      {formatTime(narrationCurrentTime)}
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max={narrationDuration || 100}
+                      step="0.2"
+                      value={narrationCurrentTime}
+                      onChange={handleNarrationSeek}
+                      className="w-full h-1 bg-pink-100 rounded-lg appearance-none cursor-pointer accent-pink-600 focus:outline-none"
+                      aria-label="Love letter voiceover scrubber"
+                    />
+                    <span className="text-[10px] font-mono text-gray-500 w-8 text-right">
+                      {formatTime(narrationDuration)}
+                    </span>
+                  </div>
+                )}
               </div>
             ) : demoVoiceover ? (
               <div className="mb-6 p-3 sm:p-3.5 rounded-2xl bg-white/75 backdrop-blur-md border border-pink-200/70 shadow-sm flex flex-col gap-1.5">

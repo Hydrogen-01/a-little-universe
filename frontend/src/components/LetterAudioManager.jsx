@@ -21,6 +21,8 @@ import {
   getVoicePreviewProfile,
   buildVoicePreviewText,
   selectMatchingSpeechVoice,
+  isBrowserTtsUrl,
+  buildFullNarrationText,
 } from "../utils/voicePreview";
 
 function formatSeconds(secs) {
@@ -207,15 +209,80 @@ export default function LetterAudioManager({
     }
   };
 
+  const playSynthesizedChannelSpeech = (voiceId) => {
+    setVoicePreviewNotice("");
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setPlayingChannel(null);
+      setVoicePreviewNotice(
+        "Audio preview isn't supported in this browser, though uploaded MP3/M4A/WAV files play everywhere."
+      );
+      return;
+    }
+
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+
+      const matchedVoiceMeta = voices.find((v) => v.voice_id === voiceId) || {
+        voice_id: voiceId || selectedVoiceId,
+      };
+      const profile = getVoicePreviewProfile(matchedVoiceMeta);
+      const fullText = buildFullNarrationText({ personalMessage });
+      const utterance = new SpeechSynthesisUtterance(fullText);
+      utterance.rate = profile.rate;
+      utterance.pitch = profile.pitch;
+      utterance.lang = matchedVoiceMeta.language_code || "en-US";
+
+      const browserVoices = synth.getVoices ? synth.getVoices() : [];
+      const matchedVoice = selectMatchingSpeechVoice(browserVoices, matchedVoiceMeta);
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
+
+      utterance.onstart = () => {
+        if (isMountedRef.current) setPlayingChannel("ai");
+      };
+      utterance.onend = () => {
+        if (isMountedRef.current) setPlayingChannel(null);
+      };
+      utterance.onerror = () => {
+        if (isMountedRef.current) {
+          setPlayingChannel(null);
+          setVoicePreviewNotice(
+            "Synthesized narration playback was interrupted or blocked by browser settings."
+          );
+        }
+      };
+
+      setPlayingChannel("ai");
+      synth.speak(utterance);
+    } catch {
+      setPlayingChannel(null);
+      setVoicePreviewNotice("Synthesized narration could not start in this browser.");
+    }
+  };
+
   const togglePlay = (channel, url) => {
     if (!url) return;
     stopVoiceSamplePreview();
 
     if (playingChannel === channel) {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
       }
       setPlayingChannel(null);
+      return;
+    }
+
+    // Play browser-voiced synthesized AI narration directly without triggering a broken 404 request
+    if (channel === "ai" && isBrowserTtsUrl(url)) {
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      playSynthesizedChannelSpeech(letterAudio?.ai_narration?.voice_id || selectedVoiceId);
       return;
     }
 
@@ -225,7 +292,11 @@ export default function LetterAudioManager({
         setPlayingChannel(null);
       };
       previewAudioRef.current.onerror = () => {
-        setPlayingChannel(null);
+        if (channel === "ai") {
+          playSynthesizedChannelSpeech(letterAudio?.ai_narration?.voice_id || selectedVoiceId);
+        } else {
+          setPlayingChannel(null);
+        }
       };
     }
 
@@ -237,7 +308,11 @@ export default function LetterAudioManager({
       })
       .catch((err) => {
         console.warn("Audio preview playback blocked or failed:", err);
-        setPlayingChannel(null);
+        if (channel === "ai") {
+          playSynthesizedChannelSpeech(letterAudio?.ai_narration?.voice_id || selectedVoiceId);
+        } else {
+          setPlayingChannel(null);
+        }
       });
   };
 
@@ -738,7 +813,8 @@ export default function LetterAudioManager({
                   Synthesized AI Narration
                 </p>
                 <p className="text-[11px] text-gray-500">
-                  Voice: {letterAudio.ai_narration.voice_id} • Duration: {formatSeconds(letterAudio.ai_narration.duration_seconds)}
+                  Voice: {letterAudio.ai_narration.voice_id} • Duration: ~{formatSeconds(letterAudio.ai_narration.duration_seconds)}
+                  {isBrowserTtsUrl(letterAudio.ai_narration.url) ? " • Browser-voiced preview" : ""}
                 </p>
               </div>
             </div>

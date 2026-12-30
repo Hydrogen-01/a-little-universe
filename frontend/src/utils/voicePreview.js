@@ -117,3 +117,59 @@ export function selectMatchingSpeechVoice(availableVoices, voice) {
 
   return pool[0];
 }
+
+/**
+ * Determine whether a narration URL represents browser-side speech synthesis
+ * (including legacy placeholder URLs generated before real cloud TTS activation).
+ */
+export function isBrowserTtsUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  const clean = url.trim();
+  if (clean.startsWith("browser-tts://")) return true;
+  if (
+    /^https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/.*ai_narration_[a-f0-9]+\.mp3$/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  if (/^https:\/\/example\.com\/audio\/ai_narration_[a-f0-9]+\.mp3$/i.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Extract the selected curated voice_id from a browser-tts:// URL if present.
+ */
+export function extractVoiceIdFromBrowserTtsUrl(url) {
+  if (!url || typeof url !== "string") return "en-US-Neural2-F";
+  const match = url.trim().match(/^browser-tts:\/\/([^/]+)(?:\/|$)/);
+  return match && match[1] ? match[1] : "en-US-Neural2-F";
+}
+
+/**
+ * Build full spoken text for a birthday love letter (used during synthesized playback).
+ */
+export function buildFullNarrationText({
+  personalMessage = "",
+  recipientName = "",
+  senderName = "",
+} = {}) {
+  const parts = [];
+  const safeRecipient = (recipientName || "").trim();
+  const safeMessage = (personalMessage || "").trim();
+  const safeSender = (senderName || "").trim();
+
+  if (safeRecipient) {
+    parts.push(`Dearest ${safeRecipient}.`);
+  }
+  if (safeMessage) {
+    parts.push(safeMessage);
+  }
+  if (safeSender) {
+    parts.push(`With love, ${safeSender}.`);
+  }
+
+  return parts.join(" ").trim() || DEFAULT_PREVIEW_SAMPLE;
+}

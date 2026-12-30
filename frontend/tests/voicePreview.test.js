@@ -4,6 +4,9 @@ import {
   getVoicePreviewProfile,
   buildVoicePreviewText,
   selectMatchingSpeechVoice,
+  isBrowserTtsUrl,
+  extractVoiceIdFromBrowserTtsUrl,
+  buildFullNarrationText,
   DEFAULT_PREVIEW_SAMPLE,
 } from "../src/utils/voicePreview.js";
 
@@ -68,5 +71,36 @@ describe("Letter Audio Per-Voice Preview Utilities", () => {
   it("5. selectMatchingSpeechVoice returns null safely when browser has no voices", () => {
     assert.equal(selectMatchingSpeechVoice([], "en-US-Neural2-F"), null);
     assert.equal(selectMatchingSpeechVoice(null, "en-US-Neural2-F"), null);
+  });
+
+  it("6. isBrowserTtsUrl detects browser-tts:// descriptors and legacy mock AI URLs only", () => {
+    assert.equal(isBrowserTtsUrl("browser-tts://en-US-Neural2-F/abc123def456"), true);
+    assert.equal(
+      isBrowserTtsUrl("https://res.cloudinary.com/demo/video/upload/universes/123/letter_audio/ai_narration_abc123.mp3"),
+      true
+    );
+    assert.equal(isBrowserTtsUrl("https://example.com/audio/ai_narration_deadbeef1234.mp3"), true);
+    assert.equal(
+      isBrowserTtsUrl("https://res.cloudinary.com/demo/video/upload/universes/123/letter_audio/voiceover_xyz.mp3"),
+      false
+    );
+    assert.equal(isBrowserTtsUrl(""), false);
+    assert.equal(isBrowserTtsUrl(null), false);
+  });
+
+  it("7. extractVoiceIdFromBrowserTtsUrl extracts voice id safely with default fallback", () => {
+    assert.equal(extractVoiceIdFromBrowserTtsUrl("browser-tts://en-US-Journey-D/a1b2c3"), "en-US-Journey-D");
+    assert.equal(extractVoiceIdFromBrowserTtsUrl("https://res.cloudinary.com/demo/video/upload/ai.mp3"), "en-US-Neural2-F");
+    assert.equal(extractVoiceIdFromBrowserTtsUrl(null), "en-US-Neural2-F");
+  });
+
+  it("8. buildFullNarrationText reads recipient, message, and sender cleanly", () => {
+    const full = buildFullNarrationText({
+      recipientName: "Kuheli",
+      personalMessage: "You light up every room.",
+      senderName: "Sudip",
+    });
+    assert.equal(full, "Dearest Kuheli. You light up every room. With love, Sudip.");
+    assert.equal(buildFullNarrationText({}), DEFAULT_PREVIEW_SAMPLE);
   });
 });

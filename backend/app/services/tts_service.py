@@ -85,32 +85,20 @@ async def synthesize_letter_narration(
     # Real Provider Integration check:
     # Under Phase 5.5 rules: "Do not create paid subscriptions, activate paid billing,
     # or make billable provider calls without explicit owner approval."
-    # If explicit credentials are not provided in environment, generate synthetic mock audio
-    # so development and automated tests function safely without external billing.
+    # Until a paid cloud TTS provider is configured, emit a deterministic browser-tts://
+    # descriptor so the frontend speaks the full letter with matched browser voice/tone
+    # and zero broken 404 audio URLs.
     prefix = getattr(settings, "media_folder_prefix", "")
     prefix_str = prefix if isinstance(prefix, str) else ""
     folder = f"{prefix_str}universes/{str(universe_id)}/letter_audio"
     public_id = f"{folder}/ai_narration_{text_hash[:12]}"
-
-    # In test / dev environments, create or mock audio resource
-    # If Cloudinary is configured, upload a silent/synthesized audio file or mock URL
-    try:
-        # Check if Cloudinary is configured
-        if settings.CLOUDINARY_CLOUD_NAME and settings.CLOUDINARY_API_KEY:
-            # We can use an existing sample or upload a small synthetic MP3 payload
-            # For demonstration and test stability, synthesize a clean mock delivery URL
-            delivery_url = f"https://res.cloudinary.com/{settings.CLOUDINARY_CLOUD_NAME}/video/upload/{public_id}.mp3"
-        else:
-            delivery_url = f"https://example.com/audio/ai_narration_{text_hash[:12]}.mp3"
-    except Exception as e:
-        logger.warning(f"Fallback narration URL generated due to: {e}")
-        delivery_url = f"https://example.com/audio/ai_narration_{text_hash[:12]}.mp3"
+    delivery_url = f"browser-tts://{voice_id}/{text_hash[:12]}"
 
     return {
         "ai_narration_url": delivery_url,
         "ai_narration_public_id": public_id,
         "ai_voice_id": voice_id,
-        "ai_voice_provider": provider,
+        "ai_voice_provider": "browser-tts",
         "ai_narration_text_hash": text_hash,
         "ai_duration_seconds": estimated_duration,
         "is_ai_enabled": True,
