@@ -4,6 +4,7 @@ import io
 import logging
 import os
 import tempfile
+import time
 import uuid
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
@@ -339,6 +340,7 @@ def _upload_mp3_to_cloudinary(mp3_bytes: bytes, public_id: str) -> Dict[str, Any
             public_id=public_id,
             resource_type="video",
             overwrite=True,
+            invalidate=True,
             format="mp3",
         )
         return res
@@ -375,7 +377,8 @@ async def synthesize_letter_narration(
     prefix = getattr(settings, "media_folder_prefix", "")
     prefix_str = prefix if isinstance(prefix, str) else ""
     folder = f"{prefix_str}universes/{str(universe_id)}/letter_audio"
-    public_id = f"{folder}/ai_narration_{text_hash[:12]}"
+    unique_suffix = uuid.uuid4().hex[:6]
+    public_id = f"{folder}/ai_narration_{text_hash[:12]}_{int(time.time())}_{unique_suffix}"
 
     # Estimate spoken duration conservatively before checking actual uploaded duration
     spoken_preview = strip_emojis_and_stickers(cleaned_raw)

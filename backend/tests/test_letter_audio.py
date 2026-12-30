@@ -211,6 +211,9 @@ async def test_letter_audio_complete_lifecycle():
                 "duration": 18.4,
             }
             with patch(
+                "app.services.tts_service._configure_cloudinary",
+                return_value=True,
+            ), patch(
                 "app.services.tts_service._synthesize_script_to_mp3",
                 return_value=(mock_mp3, mock_script),
             ), patch(
@@ -227,6 +230,36 @@ async def test_letter_audio_complete_lifecycle():
             assert ai_data["ai_narration"] is not None
             assert ai_data["ai_narration"]["voice_id"] == "en-US-Neural2-F"
             assert ai_data["ai_narration"]["url"] == mock_upload_res["secure_url"]
+
+            # 7b. Force regeneration bypasses cache, produces a new URL, and cleans up the previous AI asset only
+            mock_upload_res_v2 = {
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/universes/{u_id_a}/letter_audio/ai_narration_mock_v2.mp3",
+                "duration": 19.1,
+            }
+            with patch(
+                "app.services.tts_service._configure_cloudinary",
+                return_value=True,
+            ), patch(
+                "app.services.tts_service._synthesize_script_to_mp3",
+                return_value=(mock_mp3, mock_script),
+            ) as mock_synth_regen, patch(
+                "app.services.tts_service._upload_mp3_to_cloudinary",
+                return_value=mock_upload_res_v2,
+            ), patch(
+                "cloudinary.uploader.destroy",
+                return_value={"result": "ok"},
+            ) as mock_destroy_old:
+                ai_regen_resp = await client.post(
+                    f"/api/v1/universes/{slug_a}/letter-audio/ai/generate",
+                    headers={"X-Edit-Token": token_a},
+                    json={"voice_id": "en-US-Neural2-F", "force_regenerate": True},
+                )
+            assert ai_regen_resp.status_code == 200
+            assert mock_synth_regen.call_count == 1
+            assert mock_destroy_old.call_count == 1
+            destroyed_pid = mock_destroy_old.call_args.args[0]
+            assert destroyed_pid.startswith(f"universes/{u_id_a}/letter_audio/ai_narration_")
+            assert ai_regen_resp.json()["ai_narration"]["url"] == mock_upload_res_v2["secure_url"]
 
             # 8. Priority Resolution: Personal voiceover takes priority over AI narration
             pub_both = await client.get(f"/api/v1/universes/{slug_a}/letter-audio")
@@ -289,12 +322,15 @@ async def test_letter_audio_complete_lifecycle():
             assert pub_fallback.json()["voiceover_available"] is False
             assert pub_fallback.json()["ai_available"] is True
 
-            # 11. Delete AI Narration
-            del_ai = await client.delete(
-                f"/api/v1/universes/{slug_a}/letter-audio/ai",
-                headers={"X-Edit-Token": token_a},
-            )
+            # 11. Delete AI Narration (destroys ONLY the scoped ai_narration_* asset)
+            with patch("cloudinary.uploader.destroy", return_value={"result": "ok"}) as mock_destroy_ai:
+                del_ai = await client.delete(
+                    f"/api/v1/universes/{slug_a}/letter-audio/ai",
+                    headers={"X-Edit-Token": token_a},
+                )
             assert del_ai.status_code == 200
+            assert mock_destroy_ai.call_count == 1
+            assert mock_destroy_ai.call_args.args[0].startswith(f"universes/{u_id_a}/letter_audio/ai_narration_")
 
             # Public endpoint is now silent
             pub_empty = await client.get(f"/api/v1/universes/{slug_a}/letter-audio")

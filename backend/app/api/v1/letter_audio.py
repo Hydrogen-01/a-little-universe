@@ -32,6 +32,7 @@ from app.services.letter_audio_service import (
     generate_voiceover_upload_signature,
     verify_and_validate_voiceover,
     delete_voiceover_resource,
+    get_universe_letter_audio_folder,
 )
 from app.services.tts_service import (
     get_curated_ai_voices,
@@ -68,6 +69,17 @@ async def _verify_creator_access(db: AsyncSession, slug: str, raw_token: Optiona
         )
 
     return universe
+
+
+def _safe_delete_ai_narration_asset(universe_id, public_id: Optional[str]) -> None:
+    """Delete a previous AI narration MP3 only if strictly scoped to this universe."""
+    if not public_id:
+        return
+    expected_prefix = f"{get_universe_letter_audio_folder(universe_id)}/ai_narration_"
+    if not public_id.startswith(expected_prefix):
+        logger.warning(f"Skipping deletion of non-AI or out-of-scope asset '{public_id}'.")
+        return
+    delete_voiceover_resource(public_id)
 
 
 # ---------------------------------------------------------------------------
@@ -381,6 +393,7 @@ async def generate_ai_narration(
         logger.info(f"Reusing cached AI narration for universe '{slug}'.")
     else:
         try:
+            old_public_id = record.ai_narration_public_id
             ai_data = await synthesize_letter_narration(
                 universe.personal_message,
                 voice_id=voice_id,
@@ -390,6 +403,9 @@ async def generate_ai_narration(
                 sender_name=universe.sender_name,
             )
             record = await update_ai_narration_metadata(db, record, ai_data)
+            new_public_id = ai_data.get("ai_narration_public_id")
+            if old_public_id and old_public_id != new_public_id:
+                _safe_delete_ai_narration_asset(universe.id, old_public_id)
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         except RuntimeError as e:
@@ -442,7 +458,9 @@ async def delete_ai_narration(
     record = await get_letter_audio_by_universe_id(db, universe.id)
 
     if record and record.ai_narration_url:
+        old_public_id = record.ai_narration_public_id
         await delete_ai_narration_metadata(db, record)
+        _safe_delete_ai_narration_asset(universe.id, old_public_id)
 
     return {"status": "deleted", "channel": "ai_narration"}
 

@@ -304,6 +304,20 @@ export default function LetterAudioManager({
     }
   };
 
+  const resetPreviewAudio = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (previewAudioRef.current) {
+      previewAudioRef.current.onended = null;
+      previewAudioRef.current.onerror = null;
+      previewAudioRef.current.pause();
+      previewAudioRef.current.removeAttribute("src");
+      previewAudioRef.current.load();
+    }
+    setPlayingChannel(null);
+  };
+
   const togglePlay = (channel, url) => {
     if (!url) return;
     stopVoiceSamplePreview();
@@ -330,32 +344,47 @@ export default function LetterAudioManager({
 
     if (!previewAudioRef.current) {
       previewAudioRef.current = new Audio();
-      previewAudioRef.current.onended = () => {
-        setPlayingChannel(null);
-      };
-      previewAudioRef.current.onerror = () => {
-        if (channel === "ai") {
-          playSynthesizedChannelSpeech(letterAudio?.ai_narration?.voice_id || selectedVoiceId);
-        } else {
-          setPlayingChannel(null);
-        }
-      };
     }
 
-    previewAudioRef.current.src = url;
-    previewAudioRef.current.currentTime = 0;
-    previewAudioRef.current.load();
-    previewAudioRef.current
+    const audio = previewAudioRef.current;
+    // Reassign handlers on every play call to avoid stale closures across channel/voice changes
+    audio.onended = () => {
+      if (isMountedRef.current) {
+        setPlayingChannel(null);
+      }
+    };
+    audio.onerror = () => {
+      if (!isMountedRef.current) return;
+      setPlayingChannel(null);
+      if (channel === "ai") {
+        setAiError("Could not play the synthesized neural MP3. Please click Regenerate to create a fresh audio file.");
+      } else {
+        setUploadError("Could not play the uploaded voiceover audio. Please verify the file and try again.");
+      }
+    };
+
+    if (channel === "ai") {
+      setAiError(null);
+    } else {
+      setUploadError(null);
+    }
+
+    audio.pause();
+    audio.src = url;
+    audio.load();
+    audio
       .play()
       .then(() => {
-        setPlayingChannel(channel);
+        if (isMountedRef.current) {
+          setPlayingChannel(channel);
+        }
       })
       .catch((err) => {
         console.warn("Audio preview playback blocked or failed:", err);
+        if (!isMountedRef.current) return;
+        setPlayingChannel(null);
         if (channel === "ai") {
-          playSynthesizedChannelSpeech(letterAudio?.ai_narration?.voice_id || selectedVoiceId);
-        } else {
-          setPlayingChannel(null);
+          setAiError("Playback could not start right now. Please click Play again or Regenerate.");
         }
       });
   };
@@ -444,10 +473,7 @@ export default function LetterAudioManager({
     }
 
     stopVoiceSamplePreview();
-    if (previewAudioRef.current) {
-      previewAudioRef.current.pause();
-    }
-    setPlayingChannel(null);
+    resetPreviewAudio();
     setAiError(null);
     setAiSuccess("");
     setIsSynthesizing(true);
@@ -462,16 +488,23 @@ export default function LetterAudioManager({
         },
         editToken
       );
+      resetPreviewAudio();
       setLetterAudio(res);
+      if (res?.ai_narration?.voice_id) {
+        setSelectedVoiceId(res.ai_narration.voice_id);
+      }
       if (onLetterAudioUpdated) onLetterAudioUpdated(res);
       const voiceLabel =
         voices.find((v) => v.voice_id === res?.ai_narration?.voice_id)?.display_name ||
         res?.ai_narration?.voice_id ||
         "selected voice";
+      const durLabel = res?.ai_narration?.duration_seconds
+        ? ` (~${formatSeconds(res.ai_narration.duration_seconds)})`
+        : "";
       setAiSuccess(
         forceRegenerate
-          ? `Narration regenerated with ${voiceLabel} (emojis stripped & analyzed for emotion).`
-          : `Narration generated with ${voiceLabel}!`
+          ? `Narration regenerated with ${voiceLabel}${durLabel}.`
+          : `Narration generated with ${voiceLabel}${durLabel}!`
       );
     } catch (err) {
       setAiError(err.message || "Failed to generate AI narration.");
@@ -484,14 +517,16 @@ export default function LetterAudioManager({
   const handleDeleteAI = async () => {
     if (!confirm("Remove AI-generated narration?")) return;
     try {
-      if (playingChannel === "ai" && previewAudioRef.current) {
-        previewAudioRef.current.pause();
-        setPlayingChannel(null);
+      stopVoiceSamplePreview();
+      if (playingChannel === "ai") {
+        resetPreviewAudio();
       }
+      setAiError(null);
+      setAiSuccess("");
       await universeApi.deleteAINarration(slug, editToken);
       await refreshData();
     } catch (err) {
-      alert(err.message || "Failed to delete AI narration.");
+      setAiError(err.message || "Failed to delete AI narration.");
     }
   };
 
@@ -526,6 +561,11 @@ export default function LetterAudioManager({
   const hasAi = Boolean(letterAudio?.ai_narration?.url);
   const isStale = Boolean(letterAudio?.ai_narration?.is_stale);
   const preferredSource = letterAudio?.preferred_source || "voiceover";
+  const selectedVoiceMeta = voices.find((v) => v.voice_id === selectedVoiceId);
+  const selectedDiffersFromGenerated =
+    hasAi &&
+    Boolean(selectedVoiceId) &&
+    selectedVoiceId !== letterAudio?.ai_narration?.voice_id;
 
   return (
     <div className="space-y-8">
@@ -940,6 +980,11 @@ export default function LetterAudioManager({
                     ? " • Click Regenerate for expressive neural audio"
                     : " • Expressive neural voice (emojis interpreted)"}
                 </p>
+                {selectedDiffersFromGenerated && (
+                  <p className="text-[11px] text-purple-700 font-medium mt-0.5">
+                    Selected: {selectedVoiceMeta?.display_name || selectedVoiceId} — click Regenerate to replace current audio.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -948,10 +993,20 @@ export default function LetterAudioManager({
                 type="button"
                 onClick={() => handleGenerateAI(true)}
                 disabled={isSynthesizing}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-purple-100/60 text-purple-700 border border-purple-200 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                  selectedDiffersFromGenerated
+                    ? "bg-purple-600 hover:bg-purple-700 text-white border border-purple-600 shadow-sm"
+                    : "bg-white hover:bg-purple-100/60 text-purple-700 border border-purple-200"
+                }`}
               >
                 {isSynthesizing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-                <span>{isSynthesizing ? "Regenerating…" : "Regenerate"}</span>
+                <span>
+                  {isSynthesizing
+                    ? "Regenerating…"
+                    : selectedDiffersFromGenerated
+                    ? `Regenerate (${selectedVoiceMeta?.display_name || "New Voice"})`
+                    : "Regenerate"}
+                </span>
               </button>
               <button
                 type="button"

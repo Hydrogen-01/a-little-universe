@@ -132,3 +132,39 @@ def test_every_tone_group_has_both_male_and_female_voices():
     for group, genders in groups.items():
         assert "Female" in genders, f"Tone group '{group}' missing Female option"
         assert "Male" in genders, f"Tone group '{group}' missing Male option"
+
+
+def test_upload_mp3_to_cloudinary_invalidates_cdn_cache():
+    from app.services.tts_service import _upload_mp3_to_cloudinary
+
+    with patch("cloudinary.uploader.upload", return_value={"secure_url": "https://cdn.example/a.mp3"}) as mock_upload:
+        res = _upload_mp3_to_cloudinary(b"ID3fake", "universes/u1/letter_audio/ai_narration_abc")
+        assert res["secure_url"] == "https://cdn.example/a.mp3"
+        kwargs = mock_upload.call_args.kwargs
+        assert kwargs["overwrite"] is True
+        assert kwargs["invalidate"] is True
+        assert kwargs["resource_type"] == "video"
+        assert kwargs["format"] == "mp3"
+
+
+@pytest.mark.asyncio
+async def test_synthesize_letter_narration_generates_unique_public_id_per_regeneration():
+    import uuid
+    from app.services.tts_service import synthesize_letter_narration
+
+    uid = uuid.uuid4()
+    fake_script = {"spoken_text": "Happy Birthday dear friend", "overall_emotion": "warm"}
+
+    with patch("app.services.tts_service._configure_cloudinary", return_value=True), patch(
+        "app.services.tts_service._synthesize_script_to_mp3",
+        new=AsyncMock(return_value=(b"ID3fake", fake_script)),
+    ), patch(
+        "app.services.tts_service._upload_mp3_to_cloudinary",
+        side_effect=lambda _bytes, pid: {"secure_url": f"https://cdn.example/{pid}.mp3", "duration": 6.5},
+    ):
+        first = await synthesize_letter_narration("Happy Birthday!", "en-US-Neural2-F", uid)
+        second = await synthesize_letter_narration("Happy Birthday!", "en-US-Neural2-F", uid)
+
+    assert first["ai_narration_public_id"] != second["ai_narration_public_id"]
+    assert first["ai_narration_url"] != second["ai_narration_url"]
+    assert second["ai_narration_public_id"].startswith(f"universes/{uid}/letter_audio/ai_narration_")
