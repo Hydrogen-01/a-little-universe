@@ -50,6 +50,7 @@ class AINarrationGenerateRequest(BaseModel):
     """Request to generate an AI narration for the personal letter."""
     voice_id: Optional[str] = Field("en-US-Neural2-F", max_length=100)
     provider: Optional[str] = Field("edge-tts", max_length=50)
+    force_regenerate: bool = Field(False, description="Bypass cache and synthesize fresh audio")
 
 
 class VoicePreviewRequest(BaseModel):

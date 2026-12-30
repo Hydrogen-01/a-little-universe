@@ -371,7 +371,8 @@ async def generate_ai_narration(
     expected_hash = compute_narration_hash(universe.personal_message, voice_id)
 
     if (
-        record.ai_narration_url
+        not req.force_regenerate
+        and record.ai_narration_url
         and not record.ai_narration_url.startswith("browser-tts://")
         and record.ai_narration_text_hash == expected_hash
         and record.ai_voice_id == voice_id

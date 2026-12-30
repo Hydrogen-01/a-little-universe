@@ -57,10 +57,28 @@ export function getVoicePreviewProfile(voice) {
 }
 
 /**
+ * Strip emojis, hearts, pictographs, emoticons, and sticker tags so client-side
+ * speech fallback never reads symbol names aloud (e.g., "red heart suit").
+ */
+export function stripEmojisAndStickers(rawText = "") {
+  if (!rawText || typeof rawText !== "string") return "";
+  return rawText
+    .replace(/\[(?:sticker|gif|emoji|heart|hug|kiss|cake|party|confetti|sparkle)s?\]/gi, " ")
+    .replace(/\p{Extended_Pictographic}/gu, " ")
+    .replace(/\p{Emoji_Presentation}/gu, " ")
+    .replace(/[\u2600-\u27BF]/gu, " ")
+    .replace(/\uFE0F|\uFE0E|\u200D|\u200B|\u200C|\u200E|\u200F|\u20E3/gu, "")
+    .replace(/(?:<3+|:\)+|:\(+|:D+|;-?\)|xD+|:\*+|\^_\^|T_T|;-?\(|=\)+)/gi, " ")
+    .replace(/\s+([,.;!?])/g, "$1")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+/**
  * Build a concise, heartfelt preview line (prefers the creator's own opening letter text).
  */
 export function buildVoicePreviewText(personalMessage = "", maxLength = 150) {
-  const cleaned = (personalMessage || "").trim().replace(/\s+/g, " ");
+  const cleaned = stripEmojisAndStickers(personalMessage || "").replace(/\s+/g, " ");
   if (!cleaned) return DEFAULT_PREVIEW_SAMPLE;
 
   if (cleaned.length <= maxLength) return cleaned;
@@ -157,15 +175,15 @@ export function buildFullNarrationText({
   senderName = "",
 } = {}) {
   const parts = [];
-  const safeRecipient = (recipientName || "").trim();
-  const safeMessage = (personalMessage || "").trim();
-  const safeSender = (senderName || "").trim();
+  const safeRecipient = stripEmojisAndStickers(recipientName || "");
+  const safeMessage = stripEmojisAndStickers(personalMessage || "");
+  const safeSender = stripEmojisAndStickers(senderName || "");
 
   if (safeRecipient) {
     parts.push(`Dearest ${safeRecipient}.`);
   }
   if (safeMessage) {
-    parts.push(safeMessage);
+    parts.push(/[.!?]$/.test(safeMessage) ? safeMessage : `${safeMessage}.`);
   }
   if (safeSender) {
     parts.push(`With love, ${safeSender}.`);

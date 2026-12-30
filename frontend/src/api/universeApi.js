@@ -749,13 +749,18 @@ export const universeApi = {
   /**
    * Generate or retrieve cached AI narration for the letter.
    */
-  async generateAINarration(slug, { voiceId, provider = "edge-tts" }, editToken) {
+  async generateAINarration(
+    slug,
+    { voiceId, provider = "edge-tts", forceRegenerate = false },
+    editToken
+  ) {
     try {
       const response = await apiClient.post(
         `/api/v1/universes/${slug}/letter-audio/ai/generate`,
         {
           voice_id: voiceId,
           provider: provider,
+          force_regenerate: Boolean(forceRegenerate),
         },
         { headers: { "X-Edit-Token": editToken } }
       );

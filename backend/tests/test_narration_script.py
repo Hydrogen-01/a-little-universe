@@ -98,3 +98,20 @@ async def test_voice_preview_endpoint_returns_mp3_and_emotion_header():
             assert resp.headers["x-emotion-tone"] == "affectionate"
             assert resp.headers["x-emotion-label"] == "Affectionate & Tender"
             assert resp.content == fake_mp3
+
+
+def test_strip_variation_selector_heart_suit():
+    raw = "Always yours ♥️ and forever ♥"
+    cleaned = strip_emojis_and_stickers(raw)
+    assert "♥" not in cleaned
+    assert "\ufe0f" not in cleaned
+    assert "Always yours and forever" == cleaned
+
+
+def test_generate_request_supports_force_regenerate_flag():
+    from app.schemas.letter_audio import AINarrationGenerateRequest
+
+    default_req = AINarrationGenerateRequest()
+    assert default_req.force_regenerate is False
+    forced_req = AINarrationGenerateRequest(voice_id="en-US-Neural2-D", force_regenerate=True)
+    assert forced_req.force_regenerate is True

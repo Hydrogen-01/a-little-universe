@@ -7,6 +7,7 @@ import {
   isBrowserTtsUrl,
   extractVoiceIdFromBrowserTtsUrl,
   buildFullNarrationText,
+  stripEmojisAndStickers,
   DEFAULT_PREVIEW_SAMPLE,
 } from "../src/utils/voicePreview.js";
 
@@ -102,5 +103,19 @@ describe("Letter Audio Per-Voice Preview Utilities", () => {
     });
     assert.equal(full, "Dearest Kuheli. You light up every room. With love, Sudip.");
     assert.equal(buildFullNarrationText({}), DEFAULT_PREVIEW_SAMPLE);
+  });
+
+  it("9. stripEmojisAndStickers removes hearts (♥/❤️), stickers, and emoticons from narration text", () => {
+    const raw = "Happy Birthday my love ♥️❤️💕🎂 [sticker] <3";
+    assert.equal(stripEmojisAndStickers(raw), "Happy Birthday my love");
+    const full = buildFullNarrationText({
+      recipientName: "Kuheli ✨",
+      personalMessage: "You deserve the world ♥️",
+      senderName: "Sudip ❤️",
+    });
+    assert.equal(full, "Dearest Kuheli. You deserve the world. With love, Sudip.");
+    assert.ok(!full.includes("♥"));
+    assert.ok(!full.includes("❤"));
+    assert.ok(!full.includes("✨"));
   });
 });

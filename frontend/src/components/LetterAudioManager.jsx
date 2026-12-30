@@ -71,6 +71,7 @@ export default function LetterAudioManager({
   // AI synthesis state
   const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [aiError, setAiError] = useState(null);
+  const [aiSuccess, setAiSuccess] = useState("");
 
   // Preferences state
   const [isUpdatingPrefs, setIsUpdatingPrefs] = useState(false);
@@ -78,6 +79,7 @@ export default function LetterAudioManager({
   // Initial load (fetch audio config & voice catalog independently so voices always render)
   useEffect(() => {
     let isMounted = true;
+    isMountedRef.current = true;
     if (!slug || !editToken) return;
 
     Promise.allSettled([
@@ -251,7 +253,10 @@ export default function LetterAudioManager({
           previewInFlightRef.current.set(cacheKey, inFlight);
         }
         cached = await inFlight;
-        if (!cached || !isMountedRef.current) return;
+        if (!cached || !isMountedRef.current) {
+          if (isMountedRef.current) setLoadingPreviewVoiceId(null);
+          return;
+        }
       }
 
       if (!voicePreviewAudioRef.current) {
@@ -379,6 +384,8 @@ export default function LetterAudioManager({
     }
 
     previewAudioRef.current.src = url;
+    previewAudioRef.current.currentTime = 0;
+    previewAudioRef.current.load();
     previewAudioRef.current
       .play()
       .then(() => {
@@ -470,24 +477,43 @@ export default function LetterAudioManager({
     }
   };
 
-  // Generate AI Narration
-  const handleGenerateAI = async () => {
+  // Generate AI Narration (pass forceRegenerate=true when clicking Regenerate to bypass cache)
+  const handleGenerateAI = async (forceRegenerate = false) => {
     if (!personalMessage || !personalMessage.trim()) {
       setAiError("Please write your personal letter in the 'Universe Details' tab first before generating AI narration.");
       return;
     }
 
+    stopVoiceSamplePreview();
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+    }
+    setPlayingChannel(null);
     setAiError(null);
+    setAiSuccess("");
     setIsSynthesizing(true);
 
     try {
       const res = await universeApi.generateAINarration(
         slug,
-        { voiceId: selectedVoiceId, provider: "edge-tts" },
+        {
+          voiceId: selectedVoiceId,
+          provider: "edge-tts",
+          forceRegenerate,
+        },
         editToken
       );
       setLetterAudio(res);
       if (onLetterAudioUpdated) onLetterAudioUpdated(res);
+      const voiceLabel =
+        voices.find((v) => v.voice_id === res?.ai_narration?.voice_id)?.display_name ||
+        res?.ai_narration?.voice_id ||
+        "selected voice";
+      setAiSuccess(
+        forceRegenerate
+          ? `Narration regenerated with ${voiceLabel} (emojis stripped & analyzed for emotion).`
+          : `Narration generated with ${voiceLabel}!`
+      );
     } catch (err) {
       setAiError(err.message || "Failed to generate AI narration.");
     } finally {
@@ -775,6 +801,13 @@ export default function LetterAudioManager({
           </div>
         )}
 
+        {aiSuccess && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2" role="status">
+            <Check className="w-4 h-4 shrink-0 text-emerald-600" />
+            <span>{aiSuccess}</span>
+          </div>
+        )}
+
         {isStale && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
             <Info className="w-4 h-4 shrink-0 text-amber-600" />
@@ -903,7 +936,7 @@ export default function LetterAudioManager({
                   Synthesized AI Narration
                 </p>
                 <p className="text-[11px] text-gray-500">
-                  Voice: {letterAudio.ai_narration.voice_id} • Duration: ~{formatSeconds(letterAudio.ai_narration.duration_seconds)}
+                  Voice: {voices.find((v) => v.voice_id === letterAudio.ai_narration.voice_id)?.display_name || letterAudio.ai_narration.voice_id} • Duration: ~{formatSeconds(letterAudio.ai_narration.duration_seconds)}
                   {isBrowserTtsUrl(letterAudio.ai_narration.url)
                     ? " • Click Regenerate for expressive neural audio"
                     : " • Expressive neural voice (emojis interpreted)"}
@@ -914,12 +947,12 @@ export default function LetterAudioManager({
             <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
               <button
                 type="button"
-                onClick={handleGenerateAI}
+                onClick={() => handleGenerateAI(true)}
                 disabled={isSynthesizing}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-purple-100/60 text-purple-700 border border-purple-200 transition-all flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-purple-100/60 text-purple-700 border border-purple-200 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {isSynthesizing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-                <span>Regenerate</span>
+                <span>{isSynthesizing ? "Regenerating…" : "Regenerate"}</span>
               </button>
               <button
                 type="button"
@@ -934,7 +967,7 @@ export default function LetterAudioManager({
         ) : (
           <button
             type="button"
-            onClick={handleGenerateAI}
+            onClick={() => handleGenerateAI(false)}
             disabled={isSynthesizing}
             className="w-full py-3 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-50"
           >
