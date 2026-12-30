@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "A Little Universe API"
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
+    ENVIRONMENT: str = Field(
+        default="development",
+        validation_alias="ENVIRONMENT",
+    )
+    CLOUDINARY_FOLDER_PREFIX: str = Field(
+        default="",
+        validation_alias="CLOUDINARY_FOLDER_PREFIX",
+    )
 
     # Database URLs:
     # Read from backend/.env (Neon PostgreSQL) or fallback to local SQLite async
@@ -84,6 +92,48 @@ class Settings(BaseSettings):
         validation_alias="CLOUDINARY_API_SECRET",
     )
 
+    # Automated Birthday Email Delivery (Free-tier friendly: Resend / Brevo / SMTP / mock)
+    PUBLIC_FRONTEND_URL: str = Field(
+        default="http://localhost:5173",
+        validation_alias="PUBLIC_FRONTEND_URL",
+    )
+    CRON_SECRET: Optional[str] = Field(
+        default=None,
+        validation_alias="CRON_SECRET",
+    )
+    EMAIL_FROM: Optional[str] = Field(
+        default=None,
+        validation_alias="EMAIL_FROM",
+    )
+    EMAIL_FROM_NAME: str = Field(
+        default="A Little Universe",
+        validation_alias="EMAIL_FROM_NAME",
+    )
+    RESEND_API_KEY: Optional[str] = Field(
+        default=None,
+        validation_alias="RESEND_API_KEY",
+    )
+    BREVO_API_KEY: Optional[str] = Field(
+        default=None,
+        validation_alias="BREVO_API_KEY",
+    )
+    SMTP_HOST: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_HOST",
+    )
+    SMTP_PORT: int = Field(
+        default=587,
+        validation_alias="SMTP_PORT",
+    )
+    SMTP_USER: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_USER",
+    )
+    SMTP_PASSWORD: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_PASSWORD",
+    )
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v):
@@ -113,6 +163,16 @@ class Settings(BaseSettings):
     def database_dialect(self) -> str:
         """Return the dialect name of the active database."""
         return "postgresql" if self.is_production_database else "sqlite"
+
+    @property
+    def media_folder_prefix(self) -> str:
+        """Return the root media prefix for folder names (e.g. 'staging/' or '')."""
+        if self.CLOUDINARY_FOLDER_PREFIX:
+            clean = self.CLOUDINARY_FOLDER_PREFIX.strip("/")
+            return f"{clean}/" if clean else ""
+        if self.ENVIRONMENT.lower() == "staging":
+            return "staging/"
+        return ""
 
     def get_masked_database_url(self) -> str:
         """Return a safe representation of the database URL for logging without credentials."""

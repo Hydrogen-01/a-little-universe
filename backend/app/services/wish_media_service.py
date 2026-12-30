@@ -102,7 +102,9 @@ def configure_cloudinary() -> None:
 
 def get_wish_media_folder(universe_id: uuid.UUID | str, wish_id: uuid.UUID | str) -> str:
     """Return the scoped folder path for a specific wish."""
-    return f"universes/{str(universe_id)}/wishes/{str(wish_id)}/media"
+    prefix = getattr(settings, "media_folder_prefix", "")
+    prefix_str = prefix if isinstance(prefix, str) else ""
+    return f"{prefix_str}universes/{str(universe_id)}/wishes/{str(wish_id)}/media"
 
 
 def generate_wish_media_public_id(
@@ -318,8 +320,8 @@ def delete_wish_folder(universe_id: uuid.UUID | str, wish_id: uuid.UUID | str) -
     """Delete all media resources within a wish folder and remove the folder safely."""
     if not settings.is_cloudinary_configured:
         return False
-    prefix = f"universes/{str(universe_id)}/wishes/{str(wish_id)}/media/"
-    folder = f"universes/{str(universe_id)}/wishes/{str(wish_id)}/media"
+    folder = get_wish_media_folder(universe_id, wish_id)
+    prefix = f"{folder}/"
     try:
         configure_cloudinary()
         # Delete image resources

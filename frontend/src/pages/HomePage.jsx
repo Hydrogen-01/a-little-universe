@@ -3,6 +3,7 @@ import Navbar from "../components/Navbar";
 import HeroSection from "../components/HeroSection";
 import MyUniversesDashboard from "../components/MyUniversesDashboard";
 import ExperiencePreview from "../components/ExperiencePreview";
+import CommunityAndVoiceoverShowcase from "../components/CommunityAndVoiceoverShowcase";
 import HowItWorks from "../components/HowItWorks";
 import FeaturesGrid from "../components/FeaturesGrid";
 import CreatorAttribution from "../components/CreatorAttribution";
@@ -26,6 +27,9 @@ export default function HomePage() {
 
         {/* Section 2: Experience Preview */}
         <ExperiencePreview />
+
+        {/* Section 2.5: Letter Voiceover & Community Wishes Showcase */}
+        <CommunityAndVoiceoverShowcase />
 
         {/* Section 3: How It Works */}
         <HowItWorks />

@@ -23,6 +23,7 @@ from app.crud.wishes import (
     update_wish_draft,
     delete_wish,
     toggle_universe_wishes,
+    set_universe_wish_auto_publish,
     get_wish_stats,
     verify_draft_token,
     get_wish_media_for_wish,
@@ -40,6 +41,7 @@ from app.schemas.wishes import (
     WishModerationListResponse,
     WishStatusUpdateRequest,
     WishToggleSubmissionsRequest,
+    WishAutoPublishRequest,
     WishModerationStatsResponse,
     WishMediaPublicResponse,
     WishMediaResponse,
@@ -203,6 +205,7 @@ async def list_published_wishes(
         items=public_items,
         total_count=total_count,
         allow_wishes=allow_wishes,
+        wish_auto_publish=bool(getattr(universe, "wish_auto_publish", False)),
     )
 
 
@@ -589,6 +592,28 @@ async def list_wishes_for_creator_moderation(
         rejected_count=stats.get("rejected", 0),
         hidden_count=stats.get("hidden", 0),
         allow_wishes=allow_wishes,
+        wish_auto_publish=bool(getattr(universe, "wish_auto_publish", False)),
+    )
+
+
+@router.patch(
+    "/{slug}/creator/wishes/auto-publish",
+    response_model=WishAutoPublishRequest,
+    summary="Toggle wish auto-publish",
+    description="When enabled, newly submitted wishes appear immediately on the public wall without manual approval.",
+)
+async def toggle_wish_auto_publish(
+    toggle_in: WishAutoPublishRequest,
+    slug: str = Path(..., pattern=r"^[a-z0-9-]+$", min_length=3, max_length=120),
+    raw_token: Optional[str] = Depends(extract_token),
+    db: AsyncSession = Depends(get_db),
+):
+    universe = await _verify_creator_access(db, slug, raw_token)
+    updated_universe = await set_universe_wish_auto_publish(
+        db, universe, toggle_in.wish_auto_publish
+    )
+    return WishAutoPublishRequest(
+        wish_auto_publish=bool(getattr(updated_universe, "wish_auto_publish", False))
     )
 
 
@@ -631,6 +656,7 @@ async def get_moderation_stats(
         rejected=stats.get("rejected", 0),
         hidden=stats.get("hidden", 0),
         allow_wishes=getattr(universe, "allow_wishes", True),
+        wish_auto_publish=bool(getattr(universe, "wish_auto_publish", False)),
     )
 
 

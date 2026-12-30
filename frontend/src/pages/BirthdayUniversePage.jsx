@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -17,7 +17,9 @@ import Countdown from "../components/Countdown";
 import MemoryGallery from "../components/MemoryGallery";
 import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
 import BirthdayAudioPlayer from "../components/BirthdayAudioPlayer";
+import CupidEntranceOverlay from "../components/CupidEntranceOverlay";
 import WishComposer from "../components/WishComposer";
+import WishesWall from "../components/WishesWall";
 import { getTheme } from "../config/themes";
 import platformConfig from "../config/platformConfig";
 import universeApi from "../api/universeApi";
@@ -97,6 +99,7 @@ export default function BirthdayUniversePage() {
   const [universe, setUniverse] = useState(null);
   const [media, setMedia] = useState([]);
   const [soundtrack, setSoundtrack] = useState(null);
+  const [letterAudio, setLetterAudio] = useState(null);
   const [loadingMedia, setLoadingMedia] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -104,6 +107,9 @@ export default function BirthdayUniversePage() {
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [wishRefreshTrigger, setWishRefreshTrigger] = useState(0);
+  const [showEntrance, setShowEntrance] = useState(true);
+  const audioPlayerRef = useRef(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -112,12 +118,14 @@ export default function BirthdayUniversePage() {
       universeApi.getUniverse(slug),
       universeApi.getUniverseMedia(slug).catch(() => []),
       universeApi.getUniverseAudio(slug).catch(() => null),
+      universeApi.getPublicLetterAudio(slug).catch(() => null),
     ])
-      .then(([uData, mData, aData]) => {
+      .then(([uData, mData, aData, laData]) => {
         if (isMounted) {
           setUniverse(uData);
           setMedia(mData || []);
           setSoundtrack(aData);
+          setLetterAudio(laData);
           setLoading(false);
           setLoadingMedia(false);
         }
@@ -140,6 +148,20 @@ export default function BirthdayUniversePage() {
     if (isMusicPlaying) {
       audioSynth.stop();
       setIsMusicPlaying(false);
+    } else {
+      audioSynth.start();
+      setIsMusicPlaying(true);
+    }
+  };
+
+  // Triggered synchronously inside the user's "Enter Universe" / "Skip" click gesture
+  // so Safari, iOS, and Chrome reliably unlock and autoplay BGM immediately.
+  const handleEnterUniverse = () => {
+    const hasCustomSoundtrack = Boolean(
+      soundtrack && soundtrack.is_enabled && soundtrack.audio_url
+    );
+    if (hasCustomSoundtrack) {
+      audioPlayerRef.current?.play();
     } else {
       audioSynth.start();
       setIsMusicPlaying(true);
@@ -208,11 +230,38 @@ export default function BirthdayUniversePage() {
 
   const themeConfig = getTheme(universe.theme);
   const formattedDate = formatCalendarDate(universe.birthday_date);
+  const activeSoundtrackTitle =
+    soundtrack && soundtrack.is_enabled && soundtrack.audio_url
+      ? soundtrack.title || "Birthday Soundtrack"
+      : "";
+
+  const handleEntranceComplete = () => {
+    setShowEntrance(false);
+    if (typeof window !== "undefined" && window.location.hash === "#wishes") {
+      requestAnimationFrame(() => {
+        document.getElementById("wishes")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  };
 
   return (
     <div
       className={`relative min-h-screen bg-gradient-to-b ${themeConfig.bgGradient} ${themeConfig.textColor} flex flex-col justify-between overflow-x-hidden selection:bg-pink-200 selection:text-pink-900`}
     >
+      {/* Cupid & Heart Entrance Portal (launches arrow & unlocks BGM autoplay on click) */}
+      {showEntrance && (
+        <CupidEntranceOverlay
+          key={slug}
+          recipientName={universe.recipient_name}
+          senderName={universe.sender_name}
+          themeId={universe.theme}
+          themeConfig={themeConfig}
+          soundtrackTitle={activeSoundtrackTitle}
+          onEnter={handleEnterUniverse}
+          onComplete={handleEntranceComplete}
+        />
+      )}
+
       <FloatingParticles />
 
       {/* Floating Top Controls Header */}
@@ -305,9 +354,11 @@ export default function BirthdayUniversePage() {
               targetDate={universe.birthday_date}
               recipientTimezone={universe.recipient_timezone}
               recipientName={universe.recipient_name}
+              senderName={universe.sender_name}
               themeId={universe.theme}
               themeConfig={themeConfig}
               personalMessage={universe.personal_message}
+              shareUrl={typeof window !== "undefined" ? window.location.href : ""}
             />
           </div>
 
@@ -341,46 +392,15 @@ export default function BirthdayUniversePage() {
         themeConfig={themeConfig}
       />
 
-      {/* Community Birthday Wishes Invitation Section */}
-      <section className="relative z-10 w-full py-12 sm:py-16 px-4 sm:px-6">
-        <div className="max-w-2xl mx-auto text-center space-y-5">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/70 backdrop-blur-md border border-white/80 shadow-sm text-xs font-medium text-pink-700">
-            <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-            <span>Community Birthday Wishes</span>
-          </div>
-
-          <div className="space-y-2">
-            <h3 className="text-2xl sm:text-3xl font-serif font-light tracking-tight">
-              Wish {universe.recipient_name} a Happy Birthday
-            </h3>
-            <p className={`text-xs sm:text-sm ${themeConfig.textMuted} font-light max-w-lg mx-auto leading-relaxed`}>
-              Leave a heartfelt note, photo memory, or voice note to illuminate their universe.
-            </p>
-          </div>
-
-          {universe.allow_wishes !== false ? (
-            <div className="pt-2">
-              <motion.button
-                type="button"
-                onClick={() => setIsComposerOpen(true)}
-                whileHover={{ scale: 1.04, y: -2 }}
-                whileTap={{ scale: 0.97 }}
-                className={`inline-flex items-center gap-2.5 px-8 py-3.5 rounded-full text-sm font-semibold shadow-lg shadow-pink-500/20 ${themeConfig.primaryButton} transition-all cursor-pointer`}
-              >
-                <Sparkles className="w-4 h-4 text-pink-200" />
-                <span>Send a Birthday Wish</span>
-                <Heart className="w-3.5 h-3.5 text-white/90" />
-              </motion.button>
-            </div>
-          ) : (
-            <div className="pt-2">
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gray-100/80 border border-gray-200 text-xs font-medium text-gray-500">
-                Wish submissions are currently paused for this universe
-              </span>
-            </div>
-          )}
-        </div>
-      </section>
+      {/* Community Birthday Wishes Wall */}
+      <WishesWall
+        slug={slug}
+        recipientName={universe.recipient_name}
+        themeConfig={themeConfig}
+        allowWishes={universe.allow_wishes !== false}
+        onOpenComposer={() => setIsComposerOpen(true)}
+        refreshTrigger={wishRefreshTrigger}
+      />
 
       {/* Birthday Wishes Composer Modal */}
       <WishComposer
@@ -389,6 +409,7 @@ export default function BirthdayUniversePage() {
         themeConfig={themeConfig}
         isOpen={isComposerOpen}
         onClose={() => setIsComposerOpen(false)}
+        onWishSubmitted={() => setWishRefreshTrigger((prev) => prev + 1)}
       />
 
       {/* Interactive Wax-Sealed Love Letter Experience */}
@@ -402,12 +423,14 @@ export default function BirthdayUniversePage() {
             isOpen={isLetterOpen}
             onClose={() => setIsLetterOpen(false)}
             standalone={false}
+            letterAudio={letterAudio}
           />
         )}
       </AnimatePresence>
 
-      {/* Recipient Birthday Music Player */}
+      {/* Recipient Birthday Music Player (stays mounted so ref unlocks BGM on entrance click) */}
       <BirthdayAudioPlayer
+        ref={audioPlayerRef}
         soundtrack={soundtrack}
         themeConfig={themeConfig}
       />

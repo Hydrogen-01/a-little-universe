@@ -1,7 +1,10 @@
 import axios from "axios";
 import platformConfig from "../config/platformConfig.js";
 
-const API_BASE_URL = platformConfig?.api?.baseUrl || "http://localhost:8000";
+const API_BASE_URL =
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE_URL) ||
+  platformConfig?.api?.baseUrl ||
+  "http://localhost:8000";
 
 // Reusable Axios instance for application backend
 const apiClient = axios.create({
@@ -509,6 +512,361 @@ export const universeApi = {
       return response.data;
     } catch (err) {
       throw new Error(extractErrorMessage(err, "Failed to delete attached media"), { cause: err });
+    }
+  },
+
+  // =========================================================================
+  // Creator Wish Moderation Hub API (Phase 5.4 - Authenticated via X-Edit-Token)
+  // =========================================================================
+
+  /**
+   * Fetch all submitted wishes for creator moderation with status filtering and metrics.
+   */
+  async getCreatorWishes(slug, { status = "all", limit = 100 } = {}, editToken) {
+    try {
+      const params = {};
+      if (status) params.status = status;
+      if (limit) params.limit = limit;
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/wishes`, {
+        params,
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load community wishes for moderation"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch moderation statistics summary (pending, published, rejected, hidden).
+   */
+  async getCreatorWishesStats(slug, editToken) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/wishes/stats`, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load moderation statistics"), { cause: err });
+    }
+  },
+
+  /**
+   * Update wish publication status ('published', 'rejected', 'hidden', 'pending_approval').
+   */
+  async updateWishStatus(slug, wishId, publicationStatus, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/creator/wishes/${wishId}`,
+        { publication_status: publicationStatus },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update wish status"), { cause: err });
+    }
+  },
+
+  /**
+   * Permanently delete a wish from the universe and clean up attached cloud media.
+   */
+  async deleteCreatorWish(slug, wishId, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/creator/wishes/${wishId}`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete wish"), { cause: err });
+    }
+  },
+
+  /**
+   * Toggle acceptance of community wish submissions for this universe.
+   */
+  async toggleWishSubmissions(slug, allowWishes, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/creator/wishes/toggle-submissions`,
+        { allow_wishes: allowWishes },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to toggle wish submissions"), { cause: err });
+    }
+  },
+
+  /**
+   * Toggle instant public publishing (auto-publish) of newly submitted wishes.
+   */
+  async toggleWishAutoPublish(slug, wishAutoPublish, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/creator/wishes/auto-publish`,
+        { wish_auto_publish: Boolean(wishAutoPublish) },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update auto-publish setting"), { cause: err });
+    }
+  },
+
+  // =========================================================================
+  // Letter Audio & AI Narration API (Phase 5.5)
+  // =========================================================================
+
+  /**
+   * Fetch curated catalog of available AI narration voices.
+   */
+  async getAIVoiceCatalog() {
+    try {
+      const response = await apiClient.get("/api/v1/letter-audio/voices");
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load AI voice catalog"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch public letter narration configuration for recipient universe.
+   */
+  async getPublicLetterAudio(slug) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/letter-audio`);
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load letter audio"), { cause: err });
+    }
+  },
+
+  /**
+   * Fetch creator letter voiceover and AI narration status (authenticated via X-Edit-Token).
+   */
+  async getCreatorLetterAudio(slug, editToken) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/letter-audio`, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load letter audio settings"), { cause: err });
+    }
+  },
+
+  /**
+   * Request signed Cloudinary upload parameters for personal letter voiceover.
+   */
+  async getVoiceoverUploadSignature(slug, { fileSize, mimeType }, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/letter-audio/voiceover/signature`,
+        {
+          file_size_bytes: fileSize,
+          mime_type: mimeType,
+        },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate voiceover upload signature"), { cause: err });
+    }
+  },
+
+  /**
+   * Direct client-to-Cloudinary upload for letter voiceover audio.
+   */
+  async uploadVoiceoverToCloudinary(file, signatureData, onProgress) {
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${signatureData.cloud_name}/video/upload`;
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("api_key", signatureData.api_key);
+    formData.append("timestamp", signatureData.timestamp);
+    formData.append("signature", signatureData.signature);
+    formData.append("folder", signatureData.folder);
+    formData.append("public_id", signatureData.public_id);
+
+    try {
+      const response = await axios.post(uploadUrl, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress: (progressEvent) => {
+          if (onProgress && progressEvent.total) {
+            const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            onProgress(percent);
+          }
+        },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(
+        err.response?.data?.error?.message || err.message || "Failed to upload voiceover to Cloudinary",
+        { cause: err }
+      );
+    }
+  },
+
+  /**
+   * Server-verify uploaded voiceover and attach it to the personal letter.
+   */
+  async verifyVoiceover(slug, verifyPayload, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/letter-audio/voiceover/verify`,
+        verifyPayload,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to verify voiceover audio"), { cause: err });
+    }
+  },
+
+  /**
+   * Permanently delete personal voiceover from universe and Cloudinary.
+   */
+  async deleteVoiceover(slug, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/letter-audio/voiceover`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete voiceover"), { cause: err });
+    }
+  },
+
+  /**
+   * Generate or retrieve cached expressive neural MP3 preview for a curated voice.
+   * Emojis and stickers are stripped server-side and analyzed for emotional tone.
+   */
+  async previewAIVoice({ voiceId, text } = {}) {
+    try {
+      const response = await apiClient.post(
+        "/api/v1/letter-audio/voices/preview",
+        {
+          voice_id: voiceId || "en-US-Neural2-F",
+          ...(text ? { text: String(text).slice(0, 300) } : {}),
+        },
+        { responseType: "blob" }
+      );
+      const blob = response.data instanceof Blob ? response.data : new Blob([response.data], { type: "audio/mpeg" });
+      const blobUrl = URL.createObjectURL(blob);
+      const emotion = response.headers?.["x-emotion-tone"] || "warm";
+      const emotionLabel = response.headers?.["x-emotion-label"] || "Warm & Heartfelt";
+      return { blobUrl, emotion, emotionLabel };
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate voice preview"), { cause: err });
+    }
+  },
+
+  /**
+   * Generate or retrieve cached AI narration for the letter.
+   */
+  async generateAINarration(
+    slug,
+    { voiceId, provider = "edge-tts", forceRegenerate = false },
+    editToken
+  ) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/letter-audio/ai/generate`,
+        {
+          voice_id: voiceId,
+          provider: provider,
+          force_regenerate: Boolean(forceRegenerate),
+        },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate AI narration"), { cause: err });
+    }
+  },
+
+  /**
+   * Delete AI narration fallback from the universe.
+   */
+  async deleteAINarration(slug, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/letter-audio/ai`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to delete AI narration"), { cause: err });
+    }
+  },
+
+  /**
+   * Update letter audio preferences (preferred_source, is_voiceover_enabled, is_ai_enabled).
+   */
+  async updateLetterAudioPreferences(slug, prefs, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/letter-audio/preferences`,
+        prefs,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update letter audio preferences"), { cause: err });
+    }
+  },
+
+  // =========================================================================
+  // Automated Birthday Email Delivery API
+  // =========================================================================
+
+  async getScheduledDeliveries(slug, editToken) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/deliveries`, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load scheduled email deliveries"), { cause: err });
+    }
+  },
+
+  async createScheduledDelivery(slug, payload, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/creator/deliveries`,
+        payload,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to schedule birthday email"), { cause: err });
+    }
+  },
+
+  async deleteScheduledDelivery(slug, deliveryId, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/creator/deliveries/${deliveryId}`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to cancel scheduled email"), { cause: err });
+    }
+  },
+
+  async testSendScheduledDelivery(slug, deliveryId, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/creator/deliveries/${deliveryId}/test-send`,
+        {},
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to send test birthday email"), { cause: err });
     }
   },
 };

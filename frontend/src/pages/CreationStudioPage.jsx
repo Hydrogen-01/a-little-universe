@@ -18,13 +18,18 @@ import {
   Lock,
   Image as ImageIcon,
   Music,
+  Mic,
   Save,
   Globe,
+  MessageSquareHeart,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import MediaUploader from "../components/MediaUploader";
 import MediaManager from "../components/MediaManager";
 import AudioExperienceManager from "../components/AudioExperienceManager";
+import LetterAudioManager from "../components/LetterAudioManager";
+import WishesModerationManager from "../components/WishesModerationManager";
+import AutoDeliveryManager from "../components/AutoDeliveryManager";
 import TimezoneSelect from "../components/TimezoneSelect";
 import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
@@ -112,7 +117,7 @@ export default function CreationStudioPage() {
     const creds = parseFragmentCredentials();
     if (creds.slug) {
       const savedUi = creatorHistoryService.getEditorUiState(creds.slug);
-      if (savedUi.tab && ["details", "photos", "audio"].includes(savedUi.tab)) {
+      if (savedUi.tab && ["details", "photos", "audio", "letter_audio", "wishes"].includes(savedUi.tab)) {
         return savedUi.tab;
       }
     }
@@ -171,6 +176,7 @@ export default function CreationStudioPage() {
   });
   const [mediaList, setMediaList] = useState([]);
   const [audioConfig, setAudioConfig] = useState(null);
+  const [wishesStats, setWishesStats] = useState(null);
 
   // Synchronize wizard step and active studio tab into session storage
   useEffect(() => {
@@ -269,6 +275,14 @@ export default function CreationStudioPage() {
         .getUniverseAudio(creds.slug)
         .then((data) => {
           setAudioConfig(data);
+        })
+        .catch(() => {});
+
+      // Fetch latest community wishes moderation statistics
+      universeApi
+        .getCreatorWishesStats(creds.slug, creds.token)
+        .then((stats) => {
+          setWishesStats(stats);
         })
         .catch(() => {});
     }
@@ -631,11 +645,11 @@ export default function CreationStudioPage() {
 
             {/* Studio Mode Switcher (When editing existing universe) */}
             {isEditingExisting && (
-              <div className="flex items-center justify-center p-1 rounded-2xl bg-white/80 border border-pink-100 shadow-sm max-w-md mx-auto">
+              <div className="flex items-center justify-center p-1 rounded-2xl bg-white/80 border border-pink-100 shadow-sm max-w-3xl mx-auto overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => setActiveStudioTab("details")}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                     activeStudioTab === "details"
                       ? "bg-pink-600 text-white shadow-sm"
                       : "text-gray-600 hover:text-gray-900"
@@ -646,7 +660,7 @@ export default function CreationStudioPage() {
                 <button
                   type="button"
                   onClick={() => setActiveStudioTab("photos")}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     activeStudioTab === "photos"
                       ? "bg-pink-600 text-white shadow-sm"
                       : "text-gray-600 hover:text-gray-900"
@@ -658,7 +672,7 @@ export default function CreationStudioPage() {
                 <button
                   type="button"
                   onClick={() => setActiveStudioTab("audio")}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     activeStudioTab === "audio"
                       ? "bg-pink-600 text-white shadow-sm"
                       : "text-gray-600 hover:text-gray-900"
@@ -667,10 +681,124 @@ export default function CreationStudioPage() {
                   <Music className="w-3.5 h-3.5" />
                   <span>Soundtrack {audioConfig?.is_enabled ? "♪" : ""}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioTab("letter_audio")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    activeStudioTab === "letter_audio"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>Letter Audio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioTab("wishes")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    activeStudioTab === "wishes"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <MessageSquareHeart className="w-3.5 h-3.5" />
+                  <span>Wishes</span>
+                  {wishesStats?.pending_approval > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                        activeStudioTab === "wishes"
+                          ? "bg-white text-pink-600"
+                          : "bg-amber-500 text-white animate-pulse"
+                      }`}
+                    >
+                      {wishesStats.pending_approval}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioTab("delivery")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    activeStudioTab === "delivery"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Auto-Email</span>
+                </button>
               </div>
             )}
 
-            {isEditingExisting && activeStudioTab === "audio" ? (
+            {isEditingExisting && activeStudioTab === "delivery" ? (
+              <motion.div
+                key="delivery-studio-tab"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-8"
+              >
+                <AutoDeliveryManager
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  recipientName={formData.recipient_name}
+                  recipientTimezone={formData.recipient_timezone}
+                />
+
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioTab("details")}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                  >
+                    ← Edit Universe Details
+                  </button>
+                  <Link
+                    to={`/birthday/${editSession.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  >
+                    <span>View Public Universe</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+            ) : isEditingExisting && activeStudioTab === "wishes" ? (
+              <motion.div
+                key="wishes-studio-tab"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="space-y-6"
+              >
+                <WishesModerationManager
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  recipientName={formData.recipient_name}
+                  themeConfig={selectedThemeConfig}
+                  onStatsUpdate={(updated) => setWishesStats(updated)}
+                />
+
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioTab("details")}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                  >
+                    ← Edit Universe Details
+                  </button>
+                  <Link
+                    to={`/birthday/${editSession.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  >
+                    <span>View Public Universe</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+            ) : isEditingExisting && activeStudioTab === "audio" ? (
               <motion.div
                 key="audio-studio-tab"
                 initial={{ opacity: 0, y: 15 }}
@@ -696,6 +824,38 @@ export default function CreationStudioPage() {
                   currentAudio={audioConfig}
                   onAudioUpdated={(updated) => setAudioConfig(updated)}
                   themeConfig={selectedThemeConfig}
+                />
+
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioTab("details")}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                  >
+                    ← Edit Universe Details
+                  </button>
+                  <Link
+                    to={`/birthday/${editSession.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  >
+                    <span>View Public Universe</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+            ) : isEditingExisting && activeStudioTab === "letter_audio" ? (
+              <motion.div
+                key="letter-audio-studio-tab"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-8"
+              >
+                <LetterAudioManager
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  personalMessage={formData.personal_message}
                 />
 
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">

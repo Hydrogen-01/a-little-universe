@@ -41,7 +41,9 @@ def configure_cloudinary() -> None:
 
 def get_universe_media_folder(universe_id: uuid.UUID | str) -> str:
     """Return the scoped folder path for a given universe."""
-    return f"universes/{str(universe_id)}/media"
+    prefix = getattr(settings, "media_folder_prefix", "")
+    prefix_str = prefix if isinstance(prefix, str) else ""
+    return f"{prefix_str}universes/{str(universe_id)}/media"
 
 
 def generate_media_public_id(
@@ -113,7 +115,8 @@ def validate_and_get_resource(
     - Validates resource_type is 'image' and format is in ALLOWED_IMAGE_FORMATS.
     """
     clean_public_id = public_id.strip()
-    expected_prefix = f"universes/{str(universe_id)}/media/"
+    expected_folder = get_universe_media_folder(universe_id)
+    expected_prefix = f"{expected_folder}/"
 
     if clean_public_id.startswith(expected_prefix):
         target_public_id = clean_public_id
@@ -179,8 +182,8 @@ def delete_universe_media_folder(universe_id: uuid.UUID | str) -> bool:
     """Delete all media resources within a universe folder and remove the folder safely."""
     if not settings.is_cloudinary_configured:
         return False
-    prefix = f"universes/{str(universe_id)}/media/"
-    folder = f"universes/{str(universe_id)}/media"
+    folder = get_universe_media_folder(universe_id)
+    prefix = f"{folder}/"
     try:
         configure_cloudinary()
         cloudinary.api.delete_resources_by_prefix(prefix)

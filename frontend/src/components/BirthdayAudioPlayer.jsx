@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Play,
@@ -11,6 +11,7 @@ import {
   ChevronUp,
   ChevronDown,
 } from "lucide-react";
+import { unifiedAudioController } from "../services/unifiedAudioController";
 
 /**
  * Format seconds into mm:ss display string.
@@ -22,14 +23,14 @@ function formatTime(seconds) {
   return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
 }
 
-export default function BirthdayAudioPlayer({
-  soundtrack,
-  themeConfig,
-  className = "",
-}) {
+const BirthdayAudioPlayer = forwardRef(function BirthdayAudioPlayer(
+  { soundtrack, themeConfig, className = "" },
+  ref
+) {
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-  const [volume, setVolume] = useState(0.7);
+  const [controllerState, setControllerState] = useState(() => unifiedAudioController.getState());
+  const [isMuted, setIsMuted] = useState(() => unifiedAudioController.getState().isMuted);
+  const [volume, setVolume] = useState(() => unifiedAudioController.getState().baseBgmVolume);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(soundtrack?.duration || 0);
   const [isLoading, setIsLoading] = useState(false);
@@ -38,23 +39,22 @@ export default function BirthdayAudioPlayer({
 
   const audioRef = useRef(null);
   const isSeekingRef = useRef(false);
-  const volumeRef = useRef(volume);
-  const isMutedRef = useRef(isMuted);
 
-  // Sync volume & muted state with audio element
+  // Subscribe to Unified Audio Controller for ducking and global mute
   useEffect(() => {
-    volumeRef.current = volume;
-    isMutedRef.current = isMuted;
-    if (audioRef.current) {
-      audioRef.current.volume = volume;
-      audioRef.current.muted = isMuted;
-    }
-  }, [volume, isMuted]);
+    const unsub = unifiedAudioController.subscribe((newState) => {
+      setControllerState(newState);
+      setIsMuted(newState.isMuted);
+      setVolume(newState.baseBgmVolume);
+    });
+    return unsub;
+  }, []);
 
   // Initialize audio element when soundtrack changes
   useEffect(() => {
     if (!soundtrack?.audio_url) {
       if (audioRef.current) {
+        unifiedAudioController.unregisterBgmAudio(audioRef.current);
         audioRef.current.pause();
         audioRef.current.src = "";
       }
@@ -62,11 +62,11 @@ export default function BirthdayAudioPlayer({
     }
 
     const audio = new Audio();
-    audio.preload = "metadata";
+    audio.preload = "auto";
+    audio.loop = true;
     audio.src = soundtrack.audio_url;
-    audio.volume = volumeRef.current;
-    audio.muted = isMutedRef.current;
     audioRef.current = audio;
+    unifiedAudioController.registerBgmAudio(audio);
 
     const handleLoadedMetadata = () => {
       setDuration(audio.duration || soundtrack.duration || 0);
@@ -116,22 +116,20 @@ export default function BirthdayAudioPlayer({
       audio.removeEventListener("pause", handlePause);
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("error", handleError);
+      unifiedAudioController.unregisterBgmAudio(audio);
       audio.pause();
       audio.src = "";
     };
   }, [soundtrack?.audio_url, soundtrack?.duration]);
 
   // Handle Play / Pause toggle
-  const togglePlay = useCallback(() => {
+  const startPlayback = useCallback(() => {
     if (!audioRef.current || !soundtrack?.audio_url) return;
     setHasError(false);
-
-    if (isPlaying) {
-      audioRef.current.pause();
-    } else {
-      setIsLoading(true);
-      audioRef.current
-        .play()
+    setIsLoading(true);
+    const playPromise = audioRef.current.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      playPromise
         .then(() => {
           setIsPlaying(true);
           setIsLoading(false);
@@ -142,29 +140,48 @@ export default function BirthdayAudioPlayer({
           setIsLoading(false);
         });
     }
-  }, [isPlaying, soundtrack?.audio_url]);
+  }, [soundtrack?.audio_url]);
+
+  const pausePlayback = useCallback(() => {
+    if (!audioRef.current) return;
+    audioRef.current.pause();
+    setIsPlaying(false);
+    setIsLoading(false);
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      play: startPlayback,
+      pause: pausePlayback,
+      isPlaying,
+    }),
+    [startPlayback, pausePlayback, isPlaying]
+  );
+
+  const togglePlay = useCallback(() => {
+    if (!audioRef.current || !soundtrack?.audio_url) return;
+    if (isPlaying) {
+      pausePlayback();
+    } else {
+      startPlayback();
+    }
+  }, [isPlaying, soundtrack?.audio_url, pausePlayback, startPlayback]);
 
   // Handle Mute toggle
   const toggleMute = useCallback(() => {
-    if (!audioRef.current) return;
-    const nextMuted = !isMuted;
-    audioRef.current.muted = nextMuted;
-    setIsMuted(nextMuted);
-  }, [isMuted]);
+    unifiedAudioController.toggleGlobalMute();
+  }, []);
 
   // Handle Volume change
   const handleVolumeChange = (e) => {
     const newVol = parseFloat(e.target.value);
     setVolume(newVol);
-    if (audioRef.current) {
-      audioRef.current.volume = newVol;
-      if (newVol === 0) {
-        audioRef.current.muted = true;
-        setIsMuted(true);
-      } else if (isMuted) {
-        audioRef.current.muted = false;
-        setIsMuted(false);
-      }
+    unifiedAudioController.setBaseBgmVolume(newVol);
+    if (newVol === 0) {
+      unifiedAudioController.setGlobalMute(true);
+    } else if (controllerState.isMuted) {
+      unifiedAudioController.setGlobalMute(false);
     }
   };
 
@@ -352,10 +369,20 @@ export default function BirthdayAudioPlayer({
                   {Math.round((isMuted ? 0 : volume) * 100)}%
                 </span>
               </div>
+
+              {/* Automatic Audio Ducking Status Indicator */}
+              {controllerState.isDucked && (
+                <div className="flex items-center justify-between text-[10px] text-pink-700 bg-pink-50/90 border border-pink-200/60 px-2 py-1 rounded-xl font-medium animate-pulse">
+                  <span>Ducked for voice narration</span>
+                  <span>{Math.round(controllerState.activeBgmVolume * 100)}% active</span>
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
       </div>
     </div>
   );
-}
+});
+
+export default BirthdayAudioPlayer;

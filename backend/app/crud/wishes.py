@@ -70,6 +70,8 @@ async def create_wish(
 
     raw_draft_token = generate_draft_token()
     token_hash = hash_draft_token(raw_draft_token)
+    auto_publish = bool(getattr(universe, "wish_auto_publish", False))
+    now = datetime.now(timezone.utc)
 
     wish = BirthdayWish(
         universe_id=universe.id,
@@ -77,7 +79,8 @@ async def create_wish(
         message=clean_message,
         display_name=clean_name,
         is_anonymous=obj_in.is_anonymous,
-        publication_status="pending_approval",
+        publication_status="published" if auto_publish else "pending_approval",
+        published_at=now if auto_publish else None,
         display_order=0,
     )
     db.add(wish)
@@ -247,6 +250,17 @@ async def toggle_universe_wishes(
 ) -> Universe:
     """Toggle universe submissions open or closed."""
     universe.allow_wishes = allow_wishes
+    universe.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(universe)
+    return universe
+
+
+async def set_universe_wish_auto_publish(
+    db: AsyncSession, universe: Universe, wish_auto_publish: bool
+) -> Universe:
+    """Toggle instant publishing for newly submitted community wishes."""
+    universe.wish_auto_publish = wish_auto_publish
     universe.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(universe)

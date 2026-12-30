@@ -93,7 +93,7 @@ export const platformConfig = {
   ],
 
   api: {
-    baseUrl: "http://localhost:8000",
+    baseUrl: (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE_URL) || "http://localhost:8000",
     healthEndpoint: "/api/v1/health",
   },
 };
