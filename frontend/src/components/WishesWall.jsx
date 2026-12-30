@@ -15,6 +15,8 @@ import {
   AlertCircle,
   MessageSquareHeart,
   Loader2,
+  Link2,
+  Check,
 } from "lucide-react";
 import universeApi from "../api/universeApi";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
@@ -529,6 +531,33 @@ export default function WishesWall({
   const [errorMessage, setErrorMessage] = useState("");
   const [activePlayingAudioId, setActivePlayingAudioId] = useState(null);
   const [activeLightbox, setActiveLightbox] = useState(null);
+  const [copiedWishLink, setCopiedWishLink] = useState(false);
+
+  const handleCopyWishLink = async () => {
+    const url =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/birthday/${slug}#wishes`
+        : `/birthday/${slug}#wishes`;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else if (typeof document !== "undefined") {
+        const input = document.createElement("textarea");
+        input.value = url;
+        input.setAttribute("readonly", "");
+        input.style.position = "absolute";
+        input.style.left = "-9999px";
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand("copy");
+        document.body.removeChild(input);
+      }
+      setCopiedWishLink(true);
+      setTimeout(() => setCopiedWishLink(false), 2500);
+    } catch {
+      // Safe no-op if clipboard is blocked
+    }
+  };
 
   const isDark = themeConfig?.id === "midnight-starlight";
 
@@ -605,6 +634,7 @@ export default function WishesWall({
       aria-label="Community Birthday Wishes Wall"
       className="relative z-10 w-full py-12 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto"
     >
+      <span id="wishes" className="block scroll-mt-8" aria-hidden="true" />
       {/* Wall Header & Actions */}
       <div className="max-w-3xl mx-auto text-center space-y-4 mb-10 sm:mb-12">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/70 backdrop-blur-md border border-white/80 shadow-sm text-xs font-medium text-pink-700">
@@ -630,20 +660,52 @@ export default function WishesWall({
 
         {/* Call to action button to submit a wish */}
         {allowWishes ? (
-          <div className="pt-2">
-            <motion.button
-              type="button"
-              onClick={onOpenComposer}
-              whileHover={{ scale: 1.04, y: -2 }}
-              whileTap={{ scale: 0.97 }}
-              className={`inline-flex items-center gap-2.5 px-7 py-3 rounded-full text-sm font-semibold shadow-lg shadow-pink-500/20 ${
-                themeConfig?.primaryButton || "bg-gradient-to-r from-pink-500 to-purple-500 text-white"
-              } transition-all cursor-pointer`}
+          <div className="pt-2 space-y-2.5">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+              <motion.button
+                type="button"
+                onClick={onOpenComposer}
+                whileHover={{ scale: 1.04, y: -2 }}
+                whileTap={{ scale: 0.97 }}
+                className={`inline-flex items-center gap-2.5 px-7 py-3 rounded-full text-sm font-semibold shadow-lg shadow-pink-500/20 ${
+                  themeConfig?.primaryButton || "bg-gradient-to-r from-pink-500 to-purple-500 text-white"
+                } transition-all cursor-pointer`}
+              >
+                <Sparkles className="w-4 h-4 text-pink-200" />
+                <span>Leave a Birthday Wish</span>
+                <Heart className="w-3.5 h-3.5 text-white/90" />
+              </motion.button>
+
+              <button
+                type="button"
+                onClick={handleCopyWishLink}
+                aria-label="Copy shareable link to invite birthday wishes"
+                className={`inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-medium border backdrop-blur-md shadow-sm transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400 ${
+                  isDark
+                    ? "bg-white/10 border-purple-400/35 text-purple-100 hover:bg-white/20"
+                    : "bg-white/80 border-pink-200/80 text-pink-800 hover:bg-white"
+                }`}
+              >
+                {copiedWishLink ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-500" />
+                    <span>Wish Link Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="w-4 h-4" />
+                    <span>Invite Wishes</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <p
+              className={`text-[11px] font-medium ${
+                isDark ? "text-purple-200/70" : "text-pink-700/75"
+              }`}
             >
-              <Sparkles className="w-4 h-4 text-pink-200" />
-              <span>Leave a Birthday Wish</span>
-              <Heart className="w-3.5 h-3.5 text-white/90" />
-            </motion.button>
+              No login needed — share the link so friends can wish with their name or anonymously.
+            </p>
           </div>
         ) : (
           <div className="pt-2">

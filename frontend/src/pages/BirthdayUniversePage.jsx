@@ -235,6 +235,15 @@ export default function BirthdayUniversePage() {
       ? soundtrack.title || "Birthday Soundtrack"
       : "";
 
+  const handleEntranceComplete = () => {
+    setShowEntrance(false);
+    if (typeof window !== "undefined" && window.location.hash === "#wishes") {
+      requestAnimationFrame(() => {
+        document.getElementById("wishes")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  };
+
   return (
     <div
       className={`relative min-h-screen bg-gradient-to-b ${themeConfig.bgGradient} ${themeConfig.textColor} flex flex-col justify-between overflow-x-hidden selection:bg-pink-200 selection:text-pink-900`}
@@ -249,7 +258,7 @@ export default function BirthdayUniversePage() {
           themeConfig={themeConfig}
           soundtrackTitle={activeSoundtrackTitle}
           onEnter={handleEnterUniverse}
-          onComplete={() => setShowEntrance(false)}
+          onComplete={handleEntranceComplete}
         />
       )}
 

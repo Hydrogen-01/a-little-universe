@@ -22,6 +22,7 @@ import {
   ChevronRight,
   RotateCcw,
   Calendar,
+  Link2,
 } from "lucide-react";
 import universeApi from "../api/universeApi";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
@@ -218,6 +219,7 @@ export default function WishesModerationManager({
   const [lightboxState, setLightboxState] = useState(null); // { photos: [], currentIndex: 0, author: "" }
 
   const toastTimerRef = useRef(null);
+  const [copiedWishLink, setCopiedWishLink] = useState(false);
 
   const showToast = useCallback((message) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -226,6 +228,33 @@ export default function WishesModerationManager({
       setSuccessToast(null);
     }, 4000);
   }, []);
+
+  const handleCopyWishLink = useCallback(async () => {
+    const wishUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/birthday/${slug}#wishes`
+        : `/birthday/${slug}#wishes`;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(wishUrl);
+      } else if (typeof document !== "undefined") {
+        const input = document.createElement("textarea");
+        input.value = wishUrl;
+        input.setAttribute("readonly", "");
+        input.style.position = "absolute";
+        input.style.left = "-9999px";
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand("copy");
+        document.body.removeChild(input);
+      }
+      setCopiedWishLink(true);
+      showToast("Wish wall link copied — anyone with it can wish without login (named or anonymous)!");
+      setTimeout(() => setCopiedWishLink(false), 2500);
+    } catch {
+      setApiError("Could not copy link automatically. Share /birthday/" + slug + "#wishes");
+    }
+  }, [slug, showToast]);
 
   // Initial load
   useEffect(() => {
@@ -564,8 +593,29 @@ export default function WishesModerationManager({
             </p>
           </div>
 
-          {/* Quick Submissions Toggle & Refresh */}
-          <div className="flex items-center gap-3 self-start md:self-auto shrink-0">
+          {/* Quick Submissions Toggle, Share Wish Link & Refresh */}
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto shrink-0">
+            {/* Copy Direct Wish Wall Link */}
+            <button
+              type="button"
+              onClick={handleCopyWishLink}
+              aria-label="Copy shareable wish wall link"
+              title="Copy link so anyone can wish without login (named or anonymous)"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white text-xs font-semibold shadow-sm transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
+            >
+              {copiedWishLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Copy Wish Link</span>
+                </>
+              )}
+            </button>
+
             {/* Toggle Switch */}
             <div className="flex items-center gap-2 bg-white/90 border border-pink-100 rounded-2xl px-3.5 py-2 shadow-xs">
               <div className="text-right">
