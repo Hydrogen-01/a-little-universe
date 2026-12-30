@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -17,6 +17,7 @@ import Countdown from "../components/Countdown";
 import MemoryGallery from "../components/MemoryGallery";
 import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
 import BirthdayAudioPlayer from "../components/BirthdayAudioPlayer";
+import CupidEntranceOverlay from "../components/CupidEntranceOverlay";
 import WishComposer from "../components/WishComposer";
 import WishesWall from "../components/WishesWall";
 import { getTheme } from "../config/themes";
@@ -107,6 +108,8 @@ export default function BirthdayUniversePage() {
   const [copied, setCopied] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [wishRefreshTrigger, setWishRefreshTrigger] = useState(0);
+  const [showEntrance, setShowEntrance] = useState(true);
+  const audioPlayerRef = useRef(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -145,6 +148,20 @@ export default function BirthdayUniversePage() {
     if (isMusicPlaying) {
       audioSynth.stop();
       setIsMusicPlaying(false);
+    } else {
+      audioSynth.start();
+      setIsMusicPlaying(true);
+    }
+  };
+
+  // Triggered synchronously inside the user's "Enter Universe" / "Skip" click gesture
+  // so Safari, iOS, and Chrome reliably unlock and autoplay BGM immediately.
+  const handleEnterUniverse = () => {
+    const hasCustomSoundtrack = Boolean(
+      soundtrack && soundtrack.is_enabled && soundtrack.audio_url
+    );
+    if (hasCustomSoundtrack) {
+      audioPlayerRef.current?.play();
     } else {
       audioSynth.start();
       setIsMusicPlaying(true);
@@ -213,11 +230,29 @@ export default function BirthdayUniversePage() {
 
   const themeConfig = getTheme(universe.theme);
   const formattedDate = formatCalendarDate(universe.birthday_date);
+  const activeSoundtrackTitle =
+    soundtrack && soundtrack.is_enabled && soundtrack.audio_url
+      ? soundtrack.title || "Birthday Soundtrack"
+      : "";
 
   return (
     <div
       className={`relative min-h-screen bg-gradient-to-b ${themeConfig.bgGradient} ${themeConfig.textColor} flex flex-col justify-between overflow-x-hidden selection:bg-pink-200 selection:text-pink-900`}
     >
+      {/* Cupid & Heart Entrance Portal (launches arrow & unlocks BGM autoplay on click) */}
+      {showEntrance && (
+        <CupidEntranceOverlay
+          key={slug}
+          recipientName={universe.recipient_name}
+          senderName={universe.sender_name}
+          themeId={universe.theme}
+          themeConfig={themeConfig}
+          soundtrackTitle={activeSoundtrackTitle}
+          onEnter={handleEnterUniverse}
+          onComplete={() => setShowEntrance(false)}
+        />
+      )}
+
       <FloatingParticles />
 
       {/* Floating Top Controls Header */}
@@ -384,8 +419,9 @@ export default function BirthdayUniversePage() {
         )}
       </AnimatePresence>
 
-      {/* Recipient Birthday Music Player */}
+      {/* Recipient Birthday Music Player (stays mounted so ref unlocks BGM on entrance click) */}
       <BirthdayAudioPlayer
+        ref={audioPlayerRef}
         soundtrack={soundtrack}
         themeConfig={themeConfig}
       />

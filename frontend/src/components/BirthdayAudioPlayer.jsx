@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Play,
@@ -23,11 +23,10 @@ function formatTime(seconds) {
   return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
 }
 
-export default function BirthdayAudioPlayer({
-  soundtrack,
-  themeConfig,
-  className = "",
-}) {
+const BirthdayAudioPlayer = forwardRef(function BirthdayAudioPlayer(
+  { soundtrack, themeConfig, className = "" },
+  ref
+) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [controllerState, setControllerState] = useState(() => unifiedAudioController.getState());
   const [isMuted, setIsMuted] = useState(() => unifiedAudioController.getState().isMuted);
@@ -63,7 +62,8 @@ export default function BirthdayAudioPlayer({
     }
 
     const audio = new Audio();
-    audio.preload = "metadata";
+    audio.preload = "auto";
+    audio.loop = true;
     audio.src = soundtrack.audio_url;
     audioRef.current = audio;
     unifiedAudioController.registerBgmAudio(audio);
@@ -123,16 +123,13 @@ export default function BirthdayAudioPlayer({
   }, [soundtrack?.audio_url, soundtrack?.duration]);
 
   // Handle Play / Pause toggle
-  const togglePlay = useCallback(() => {
+  const startPlayback = useCallback(() => {
     if (!audioRef.current || !soundtrack?.audio_url) return;
     setHasError(false);
-
-    if (isPlaying) {
-      audioRef.current.pause();
-    } else {
-      setIsLoading(true);
-      audioRef.current
-        .play()
+    setIsLoading(true);
+    const playPromise = audioRef.current.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      playPromise
         .then(() => {
           setIsPlaying(true);
           setIsLoading(false);
@@ -143,7 +140,33 @@ export default function BirthdayAudioPlayer({
           setIsLoading(false);
         });
     }
-  }, [isPlaying, soundtrack?.audio_url]);
+  }, [soundtrack?.audio_url]);
+
+  const pausePlayback = useCallback(() => {
+    if (!audioRef.current) return;
+    audioRef.current.pause();
+    setIsPlaying(false);
+    setIsLoading(false);
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      play: startPlayback,
+      pause: pausePlayback,
+      isPlaying,
+    }),
+    [startPlayback, pausePlayback, isPlaying]
+  );
+
+  const togglePlay = useCallback(() => {
+    if (!audioRef.current || !soundtrack?.audio_url) return;
+    if (isPlaying) {
+      pausePlayback();
+    } else {
+      startPlayback();
+    }
+  }, [isPlaying, soundtrack?.audio_url, pausePlayback, startPlayback]);
 
   // Handle Mute toggle
   const toggleMute = useCallback(() => {
@@ -360,4 +383,6 @@ export default function BirthdayAudioPlayer({
       </div>
     </div>
   );
-}
+});
+
+export default BirthdayAudioPlayer;
