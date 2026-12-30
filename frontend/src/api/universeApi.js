@@ -598,6 +598,22 @@ export const universeApi = {
     }
   },
 
+  /**
+   * Toggle instant public publishing (auto-publish) of newly submitted wishes.
+   */
+  async toggleWishAutoPublish(slug, wishAutoPublish, editToken) {
+    try {
+      const response = await apiClient.patch(
+        `/api/v1/universes/${slug}/creator/wishes/auto-publish`,
+        { wish_auto_publish: Boolean(wishAutoPublish) },
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to update auto-publish setting"), { cause: err });
+    }
+  },
+
   // =========================================================================
   // Letter Audio & AI Narration API (Phase 5.5)
   // =========================================================================

@@ -64,6 +64,7 @@ class Universe(Base):
     theme = Column(String(50), nullable=False, default="celestial-blush")
     status = Column(String(30), nullable=False, default="published")  # 'published', 'draft', 'archived'
     allow_wishes = Column(Boolean, nullable=False, default=True, server_default="true")
+    wish_auto_publish = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

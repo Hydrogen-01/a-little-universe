@@ -225,6 +225,7 @@ class WishPublicListResponse(BaseModel):
     items: List[WishPublicResponse]
     total_count: int
     allow_wishes: bool = Field(True, description="Whether this universe currently accepts new wish submissions")
+    wish_auto_publish: bool = Field(False, description="Whether new wishes appear immediately without manual approval")
 
 
 # ---------------------------------------------------------------------------
@@ -257,6 +258,7 @@ class WishModerationListResponse(BaseModel):
     rejected_count: int
     hidden_count: int
     allow_wishes: bool
+    wish_auto_publish: bool = False
 
 
 class WishStatusUpdateRequest(BaseModel):
@@ -281,6 +283,11 @@ class WishToggleSubmissionsRequest(BaseModel):
     allow_wishes: bool
 
 
+class WishAutoPublishRequest(BaseModel):
+    """Creator request to toggle instant publishing of newly submitted wishes."""
+    wish_auto_publish: bool
+
+
 class WishModerationStatsResponse(BaseModel):
     """Summary metrics for the Creation Studio moderation indicator."""
     total_wishes: int
@@ -289,3 +296,4 @@ class WishModerationStatsResponse(BaseModel):
     rejected: int
     hidden: int
     allow_wishes: bool
+    wish_auto_publish: bool = False

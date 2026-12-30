@@ -196,6 +196,8 @@ export default function WishesModerationManager({
     hidden: 0,
   });
   const [allowWishes, setAllowWishes] = useState(true);
+  const [wishAutoPublish, setWishAutoPublish] = useState(false);
+  const [isTogglingAutoPublish, setIsTogglingAutoPublish] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [apiError, setApiError] = useState(null);
@@ -276,6 +278,7 @@ export default function WishesModerationManager({
         const items = response.items || [];
         setWishes(items);
         setAllowWishes(response.allow_wishes ?? true);
+        setWishAutoPublish(Boolean(response.wish_auto_publish));
 
         const newStats = {
           total_wishes: response.total_count ?? items.length,
@@ -335,6 +338,7 @@ export default function WishesModerationManager({
       const items = response.items || [];
       setWishes(items);
       setAllowWishes(response.allow_wishes ?? true);
+      setWishAutoPublish(Boolean(response.wish_auto_publish));
 
       const newStats = {
         total_wishes: response.total_count ?? items.length,
@@ -363,6 +367,28 @@ export default function WishesModerationManager({
       setApiError(err.message || "Failed to refresh community wishes.");
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  // Toggle Instant Auto-Publish Mode
+  const handleToggleAutoPublish = async () => {
+    if (isTogglingAutoPublish) return;
+    const nextState = !wishAutoPublish;
+    setIsTogglingAutoPublish(true);
+    setWishAutoPublish(nextState); // Optimistic
+
+    try {
+      await universeApi.toggleWishAutoPublish(slug, nextState, editToken);
+      showToast(
+        nextState
+          ? "Auto-publish enabled — new wishes will appear on the public wall immediately!"
+          : "Moderation mode restored — new wishes will wait for your approval."
+      );
+    } catch (err) {
+      setWishAutoPublish(!nextState); // Rollback
+      setApiError(err.message || "Failed to update auto-publish mode.");
+    } finally {
+      setIsTogglingAutoPublish(false);
     }
   };
 
@@ -639,6 +665,35 @@ export default function WishesModerationManager({
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
                     allowWishes ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Auto-Publish Toggle Switch */}
+            <div className="flex items-center gap-2 bg-white/90 border border-purple-100 rounded-2xl px-3.5 py-2 shadow-xs">
+              <div className="text-right">
+                <p className="text-[11px] font-semibold text-gray-800">
+                  {wishAutoPublish ? "Auto-Publish On" : "Review First"}
+                </p>
+                <p className="text-[9px] text-gray-500">
+                  {wishAutoPublish ? "Live instantly" : "Hold for approval"}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={wishAutoPublish}
+                aria-label="Toggle automatic publishing of new birthday wishes"
+                disabled={isTogglingAutoPublish}
+                onClick={handleToggleAutoPublish}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                  wishAutoPublish ? "bg-purple-600" : "bg-gray-300"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                    wishAutoPublish ? "translate-x-5" : "translate-x-0"
                   }`}
                 />
               </button>

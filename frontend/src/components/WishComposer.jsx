@@ -602,15 +602,27 @@ export default function WishComposer({
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/70 text-xs text-amber-900 text-left space-y-1.5">
-                <p className="font-semibold flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-600" />
-                  <span>Pending Creator Approval</span>
-                </p>
-                <p className="text-amber-800/80 leading-normal">
-                  Your wish has been securely recorded. To ensure an intimate and respectful atmosphere, wishes are reviewed by the universe creator before appearing publicly on the wall.
-                </p>
-              </div>
+              {submittedData.publication_status === "published" ? (
+                <div className="p-4 rounded-2xl bg-emerald-50/85 border border-emerald-200/80 text-xs text-emerald-900 text-left space-y-1.5">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-emerald-600" />
+                    <span>Live on the Birthday Wishes Wall!</span>
+                  </p>
+                  <p className="text-emerald-800/85 leading-normal">
+                    Your wish is now shining publicly on {recipientName}&apos;s wishes wall{submittedData.is_anonymous ? " under a celestial pseudonym" : ""}.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/70 text-xs text-amber-900 text-left space-y-1.5">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    <span>Pending Creator Approval</span>
+                  </p>
+                  <p className="text-amber-800/80 leading-normal">
+                    Your wish has been securely recorded. To ensure an intimate and respectful atmosphere, wishes are reviewed by the universe creator before appearing publicly on the wall.
+                  </p>
+                </div>
+              )}
 
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
                 <button
