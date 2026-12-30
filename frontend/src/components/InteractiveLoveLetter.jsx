@@ -15,6 +15,7 @@ import {
   Headphones,
 } from "lucide-react";
 import { getTheme } from "../config/themes";
+import universeApi from "../api/universeApi";
 import {
   unifiedAudioController,
   resolveLetterAudioSource,
@@ -129,58 +130,84 @@ export default function InteractiveLoveLetter({
   const narrationAudioRef = useRef(null);
   const isSeekingNarrationRef = useRef(false);
 
-  // Optional Browser SpeechSynthesis Preview State (used on homepage preview when demoVoiceover=true)
+  // Optional Expressive Neural Preview State (used on homepage preview when demoVoiceover=true)
   const [isDemoSpeaking, setIsDemoSpeaking] = useState(false);
+  const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [demoEmotionLabel, setDemoEmotionLabel] = useState("");
   const [demoSpeechNotice, setDemoSpeechNotice] = useState("");
+  const demoAudioRef = useRef(null);
+  const demoBlobUrlRef = useRef(null);
   const isDemoMountedRef = useRef(true);
 
   const stopDemoVoiceover = useCallback(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    if (demoAudioRef.current) {
+      demoAudioRef.current.pause();
+      demoAudioRef.current.currentTime = 0;
+    }
     if (isDemoMountedRef.current) {
       setIsDemoSpeaking(false);
+      setIsDemoLoading(false);
     }
-  }, []);
+  }, [setIsDemoSpeaking, setIsDemoLoading]);
 
-  const toggleDemoVoiceover = useCallback(() => {
+  const toggleDemoVoiceover = useCallback(async () => {
     setDemoSpeechNotice("");
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setDemoSpeechNotice("Browser voice preview isn't supported here. Uploaded MP3/M4A/WAV voiceovers play everywhere.");
-      return;
-    }
 
-    const synth = window.speechSynthesis;
     if (isDemoSpeaking) {
-      synth.cancel();
-      setIsDemoSpeaking(false);
+      stopDemoVoiceover();
       return;
     }
 
     try {
-      synth.cancel();
-      const spokenText = `Dearest ${recipientName}. ${message || ""}${senderName ? ` With love, ${senderName}.` : ""}`.trim();
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      utterance.rate = 0.96;
-      utterance.pitch = 1.02;
-      utterance.onstart = () => {
-        if (isDemoMountedRef.current) setIsDemoSpeaking(true);
-      };
-      utterance.onend = () => {
-        if (isDemoMountedRef.current) setIsDemoSpeaking(false);
-      };
-      utterance.onerror = () => {
-        if (isDemoMountedRef.current) {
-          setIsDemoSpeaking(false);
-          setDemoSpeechNotice("Voice preview was interrupted or blocked by browser settings.");
+      let url = demoBlobUrlRef.current;
+      if (!url) {
+        setIsDemoLoading(true);
+        const excerpt = (message || "").trim().slice(0, 260);
+        const preview = await universeApi.previewAIVoice({
+          voiceId: "en-US-Neural2-F",
+          text: excerpt || undefined,
+        });
+        if (!isDemoMountedRef.current) {
+          URL.revokeObjectURL(preview.blobUrl);
+          return;
         }
-      };
-      synth.speak(utterance);
+        demoBlobUrlRef.current = preview.blobUrl;
+        url = preview.blobUrl;
+        setDemoEmotionLabel(preview.emotionLabel || "");
+      }
+
+      if (!demoAudioRef.current) {
+        const audio = new Audio();
+        audio.onended = () => {
+          if (isDemoMountedRef.current) setIsDemoSpeaking(false);
+        };
+        audio.onerror = () => {
+          if (isDemoMountedRef.current) {
+            setIsDemoSpeaking(false);
+            setIsDemoLoading(false);
+            setDemoSpeechNotice("Voice preview playback failed. Please try again.");
+          }
+        };
+        demoAudioRef.current = audio;
+      }
+
+      demoAudioRef.current.src = url;
+      await demoAudioRef.current.play();
+      if (isDemoMountedRef.current) {
+        setIsDemoLoading(false);
+        setIsDemoSpeaking(true);
+      }
     } catch {
-      setIsDemoSpeaking(false);
-      setDemoSpeechNotice("Voice preview could not start in this browser.");
+      if (isDemoMountedRef.current) {
+        setIsDemoLoading(false);
+        setIsDemoSpeaking(false);
+        setDemoSpeechNotice("Could not load expressive voice preview right now.");
+      }
     }
-  }, [isDemoSpeaking, recipientName, message, senderName]);
+  }, [isDemoSpeaking, message, stopDemoVoiceover, setIsDemoLoading, setIsDemoSpeaking, setDemoEmotionLabel, setDemoSpeechNotice]);
 
   // Restore focus to original trigger element upon modal dismissal
   const restoreFocus = useCallback(() => {
@@ -346,6 +373,10 @@ export default function InteractiveLoveLetter({
     return () => {
       isDemoMountedRef.current = false;
       stopDemoVoiceover();
+      if (demoBlobUrlRef.current) {
+        URL.revokeObjectURL(demoBlobUrlRef.current);
+        demoBlobUrlRef.current = null;
+      }
       unifiedAudioController.stopNarration();
       if (narrationAudioRef.current) {
         unifiedAudioController.unregisterNarrationAudio(narrationAudioRef.current);
@@ -896,9 +927,11 @@ export default function InteractiveLoveLetter({
                         Spoken by {senderName || "Your Loved One"}
                       </span>
                       <span className="text-[10px] text-pink-600/80 font-medium block">
-                        {isDemoSpeaking
-                          ? "Playing voiceover preview…"
-                          : "Voiceover preview • BGM dims automatically"}
+                        {isDemoLoading
+                          ? "Preparing expressive neural voice…"
+                          : isDemoSpeaking
+                            ? `Playing${demoEmotionLabel ? ` • ${demoEmotionLabel}` : "…"}`
+                            : "Expressive neural voice • Emojis interpreted, not spoken"}
                       </span>
                     </div>
                   </div>
@@ -906,10 +939,16 @@ export default function InteractiveLoveLetter({
                   <button
                     type="button"
                     onClick={toggleDemoVoiceover}
+                    disabled={isDemoLoading}
                     aria-label={isDemoSpeaking ? "Stop letter voiceover preview" : "Listen to letter voiceover preview"}
-                    className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-pink-600 hover:bg-pink-700 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
+                    className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-pink-600 hover:bg-pink-700 disabled:opacity-70 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
                   >
-                    {isDemoSpeaking ? (
+                    {isDemoLoading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Loading</span>
+                      </>
+                    ) : isDemoSpeaking ? (
                       <>
                         <Pause className="w-3.5 h-3.5" />
                         <span>Stop</span>

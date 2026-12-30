@@ -19,7 +19,6 @@ import {
 import universeApi from "../api/universeApi";
 import {
   getVoicePreviewProfile,
-  buildVoicePreviewText,
   selectMatchingSpeechVoice,
   isBrowserTtsUrl,
   buildFullNarrationText,
@@ -54,8 +53,12 @@ export default function LetterAudioManager({
   // Inline Audio Audition Player State
   const [playingChannel, setPlayingChannel] = useState(null); // 'voiceover' | 'ai' | null
   const [previewingVoiceId, setPreviewingVoiceId] = useState(null);
+  const [loadingPreviewVoiceId, setLoadingPreviewVoiceId] = useState(null);
+  const [previewEmotionLabel, setPreviewEmotionLabel] = useState("");
   const [voicePreviewNotice, setVoicePreviewNotice] = useState("");
   const previewAudioRef = useRef(null);
+  const voicePreviewAudioRef = useRef(null);
+  const previewBlobCacheRef = useRef(new Map());
   const isMountedRef = useRef(true);
 
   // Upload state
@@ -107,6 +110,8 @@ export default function LetterAudioManager({
       setLoading(false);
     });
 
+    const previewBlobCache = previewBlobCacheRef.current;
+
     return () => {
       isMounted = false;
       isMountedRef.current = false;
@@ -117,6 +122,14 @@ export default function LetterAudioManager({
         previewAudioRef.current.pause();
         previewAudioRef.current.src = "";
       }
+      if (voicePreviewAudioRef.current) {
+        voicePreviewAudioRef.current.pause();
+        voicePreviewAudioRef.current.src = "";
+      }
+      previewBlobCache.forEach((entry) => {
+        if (entry?.blobUrl) URL.revokeObjectURL(entry.blobUrl);
+      });
+      previewBlobCache.clear();
     };
   }, [slug, editToken]);
 
@@ -136,11 +149,16 @@ export default function LetterAudioManager({
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    if (voicePreviewAudioRef.current) {
+      voicePreviewAudioRef.current.pause();
+      voicePreviewAudioRef.current.currentTime = 0;
+    }
     setPreviewingVoiceId(null);
+    setLoadingPreviewVoiceId(null);
   };
 
-  // Preview how a specific narration voice sounds when selecting it
-  const handlePreviewVoice = (voice, e) => {
+  // Preview how a specific expressive neural voice sounds (emojis stripped & tone analyzed server-side)
+  const handlePreviewVoice = async (voice, e) => {
     if (e) e.stopPropagation();
     setVoicePreviewNotice("");
 
@@ -158,54 +176,57 @@ export default function LetterAudioManager({
       return;
     }
 
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setVoicePreviewNotice(
-        "Voice preview isn't supported in this browser, though you can still choose a voice and synthesize."
-      );
-      return;
-    }
+    stopVoiceSamplePreview();
+
+    // Send raw letter excerpt (with emojis intact so backend analyzes their emotion without reading them aloud)
+    const rawSample = (personalMessage || "").trim().slice(0, 260);
+    const cacheKey = `${voice.voice_id}::${rawSample}`;
 
     try {
-      const synth = window.speechSynthesis;
-      synth.cancel();
-
-      const profile = getVoicePreviewProfile(voice);
-      const sampleText = buildVoicePreviewText(personalMessage);
-      const utterance = new SpeechSynthesisUtterance(sampleText);
-      utterance.rate = profile.rate;
-      utterance.pitch = profile.pitch;
-      utterance.lang = voice.language_code || "en-US";
-
-      const browserVoices = synth.getVoices ? synth.getVoices() : [];
-      const matchedVoice = selectMatchingSpeechVoice(browserVoices, voice);
-      if (matchedVoice) {
-        utterance.voice = matchedVoice;
+      let cached = previewBlobCacheRef.current.get(cacheKey);
+      if (!cached) {
+        setLoadingPreviewVoiceId(voice.voice_id);
+        cached = await universeApi.previewAIVoice({
+          voiceId: voice.voice_id,
+          text: rawSample || undefined,
+        });
+        if (!isMountedRef.current) {
+          URL.revokeObjectURL(cached.blobUrl);
+          return;
+        }
+        previewBlobCacheRef.current.set(cacheKey, cached);
       }
 
-      utterance.onstart = () => {
-        if (isMountedRef.current) {
-          setPreviewingVoiceId(voice.voice_id);
-        }
-      };
-      utterance.onend = () => {
-        if (isMountedRef.current) {
-          setPreviewingVoiceId(null);
-        }
-      };
-      utterance.onerror = () => {
-        if (isMountedRef.current) {
-          setPreviewingVoiceId(null);
-          setVoicePreviewNotice(
-            "Voice preview was interrupted or blocked by browser audio settings."
-          );
-        }
-      };
+      if (!voicePreviewAudioRef.current) {
+        const audio = new Audio();
+        audio.onended = () => {
+          if (isMountedRef.current) setPreviewingVoiceId(null);
+        };
+        audio.onerror = () => {
+          if (isMountedRef.current) {
+            setPreviewingVoiceId(null);
+            setLoadingPreviewVoiceId(null);
+            setVoicePreviewNotice("Neural voice preview failed to play. Please try again.");
+          }
+        };
+        voicePreviewAudioRef.current = audio;
+      }
 
-      setPreviewingVoiceId(voice.voice_id);
-      synth.speak(utterance);
+      setPreviewEmotionLabel(cached.emotionLabel || "");
+      setLoadingPreviewVoiceId(null);
+      voicePreviewAudioRef.current.src = cached.blobUrl;
+      await voicePreviewAudioRef.current.play();
+      if (isMountedRef.current) {
+        setPreviewingVoiceId(voice.voice_id);
+      }
     } catch {
-      setPreviewingVoiceId(null);
-      setVoicePreviewNotice("Voice preview could not start in this browser.");
+      if (isMountedRef.current) {
+        setLoadingPreviewVoiceId(null);
+        setPreviewingVoiceId(null);
+        setVoicePreviewNotice(
+          "Could not stream the expressive neural preview right now. Please try again in a moment."
+        );
+      }
     }
   };
 
@@ -405,7 +426,7 @@ export default function LetterAudioManager({
     try {
       const res = await universeApi.generateAINarration(
         slug,
-        { voiceId: selectedVoiceId, provider: "google" },
+        { voiceId: selectedVoiceId, provider: "edge-tts" },
         editToken
       );
       setLetterAudio(res);
@@ -717,6 +738,7 @@ export default function LetterAudioManager({
             {voices.map((v) => {
               const isSelected = selectedVoiceId === v.voice_id;
               const isPreviewing = previewingVoiceId === v.voice_id;
+              const isLoadingPrev = loadingPreviewVoiceId === v.voice_id;
               const displayName = v.display_name || v.name;
 
               return (
@@ -762,14 +784,20 @@ export default function LetterAudioManager({
                     <button
                       type="button"
                       onClick={(e) => handlePreviewVoice(v, e)}
+                      disabled={isLoadingPrev}
                       aria-label={isPreviewing ? `Stop preview of ${displayName}` : `Preview ${displayName} voice`}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400 ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-purple-400 ${
                         isPreviewing
                           ? "bg-purple-700 text-white shadow-sm"
                           : "bg-purple-100/90 hover:bg-purple-200 text-purple-800"
                       }`}
                     >
-                      {isPreviewing ? (
+                      {isLoadingPrev ? (
+                        <>
+                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                          <span>Loading</span>
+                        </>
+                      ) : isPreviewing ? (
                         <>
                           <Square className="w-2.5 h-2.5 fill-white" />
                           <span>Stop</span>
@@ -786,8 +814,13 @@ export default function LetterAudioManager({
               );
             })}
           </div>
-          <p className="text-[11px] text-gray-400">
-            Previews use your browser&apos;s speech engine with matched tone &amp; pace for each voice style.
+          <p className="text-[11px] text-gray-500">
+            Powered by expressive multilingual neural voices — emojis and stickers are <strong className="font-semibold text-purple-700">never read aloud</strong>, only analyzed for emotional tone and pacing.
+            {previewEmotionLabel && (
+              <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-semibold">
+                Detected tone: {previewEmotionLabel}
+              </span>
+            )}
           </p>
           {voicePreviewNotice && (
             <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" role="status">
@@ -814,7 +847,9 @@ export default function LetterAudioManager({
                 </p>
                 <p className="text-[11px] text-gray-500">
                   Voice: {letterAudio.ai_narration.voice_id} • Duration: ~{formatSeconds(letterAudio.ai_narration.duration_seconds)}
-                  {isBrowserTtsUrl(letterAudio.ai_narration.url) ? " • Browser-voiced preview" : ""}
+                  {isBrowserTtsUrl(letterAudio.ai_narration.url)
+                    ? " • Click Regenerate for expressive neural audio"
+                    : " • Expressive neural voice (emojis interpreted)"}
                 </p>
               </div>
             </div>

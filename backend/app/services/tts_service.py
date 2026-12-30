@@ -1,104 +1,322 @@
 import hashlib
+import io
 import logging
+import os
+import tempfile
 import uuid
-from typing import Dict, Any, List, Optional
+from collections import OrderedDict
+from typing import Any, Dict, List, Optional, Tuple
+
+import cloudinary
 import cloudinary.uploader
 from app.config import settings
+from app.services.narration_script import (
+    get_emotion_prosody,
+    segment_letter_script,
+    strip_emojis_and_stickers,
+)
 
 logger = logging.getLogger("uvicorn.error")
 
-# Curated catalog of high-fidelity, warm, celestial voices
-CURATED_AI_VOICES = [
+# Curated catalog mapped to Microsoft's most natural, caring, expressive
+# multilingual neural voices (free via edge-tts, zero API key required).
+CURATED_AI_VOICES: List[Dict[str, Any]] = [
     {
         "voice_id": "en-US-Neural2-F",
         "display_name": "Serene Starlight",
         "language_code": "en-US",
         "gender": "Female",
-        "description": "Warm, delicate, and intimate tone perfect for heartfelt letters.",
+        "description": "Warm, caring, and genuinely expressive — perfect for heartfelt birthday letters.",
         "preview_audio_url": None,
+        "edge_voice": "en-US-AvaMultilingualNeural",
+        "base_rate_pct": -2,
+        "base_pitch_hz": 0,
     },
     {
         "voice_id": "en-US-Neural2-D",
         "display_name": "Cosmic Calm",
         "language_code": "en-US",
         "gender": "Male",
-        "description": "Gentle, resonant, and reassuring narration with steady warmth.",
+        "description": "Warm, authentic, and deeply reassuring narration with natural pacing.",
         "preview_audio_url": None,
+        "edge_voice": "en-US-AndrewMultilingualNeural",
+        "base_rate_pct": -2,
+        "base_pitch_hz": 0,
     },
     {
         "voice_id": "en-US-Journey-F",
         "display_name": "Poetic Breeze",
         "language_code": "en-US",
         "gender": "Female",
-        "description": "Expressive, poetic storytelling voice with natural emotional cadence.",
+        "description": "Gentle, cheerful, conversational voice with lifelike emotional flow.",
         "preview_audio_url": None,
+        "edge_voice": "en-US-EmmaMultilingualNeural",
+        "base_rate_pct": -3,
+        "base_pitch_hz": 1,
     },
     {
         "voice_id": "en-US-Journey-D",
         "display_name": "Celestial Deep",
         "language_code": "en-US",
         "gender": "Male",
-        "description": "Deep, affectionate, and cinematic tone with rich timbre.",
+        "description": "Sincere, approachable, and intimate tone with natural warmth.",
         "preview_audio_url": None,
+        "edge_voice": "en-US-BrianMultilingualNeural",
+        "base_rate_pct": -4,
+        "base_pitch_hz": -1,
     },
 ]
 
+_VOICE_MAP: Dict[str, Dict[str, Any]] = {v["voice_id"]: v for v in CURATED_AI_VOICES}
+
+# Small bounded in-memory cache for preview MP3s (avoids regenerating identical clips)
+_PREVIEW_CACHE: "OrderedDict[str, Tuple[bytes, str, str]]" = OrderedDict()
+_PREVIEW_CACHE_MAX = 32
+
+DEFAULT_PREVIEW_SAMPLE = (
+    "Happy Birthday! Every day with you feels like a little universe filled with "
+    "warmth, laughter, and quiet magic. Wishing you the brightest year ahead."
+)
+
 
 def get_curated_ai_voices() -> List[Dict[str, Any]]:
-    """Return catalog of available AI narration voices."""
-    return CURATED_AI_VOICES
+    """Return public catalog of available AI narration voices."""
+    return [
+        {
+            "voice_id": v["voice_id"],
+            "display_name": v["display_name"],
+            "language_code": v["language_code"],
+            "gender": v["gender"],
+            "description": v["description"],
+            "preview_audio_url": f"/api/v1/letter-audio/voices/{v['voice_id']}/preview",
+        }
+        for v in CURATED_AI_VOICES
+    ]
+
+
+def get_voice_config(voice_id: str) -> Dict[str, Any]:
+    """Resolve curated voice_id to its neural voice configuration."""
+    return _VOICE_MAP.get(voice_id, CURATED_AI_VOICES[0])
 
 
 def compute_narration_hash(text: str, voice_id: str) -> str:
     """Compute deterministic SHA-256 hash of personal letter text and voice configuration."""
-    normalized = f"{voice_id.strip()}::{text.strip()}"
+    normalized = f"edge-v2::{voice_id.strip()}::{(text or '').strip()}"
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+async def _synthesize_segment_mp3(
+    text: str,
+    edge_voice: str,
+    rate: str,
+    pitch: str,
+    volume: str,
+) -> bytes:
+    """Synthesize a single clean spoken segment to MP3 bytes via edge-tts."""
+    import edge_tts
+
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=edge_voice,
+        rate=rate,
+        pitch=pitch,
+        volume=volume,
+    )
+    buf = io.BytesIO()
+    async for chunk in communicate.stream():
+        if chunk.get("type") == "audio":
+            data = chunk.get("data")
+            if data:
+                buf.write(data)
+    return buf.getvalue()
+
+
+async def _synthesize_script_to_mp3(
+    raw_text: str,
+    voice_id: str,
+    recipient_name: Optional[str] = None,
+    sender_name: Optional[str] = None,
+) -> Tuple[bytes, Dict[str, Any]]:
+    """Strip emojis, analyze emotion per paragraph, and produce one seamless MP3."""
+    voice_cfg = get_voice_config(voice_id)
+    script = segment_letter_script(
+        raw_text=raw_text,
+        recipient_name=recipient_name,
+        sender_name=sender_name,
+    )
+
+    if not script["segments"]:
+        # Fallback if the input contained only emojis/stickers
+        fallback_line = (
+            f"Sending you so much love and warmest birthday wishes, "
+            f"{strip_emojis_and_stickers(recipient_name or '') or 'dear friend'}."
+        )
+        script["segments"] = [
+            {"spoken_text": fallback_line, "emotion": script["overall_emotion"]}
+        ]
+        script["spoken_text"] = fallback_line
+
+    audio_parts: List[bytes] = []
+    for seg in script["segments"]:
+        prosody = get_emotion_prosody(
+            emotion=seg["emotion"],
+            base_rate_pct=voice_cfg["base_rate_pct"],
+            base_pitch_hz=voice_cfg["base_pitch_hz"],
+        )
+        mp3_bytes = await _synthesize_segment_mp3(
+            text=seg["spoken_text"],
+            edge_voice=voice_cfg["edge_voice"],
+            rate=prosody["rate"],
+            pitch=prosody["pitch"],
+            volume=prosody["volume"],
+        )
+        if mp3_bytes:
+            audio_parts.append(mp3_bytes)
+
+    combined = b"".join(audio_parts)
+    if not combined:
+        raise RuntimeError("Neural TTS returned empty audio stream.")
+
+    return combined, script
+
+
+async def synthesize_preview_mp3(
+    voice_id: str,
+    text: Optional[str] = None,
+) -> Tuple[bytes, str, str]:
+    """Generate (and cache) an expressive neural MP3 voice preview.
+
+    Returns (mp3_bytes, overall_emotion, emotion_label).
+    """
+    raw_sample = (text or "").strip()[:300] or DEFAULT_PREVIEW_SAMPLE
+    cache_key = hashlib.sha256(f"prev-v2::{voice_id}::{raw_sample}".encode("utf-8")).hexdigest()
+
+    if cache_key in _PREVIEW_CACHE:
+        _PREVIEW_CACHE.move_to_end(cache_key)
+        return _PREVIEW_CACHE[cache_key]
+
+    mp3_bytes, script = await _synthesize_script_to_mp3(raw_sample, voice_id=voice_id)
+    result = (mp3_bytes, script["overall_emotion"], script["emotion_label"])
+
+    _PREVIEW_CACHE[cache_key] = result
+    while len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX:
+        _PREVIEW_CACHE.popitem(last=False)
+
+    return result
+
+
+def _configure_cloudinary() -> bool:
+    if not (
+        settings.CLOUDINARY_CLOUD_NAME
+        and settings.CLOUDINARY_API_KEY
+        and settings.CLOUDINARY_API_SECRET
+    ):
+        return False
+    cloudinary.config(
+        cloud_name=settings.CLOUDINARY_CLOUD_NAME,
+        api_key=settings.CLOUDINARY_API_KEY,
+        api_secret=settings.CLOUDINARY_API_SECRET,
+        secure=True,
+    )
+    return True
+
+
+def _upload_mp3_to_cloudinary(mp3_bytes: bytes, public_id: str) -> Dict[str, Any]:
+    """Upload synthesized neural MP3 bytes to Cloudinary under the universe folder."""
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+            tmp.write(mp3_bytes)
+            tmp_path = tmp.name
+
+        res = cloudinary.uploader.upload(
+            tmp_path,
+            public_id=public_id,
+            resource_type="video",
+            overwrite=True,
+            format="mp3",
+        )
+        return res
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 async def synthesize_letter_narration(
     text: str,
     voice_id: str,
     universe_id: uuid.UUID,
-    provider: str = "google",
+    provider: str = "edge-tts",
+    recipient_name: Optional[str] = None,
+    sender_name: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Synthesize AI narration from letter text with server-side caching.
+    """Synthesize real emotional neural narration MP3 with emojis stripped & interpreted.
 
-    Enforces:
-    - Text length limits (max 5,000 characters).
-    - Provider credential verification (server-side only).
-    - Graceful fallback when credentials are unconfigured (no crash, mock speech for development).
-    - Caches output in Cloudinary under universes/{universe_id}/letter_audio/ai_narration.
+    - Analyzes emotional tone from emojis & wording per paragraph.
+    - Strips every emoji/sticker so the voice never reads symbol names aloud.
+    - Uploads the generated MP3 to Cloudinary under the universe's isolated letter_audio folder.
     """
-    cleaned_text = (text or "").strip()
-    if not cleaned_text:
+    cleaned_raw = (text or "").strip()
+    if not cleaned_raw:
         raise ValueError("Personal letter text cannot be empty for narration generation.")
 
-    if len(cleaned_text) > 5000:
+    if len(cleaned_raw) > 5000:
         raise ValueError("Letter message exceeds 5,000 character limit for AI narration.")
 
-    text_hash = compute_narration_hash(cleaned_text, voice_id)
-
-    # Estimate audio duration (standard reading pace: ~150 words per minute ~ 2.5 words/sec)
-    words_count = len(cleaned_text.split())
-    estimated_duration = max(2.0, round(words_count / 2.5, 1))
-
-    # Real Provider Integration check:
-    # Under Phase 5.5 rules: "Do not create paid subscriptions, activate paid billing,
-    # or make billable provider calls without explicit owner approval."
-    # Until a paid cloud TTS provider is configured, emit a deterministic browser-tts://
-    # descriptor so the frontend speaks the full letter with matched browser voice/tone
-    # and zero broken 404 audio URLs.
+    text_hash = compute_narration_hash(cleaned_raw, voice_id)
     prefix = getattr(settings, "media_folder_prefix", "")
     prefix_str = prefix if isinstance(prefix, str) else ""
     folder = f"{prefix_str}universes/{str(universe_id)}/letter_audio"
     public_id = f"{folder}/ai_narration_{text_hash[:12]}"
-    delivery_url = f"browser-tts://{voice_id}/{text_hash[:12]}"
+
+    # Estimate spoken duration conservatively before checking actual uploaded duration
+    spoken_preview = strip_emojis_and_stickers(cleaned_raw)
+    words_count = max(1, len(spoken_preview.split()))
+    estimated_duration = max(2.0, round(words_count / 2.25, 1))
+
+    try:
+        mp3_bytes, script = await _synthesize_script_to_mp3(
+            raw_text=cleaned_raw,
+            voice_id=voice_id,
+            recipient_name=recipient_name,
+            sender_name=sender_name,
+        )
+        words_count = max(1, len(script["spoken_text"].split()))
+        estimated_duration = max(2.0, round(words_count / 2.25, 1))
+
+        if _configure_cloudinary():
+            upload_res = _upload_mp3_to_cloudinary(mp3_bytes, public_id)
+            delivery_url = upload_res.get("secure_url") or upload_res.get("url")
+            actual_duration = upload_res.get("duration")
+            if actual_duration and float(actual_duration) > 0:
+                estimated_duration = round(float(actual_duration), 1)
+            if not delivery_url:
+                raise RuntimeError("Cloudinary upload succeeded without returning a URL.")
+        else:
+            # Offline/test environment without Cloudinary credentials
+            delivery_url = f"browser-tts://{voice_id}/{text_hash[:12]}"
+            logger.warning("Cloudinary not configured; returning browser-tts descriptor.")
+    except Exception as e:
+        logger.warning(f"Neural TTS synthesis/upload failed, falling back cleanly: {e}")
+        delivery_url = f"browser-tts://{voice_id}/{text_hash[:12]}"
+        return {
+            "ai_narration_url": delivery_url,
+            "ai_narration_public_id": public_id,
+            "ai_voice_id": voice_id,
+            "ai_voice_provider": "browser-tts",
+            "ai_narration_text_hash": text_hash,
+            "ai_duration_seconds": estimated_duration,
+            "is_ai_enabled": True,
+        }
 
     return {
         "ai_narration_url": delivery_url,
         "ai_narration_public_id": public_id,
         "ai_voice_id": voice_id,
-        "ai_voice_provider": "browser-tts",
+        "ai_voice_provider": "edge-tts",
         "ai_narration_text_hash": text_hash,
         "ai_duration_seconds": estimated_duration,
         "is_ai_enabled": True,

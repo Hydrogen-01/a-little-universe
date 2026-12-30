@@ -1,6 +1,6 @@
 import logging
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Path, Header, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Header, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -23,6 +23,7 @@ from app.schemas.letter_audio import (
     VoiceoverSignatureResponse,
     VoiceoverVerifyRequest,
     AINarrationGenerateRequest,
+    VoicePreviewRequest,
     AIVoiceCatalogResponse,
     AIVoiceItem,
     LetterAudioPreferencesUpdate,
@@ -36,6 +37,7 @@ from app.services.tts_service import (
     get_curated_ai_voices,
     compute_narration_hash,
     synthesize_letter_narration,
+    synthesize_preview_mp3,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -77,6 +79,61 @@ async def list_ai_voices():
     """Retrieve curated list of available AI narration voices."""
     voices = [AIVoiceItem(**v) for v in get_curated_ai_voices()]
     return AIVoiceCatalogResponse(voices=voices)
+
+
+@router.get("/letter-audio/voices/{voice_id}/preview")
+async def preview_ai_voice_get(
+    voice_id: str = Path(..., min_length=3, max_length=100),
+    text: Optional[str] = Query(None, max_length=300),
+):
+    """Stream an expressive neural MP3 preview for a curated narration voice."""
+    try:
+        mp3_bytes, emotion, emotion_label = await synthesize_preview_mp3(
+            voice_id=voice_id,
+            text=text,
+        )
+    except Exception as e:
+        logger.error(f"Voice preview synthesis failed for '{voice_id}': {e}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Voice preview could not be generated right now. Please try again.",
+        )
+
+    return Response(
+        content=mp3_bytes,
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Emotion-Tone": emotion,
+            "X-Emotion-Label": emotion_label,
+        },
+    )
+
+
+@router.post("/letter-audio/voices/preview")
+async def preview_ai_voice_post(req: VoicePreviewRequest):
+    """Generate an expressive neural MP3 preview (POST allows previewing a custom letter excerpt)."""
+    try:
+        mp3_bytes, emotion, emotion_label = await synthesize_preview_mp3(
+            voice_id=req.voice_id,
+            text=req.text,
+        )
+    except Exception as e:
+        logger.error(f"Voice preview synthesis failed for '{req.voice_id}': {e}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Voice preview could not be generated right now. Please try again.",
+        )
+
+    return Response(
+        content=mp3_bytes,
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Emotion-Tone": emotion,
+            "X-Emotion-Label": emotion_label,
+        },
+    )
 
 
 @router.get("/universes/{slug}/letter-audio", response_model=LetterAudioPublicResponse)
@@ -315,6 +372,7 @@ async def generate_ai_narration(
 
     if (
         record.ai_narration_url
+        and not record.ai_narration_url.startswith("browser-tts://")
         and record.ai_narration_text_hash == expected_hash
         and record.ai_voice_id == voice_id
     ):
@@ -326,7 +384,9 @@ async def generate_ai_narration(
                 universe.personal_message,
                 voice_id=voice_id,
                 universe_id=universe.id,
-                provider=req.provider or "google",
+                provider=req.provider or "edge-tts",
+                recipient_name=universe.recipient_name,
+                sender_name=universe.sender_name,
             )
             record = await update_ai_narration_metadata(db, record, ai_data)
         except ValueError as e:

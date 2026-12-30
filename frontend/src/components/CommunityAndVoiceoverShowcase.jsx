@@ -5,6 +5,7 @@ import {
   Mic,
   Play,
   Square,
+  Loader2,
   MessageSquareHeart,
   Sparkles,
   Heart,
@@ -14,6 +15,7 @@ import {
   ShieldCheck,
   Send,
 } from "lucide-react";
+import universeApi from "../api/universeApi";
 
 const SAMPLE_VOICEOVER_TEXT =
   "Happy Birthday! Every day with you feels like a little universe filled with warmth, laughter, and starlight. Here is to all our memories behind us and every magical moment still waiting ahead.";
@@ -44,54 +46,84 @@ const SAMPLE_WISHES = [
 export default function CommunityAndVoiceoverShowcase() {
   const navigate = useNavigate();
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [detectedTone, setDetectedTone] = useState("");
   const [speechNotice, setSpeechNotice] = useState("");
+  const audioRef = useRef(null);
+  const cachedBlobUrlRef = useRef(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = "";
+      }
+      if (cachedBlobUrlRef.current) {
+        URL.revokeObjectURL(cachedBlobUrlRef.current);
+        cachedBlobUrlRef.current = null;
       }
     };
   }, []);
 
-  const handleToggleSampleVoiceover = () => {
+  const handleToggleSampleVoiceover = async () => {
     setSpeechNotice("");
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setSpeechNotice("Voice preview isn't supported in this browser, but uploaded MP3/M4A/WAV voiceovers play everywhere.");
-      return;
-    }
 
-    const synth = window.speechSynthesis;
     if (isSpeaking) {
-      synth.cancel();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      }
       setIsSpeaking(false);
       return;
     }
 
     try {
-      synth.cancel();
-      const utterance = new SpeechSynthesisUtterance(SAMPLE_VOICEOVER_TEXT);
-      utterance.rate = 0.96;
-      utterance.pitch = 1.02;
-      utterance.onstart = () => {
-        if (isMountedRef.current) setIsSpeaking(true);
-      };
-      utterance.onend = () => {
-        if (isMountedRef.current) setIsSpeaking(false);
-      };
-      utterance.onerror = () => {
-        if (isMountedRef.current) {
-          setIsSpeaking(false);
-          setSpeechNotice("Audio preview was blocked or interrupted. You can still upload your own voiceover inside Studio.");
+      let url = cachedBlobUrlRef.current;
+      if (!url) {
+        setIsLoadingAudio(true);
+        const preview = await universeApi.previewAIVoice({
+          voiceId: "en-US-Neural2-F",
+          text: SAMPLE_VOICEOVER_TEXT,
+        });
+        if (!isMountedRef.current) {
+          URL.revokeObjectURL(preview.blobUrl);
+          return;
         }
-      };
-      synth.speak(utterance);
+        cachedBlobUrlRef.current = preview.blobUrl;
+        url = preview.blobUrl;
+        setDetectedTone(preview.emotionLabel);
+      }
+
+      if (!audioRef.current) {
+        const audio = new Audio();
+        audio.onended = () => {
+          if (isMountedRef.current) setIsSpeaking(false);
+        };
+        audio.onerror = () => {
+          if (isMountedRef.current) {
+            setIsSpeaking(false);
+            setIsLoadingAudio(false);
+            setSpeechNotice("Audio preview failed to play. Please try again.");
+          }
+        };
+        audioRef.current = audio;
+      }
+
+      audioRef.current.src = url;
+      await audioRef.current.play();
+      if (isMountedRef.current) {
+        setIsLoadingAudio(false);
+        setIsSpeaking(true);
+      }
     } catch {
-      setIsSpeaking(false);
-      setSpeechNotice("Voice preview could not start in this browser.");
+      if (isMountedRef.current) {
+        setIsLoadingAudio(false);
+        setIsSpeaking(false);
+        setSpeechNotice("Voice preview could not load right now. Make sure the backend is running.");
+      }
     }
   };
 
@@ -155,7 +187,11 @@ export default function CommunityAndVoiceoverShowcase() {
                         Spoken Birthday Letter Preview
                       </p>
                       <p className="text-[11px] text-pink-600/80 font-medium">
-                        {isSpeaking ? "Playing sample narration..." : "Click to hear a live browser preview"}
+                        {isLoadingAudio
+                          ? "Preparing expressive neural voice..."
+                          : isSpeaking
+                            ? `Playing${detectedTone ? ` • ${detectedTone}` : "..."}`
+                            : "Expressive neural voice • Emojis interpreted, not spoken"}
                       </p>
                     </div>
                   </div>
@@ -163,10 +199,16 @@ export default function CommunityAndVoiceoverShowcase() {
                   <button
                     type="button"
                     onClick={handleToggleSampleVoiceover}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
+                    disabled={isLoadingAudio}
+                    className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-pink-600 hover:bg-pink-700 disabled:opacity-70 text-white shadow-sm transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
                     aria-label={isSpeaking ? "Stop sample letter voiceover" : "Play sample letter voiceover"}
                   >
-                    {isSpeaking ? (
+                    {isLoadingAudio ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Loading</span>
+                      </>
+                    ) : isSpeaking ? (
                       <>
                         <Square className="w-3 h-3 fill-white" />
                         <span>Stop</span>

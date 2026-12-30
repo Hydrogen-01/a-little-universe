@@ -49,7 +49,13 @@ class VoiceoverVerifyRequest(BaseModel):
 class AINarrationGenerateRequest(BaseModel):
     """Request to generate an AI narration for the personal letter."""
     voice_id: Optional[str] = Field("en-US-Neural2-F", max_length=100)
-    provider: Optional[str] = Field("google", max_length=50)
+    provider: Optional[str] = Field("edge-tts", max_length=50)
+
+
+class VoicePreviewRequest(BaseModel):
+    """Request to generate a short expressive preview MP3 for a voice."""
+    voice_id: str = Field(..., max_length=100)
+    text: Optional[str] = Field(None, max_length=300)
 
 
 class AIVoiceItem(BaseModel):

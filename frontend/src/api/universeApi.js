@@ -723,9 +723,33 @@ export const universeApi = {
   },
 
   /**
+   * Generate or retrieve cached expressive neural MP3 preview for a curated voice.
+   * Emojis and stickers are stripped server-side and analyzed for emotional tone.
+   */
+  async previewAIVoice({ voiceId, text } = {}) {
+    try {
+      const response = await apiClient.post(
+        "/api/v1/letter-audio/voices/preview",
+        {
+          voice_id: voiceId || "en-US-Neural2-F",
+          ...(text ? { text: String(text).slice(0, 300) } : {}),
+        },
+        { responseType: "blob" }
+      );
+      const blob = response.data instanceof Blob ? response.data : new Blob([response.data], { type: "audio/mpeg" });
+      const blobUrl = URL.createObjectURL(blob);
+      const emotion = response.headers?.["x-emotion-tone"] || "warm";
+      const emotionLabel = response.headers?.["x-emotion-label"] || "Warm & Heartfelt";
+      return { blobUrl, emotion, emotionLabel };
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to generate voice preview"), { cause: err });
+    }
+  },
+
+  /**
    * Generate or retrieve cached AI narration for the letter.
    */
-  async generateAINarration(slug, { voiceId, provider = "google" }, editToken) {
+  async generateAINarration(slug, { voiceId, provider = "edge-tts" }, editToken) {
     try {
       const response = await apiClient.post(
         `/api/v1/universes/${slug}/letter-audio/ai/generate`,
