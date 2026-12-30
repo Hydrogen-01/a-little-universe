@@ -5,6 +5,7 @@ import {
   Upload,
   Play,
   Pause,
+  Square,
   Trash2,
   RotateCcw,
   AlertCircle,
@@ -16,6 +17,11 @@ import {
   Volume2,
 } from "lucide-react";
 import universeApi from "../api/universeApi";
+import {
+  getVoicePreviewProfile,
+  buildVoicePreviewText,
+  selectMatchingSpeechVoice,
+} from "../utils/voicePreview";
 
 function formatSeconds(secs) {
   if (!secs || isNaN(secs)) return "0:00";
@@ -45,7 +51,10 @@ export default function LetterAudioManager({
 
   // Inline Audio Audition Player State
   const [playingChannel, setPlayingChannel] = useState(null); // 'voiceover' | 'ai' | null
+  const [previewingVoiceId, setPreviewingVoiceId] = useState(null);
+  const [voicePreviewNotice, setVoicePreviewNotice] = useState("");
   const previewAudioRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   // Upload state
   const [isUploading, setIsUploading] = useState(false);
@@ -98,6 +107,10 @@ export default function LetterAudioManager({
 
     return () => {
       isMounted = false;
+      isMountedRef.current = false;
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
         previewAudioRef.current.src = "";
@@ -117,8 +130,86 @@ export default function LetterAudioManager({
   };
 
   // Handle Audition Play/Pause
+  const stopVoiceSamplePreview = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setPreviewingVoiceId(null);
+  };
+
+  // Preview how a specific narration voice sounds when selecting it
+  const handlePreviewVoice = (voice, e) => {
+    if (e) e.stopPropagation();
+    setVoicePreviewNotice("");
+
+    // Select the voice card immediately
+    setSelectedVoiceId(voice.voice_id);
+
+    // Stop any uploaded audio audition to prevent overlapping playback
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+    }
+    setPlayingChannel(null);
+
+    if (previewingVoiceId === voice.voice_id) {
+      stopVoiceSamplePreview();
+      return;
+    }
+
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setVoicePreviewNotice(
+        "Voice preview isn't supported in this browser, though you can still choose a voice and synthesize."
+      );
+      return;
+    }
+
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+
+      const profile = getVoicePreviewProfile(voice);
+      const sampleText = buildVoicePreviewText(personalMessage);
+      const utterance = new SpeechSynthesisUtterance(sampleText);
+      utterance.rate = profile.rate;
+      utterance.pitch = profile.pitch;
+      utterance.lang = voice.language_code || "en-US";
+
+      const browserVoices = synth.getVoices ? synth.getVoices() : [];
+      const matchedVoice = selectMatchingSpeechVoice(browserVoices, voice);
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
+
+      utterance.onstart = () => {
+        if (isMountedRef.current) {
+          setPreviewingVoiceId(voice.voice_id);
+        }
+      };
+      utterance.onend = () => {
+        if (isMountedRef.current) {
+          setPreviewingVoiceId(null);
+        }
+      };
+      utterance.onerror = () => {
+        if (isMountedRef.current) {
+          setPreviewingVoiceId(null);
+          setVoicePreviewNotice(
+            "Voice preview was interrupted or blocked by browser audio settings."
+          );
+        }
+      };
+
+      setPreviewingVoiceId(voice.voice_id);
+      synth.speak(utterance);
+    } catch {
+      setPreviewingVoiceId(null);
+      setVoicePreviewNotice("Voice preview could not start in this browser.");
+    }
+  };
+
   const togglePlay = (channel, url) => {
     if (!url) return;
+    stopVoiceSamplePreview();
 
     if (playingChannel === channel) {
       if (previewAudioRef.current) {
@@ -539,30 +630,95 @@ export default function LetterAudioManager({
         )}
 
         <div className="space-y-3">
-          <label className="text-xs font-semibold text-gray-700 block">
-            Select Narration Voice
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {voices.map((v) => (
-              <div
-                key={v.voice_id}
-                onClick={() => setSelectedVoiceId(v.voice_id)}
-                className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                  selectedVoiceId === v.voice_id
-                    ? "bg-purple-50/80 border-purple-400 ring-2 ring-purple-200"
-                    : "bg-white border-gray-200 hover:bg-gray-50"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-900">{v.display_name || v.name}</span>
-                  <span className="text-[10px] uppercase font-bold text-gray-500 tracking-wider">
-                    {v.gender} • {v.language_code || v.accent}
-                  </span>
-                </div>
-                <p className="text-[11px] text-gray-500 mt-1">{v.description}</p>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-gray-700 block">
+              Select Narration Voice
+            </label>
+            <span className="text-[11px] text-purple-600/80 font-medium">
+              Tap Preview on any voice to hear how it sounds
+            </span>
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {voices.map((v) => {
+              const isSelected = selectedVoiceId === v.voice_id;
+              const isPreviewing = previewingVoiceId === v.voice_id;
+              const displayName = v.display_name || v.name;
+
+              return (
+                <div
+                  key={v.voice_id}
+                  onClick={() => setSelectedVoiceId(v.voice_id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedVoiceId(v.voice_id);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
+                  className={`p-3.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between gap-2.5 focus:outline-none focus:ring-2 focus:ring-purple-300 ${
+                    isSelected
+                      ? "bg-purple-50/80 border-purple-400 ring-2 ring-purple-200"
+                      : "bg-white border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-gray-900 flex items-center gap-1.5">
+                        {isSelected && <Check className="w-3.5 h-3.5 text-purple-600 shrink-0" />}
+                        <span>{displayName}</span>
+                      </span>
+                      <span className="text-[10px] uppercase font-bold text-gray-500 tracking-wider shrink-0">
+                        {v.gender} • {v.language_code || v.accent}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">{v.description}</p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-purple-100/70">
+                    <span className="text-[10px] text-gray-400 font-medium">
+                      {isPreviewing
+                        ? "Playing sample…"
+                        : personalMessage?.trim()
+                          ? "Previews your letter"
+                          : "Plays sample line"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => handlePreviewVoice(v, e)}
+                      aria-label={isPreviewing ? `Stop preview of ${displayName}` : `Preview ${displayName} voice`}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400 ${
+                        isPreviewing
+                          ? "bg-purple-700 text-white shadow-sm"
+                          : "bg-purple-100/90 hover:bg-purple-200 text-purple-800"
+                      }`}
+                    >
+                      {isPreviewing ? (
+                        <>
+                          <Square className="w-2.5 h-2.5 fill-white" />
+                          <span>Stop</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-2.5 h-2.5 fill-purple-800" />
+                          <span>Preview</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-gray-400">
+            Previews use your browser&apos;s speech engine with matched tone &amp; pace for each voice style.
+          </p>
+          {voicePreviewNotice && (
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" role="status">
+              {voicePreviewNotice}
+            </p>
+          )}
         </div>
 
         {hasAi ? (

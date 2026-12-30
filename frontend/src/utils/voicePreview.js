@@ -1,0 +1,119 @@
+/**
+ * Browser SpeechSynthesis voice-preview helpers for the Letter Audio Studio.
+ *
+ * Gives creators an instant, zero-cost preview of how each curated narration
+ * voice sounds using matched browser voices, tone (pitch), and cadence (rate).
+ */
+
+export const VOICE_PREVIEW_PROFILES = {
+  "en-US-Neural2-F": {
+    rate: 0.94,
+    pitch: 1.12,
+    preferredGender: "female",
+    preferredNames: ["samantha", "ava", "allison", "victoria", "karen", "moira", "zira", "google us english"],
+  },
+  "en-US-Neural2-D": {
+    rate: 0.96,
+    pitch: 0.9,
+    preferredGender: "male",
+    preferredNames: ["daniel", "alex", "tom", "david", "aaron", "arthur", "fred", "google uk english male"],
+  },
+  "en-US-Journey-F": {
+    rate: 0.89,
+    pitch: 1.18,
+    preferredGender: "female",
+    preferredNames: ["tessa", "fiona", "serena", "kate", "allison", "samantha", "google uk english female"],
+  },
+  "en-US-Journey-D": {
+    rate: 0.88,
+    pitch: 0.78,
+    preferredGender: "male",
+    preferredNames: ["rishi", "oliver", "nathan", "daniel", "alex", "david", "google uk english male"],
+  },
+};
+
+export const DEFAULT_PREVIEW_SAMPLE =
+  "Happy Birthday! Every day with you feels like a little universe filled with warmth, laughter, and starlight.";
+
+const FEMALE_HINTS = ["female", "samantha", "ava", "allison", "victoria", "karen", "moira", "tessa", "fiona", "serena", "kate", "zira", "susan", "veena", "lekha"];
+const MALE_HINTS = ["male", "daniel", "alex", "tom", "david", "aaron", "arthur", "rishi", "oliver", "nathan", "fred", "mark", "james", "richard"];
+
+/**
+ * Return tuned rate/pitch/matching profile for a curated voice ID.
+ */
+export function getVoicePreviewProfile(voice) {
+  const voiceId = typeof voice === "string" ? voice : voice?.voice_id;
+  if (voiceId && VOICE_PREVIEW_PROFILES[voiceId]) {
+    return VOICE_PREVIEW_PROFILES[voiceId];
+  }
+
+  const gender = (typeof voice === "object" && voice?.gender ? voice.gender : "").toLowerCase();
+  return {
+    rate: 0.95,
+    pitch: gender === "male" ? 0.9 : 1.08,
+    preferredGender: gender === "male" ? "male" : "female",
+    preferredNames: [],
+  };
+}
+
+/**
+ * Build a concise, heartfelt preview line (prefers the creator's own opening letter text).
+ */
+export function buildVoicePreviewText(personalMessage = "", maxLength = 150) {
+  const cleaned = (personalMessage || "").trim().replace(/\s+/g, " ");
+  if (!cleaned) return DEFAULT_PREVIEW_SAMPLE;
+
+  if (cleaned.length <= maxLength) return cleaned;
+
+  const sliced = cleaned.slice(0, maxLength).trimEnd();
+  const lastSentenceEnd = Math.max(
+    sliced.lastIndexOf("."),
+    sliced.lastIndexOf("!"),
+    sliced.lastIndexOf("?")
+  );
+  if (lastSentenceEnd > maxLength * 0.45) {
+    return sliced.slice(0, lastSentenceEnd + 1);
+  }
+
+  const lastSpace = sliced.lastIndexOf(" ");
+  return `${lastSpace > maxLength * 0.5 ? sliced.slice(0, lastSpace) : sliced}.`;
+}
+
+/**
+ * Select the closest matching browser SpeechSynthesisVoice for a curated profile.
+ * Returns null safely when no voices are available.
+ */
+export function selectMatchingSpeechVoice(availableVoices, voice) {
+  if (!Array.isArray(availableVoices) || availableVoices.length === 0) {
+    return null;
+  }
+
+  const profile = getVoicePreviewProfile(voice);
+  const targetLang = (typeof voice === "object" && voice?.language_code ? voice.language_code : "en-US").toLowerCase();
+  const targetLangPrefix = targetLang.split("-")[0];
+
+  const englishVoices = availableVoices.filter(
+    (v) => v?.lang && v.lang.toLowerCase().startsWith(targetLangPrefix)
+  );
+  const pool = englishVoices.length > 0 ? englishVoices : availableVoices;
+
+  // 1. Exact preferred name match (ordered by preference, avoiding reusing the same fallback voice)
+  for (const preferred of profile.preferredNames) {
+    const match = pool.find((v) => v?.name && v.name.toLowerCase().includes(preferred));
+    if (match) return match;
+  }
+
+  // 2. Gender hint match
+  const hints = profile.preferredGender === "male" ? MALE_HINTS : FEMALE_HINTS;
+  const genderMatch = pool.find((v) => {
+    const name = (v?.name || "").toLowerCase();
+    return hints.some((hint) => name.includes(hint));
+  });
+  if (genderMatch) return genderMatch;
+
+  // 3. Exact locale match
+  const localeMatch = pool.find((v) => v?.lang && v.lang.toLowerCase() === targetLang);
+  if (localeMatch) return localeMatch;
+
+  return pool[0];
+}

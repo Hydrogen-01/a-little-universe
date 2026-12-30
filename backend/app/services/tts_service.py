@@ -15,7 +15,7 @@ CURATED_AI_VOICES = [
         "language_code": "en-US",
         "gender": "Female",
         "description": "Warm, delicate, and intimate tone perfect for heartfelt letters.",
-        "preview_audio_url": "https://actions.google.com/sounds/v1/water/rain_heavy.ogg",
+        "preview_audio_url": None,
     },
     {
         "voice_id": "en-US-Neural2-D",
