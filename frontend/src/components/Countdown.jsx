@@ -6,6 +6,7 @@ import {
   formatCalendarDate,
 } from "../utils/countdownEngine";
 import BirthdayConfetti from "./BirthdayConfetti";
+import CountdownMessageForwarder from "./CountdownMessageForwarder";
 
 const THEME_STYLES = {
   "celestial-blush": {
@@ -85,9 +86,11 @@ export default function Countdown({
   targetDate,
   recipientTimezone = "Asia/Kolkata",
   recipientName = "My Love",
+  senderName = "",
   themeId = "celestial-blush",
   themeConfig,
   personalMessage,
+  shareUrl,
 }) {
   const [now, setNow] = useState(() => Date.now());
   const shouldReduceMotion = useReducedMotion();
@@ -205,6 +208,21 @@ export default function Countdown({
               Celebrating in {recipientTimezone} • {hoursLeft}h {minutesLeft}m remaining of today
             </span>
           </div>
+
+          {/* Zero-Cost 1-Click Message Forwarding Panel (shown automatically when countdown ends) */}
+          <CountdownMessageForwarder
+            recipientName={recipientName}
+            senderName={senderName}
+            personalMessage={personalMessage}
+            shareUrl={
+              shareUrl !== undefined
+                ? shareUrl
+                : typeof window !== "undefined"
+                  ? window.location.href
+                  : ""
+            }
+            themeId={activeThemeId}
+          />
         </motion.div>
       </section>
     );

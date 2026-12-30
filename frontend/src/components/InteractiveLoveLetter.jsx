@@ -85,6 +85,7 @@ export default function InteractiveLoveLetter({
   onClose,
   standalone = false,
   letterAudio = null,
+  demoVoiceover = false,
 }) {
   const prefersReducedMotion = useReducedMotion();
   const theme = getTheme(themeId);
@@ -120,6 +121,59 @@ export default function InteractiveLoveLetter({
   const [isNarrationLoading, setIsNarrationLoading] = useState(false);
   const narrationAudioRef = useRef(null);
   const isSeekingNarrationRef = useRef(false);
+
+  // Optional Browser SpeechSynthesis Preview State (used on homepage preview when demoVoiceover=true)
+  const [isDemoSpeaking, setIsDemoSpeaking] = useState(false);
+  const [demoSpeechNotice, setDemoSpeechNotice] = useState("");
+  const isDemoMountedRef = useRef(true);
+
+  const stopDemoVoiceover = useCallback(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (isDemoMountedRef.current) {
+      setIsDemoSpeaking(false);
+    }
+  }, []);
+
+  const toggleDemoVoiceover = useCallback(() => {
+    setDemoSpeechNotice("");
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setDemoSpeechNotice("Browser voice preview isn't supported here. Uploaded MP3/M4A/WAV voiceovers play everywhere.");
+      return;
+    }
+
+    const synth = window.speechSynthesis;
+    if (isDemoSpeaking) {
+      synth.cancel();
+      setIsDemoSpeaking(false);
+      return;
+    }
+
+    try {
+      synth.cancel();
+      const spokenText = `Dearest ${recipientName}. ${message || ""}${senderName ? ` With love, ${senderName}.` : ""}`.trim();
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      utterance.rate = 0.96;
+      utterance.pitch = 1.02;
+      utterance.onstart = () => {
+        if (isDemoMountedRef.current) setIsDemoSpeaking(true);
+      };
+      utterance.onend = () => {
+        if (isDemoMountedRef.current) setIsDemoSpeaking(false);
+      };
+      utterance.onerror = () => {
+        if (isDemoMountedRef.current) {
+          setIsDemoSpeaking(false);
+          setDemoSpeechNotice("Voice preview was interrupted or blocked by browser settings.");
+        }
+      };
+      synth.speak(utterance);
+    } catch {
+      setIsDemoSpeaking(false);
+      setDemoSpeechNotice("Voice preview could not start in this browser.");
+    }
+  }, [isDemoSpeaking, recipientName, message, senderName]);
 
   // Restore focus to original trigger element upon modal dismissal
   const restoreFocus = useCallback(() => {
@@ -205,7 +259,10 @@ export default function InteractiveLoveLetter({
 
   // Teardown narration on component unmount
   useEffect(() => {
+    isDemoMountedRef.current = true;
     return () => {
+      isDemoMountedRef.current = false;
+      stopDemoVoiceover();
       unifiedAudioController.stopNarration();
       if (narrationAudioRef.current) {
         unifiedAudioController.unregisterNarrationAudio(narrationAudioRef.current);
@@ -214,11 +271,12 @@ export default function InteractiveLoveLetter({
         narrationAudioRef.current = null;
       }
     };
-  }, []);
+  }, [stopDemoVoiceover]);
 
   // Reseal Letter to allow repeating the experience
   const handleReseal = useCallback(() => {
     if (isTransitioning) return;
+    stopDemoVoiceover();
     unifiedAudioController.stopNarration();
     if (narrationAudioRef.current) {
       narrationAudioRef.current.pause();
@@ -235,16 +293,17 @@ export default function InteractiveLoveLetter({
         });
       }
     }, 400);
-  }, [isTransitioning, standalone]);
+  }, [isTransitioning, standalone, stopDemoVoiceover]);
 
   const handleCloseLetter = useCallback(() => {
+    stopDemoVoiceover();
     unifiedAudioController.stopNarration();
     if (narrationAudioRef.current) {
       narrationAudioRef.current.pause();
       narrationAudioRef.current.currentTime = 0;
     }
     if (onClose) onClose();
-  }, [onClose]);
+  }, [onClose, stopDemoVoiceover]);
 
   const toggleNarrationPlay = useCallback(() => {
     if (!narrationAudioRef.current || !resolvedAudio.audioUrl) return;
@@ -661,7 +720,7 @@ export default function InteractiveLoveLetter({
             </div>
 
             {/* Letter Narration Player Bar (Phase 5.5) */}
-            {resolvedAudio.isConfigured && resolvedAudio.audioUrl && (
+            {resolvedAudio.isConfigured && resolvedAudio.audioUrl ? (
               <div className="mb-6 p-3 sm:p-3.5 rounded-2xl bg-white/70 backdrop-blur-md border border-pink-200/70 shadow-sm flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -727,7 +786,52 @@ export default function InteractiveLoveLetter({
                   </span>
                 </div>
               </div>
-            )}
+            ) : demoVoiceover ? (
+              <div className="mb-6 p-3 sm:p-3.5 rounded-2xl bg-white/75 backdrop-blur-md border border-pink-200/70 shadow-sm flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-full bg-pink-100 flex items-center justify-center text-pink-600 shrink-0">
+                      <Mic className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold text-gray-900 block leading-tight truncate">
+                        Spoken by {senderName || "Your Loved One"}
+                      </span>
+                      <span className="text-[10px] text-pink-600/80 font-medium block">
+                        {isDemoSpeaking
+                          ? "Playing voiceover preview…"
+                          : "Voiceover preview • BGM dims automatically"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={toggleDemoVoiceover}
+                    aria-label={isDemoSpeaking ? "Stop letter voiceover preview" : "Listen to letter voiceover preview"}
+                    className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-pink-600 hover:bg-pink-700 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-400"
+                  >
+                    {isDemoSpeaking ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-white" />
+                        <span>Listen</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {demoSpeechNotice && (
+                  <p className="text-[10px] text-rose-600 pl-9" role="status">
+                    {demoSpeechNotice}
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             {/* Dearest Greeting */}
             <div className="mb-6 space-y-1">

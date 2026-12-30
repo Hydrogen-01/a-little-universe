@@ -310,9 +310,11 @@ export default function BirthdayUniversePage() {
               targetDate={universe.birthday_date}
               recipientTimezone={universe.recipient_timezone}
               recipientName={universe.recipient_name}
+              senderName={universe.sender_name}
               themeId={universe.theme}
               themeConfig={themeConfig}
               personalMessage={universe.personal_message}
+              shareUrl={typeof window !== "undefined" ? window.location.href : ""}
             />
           </div>
 
