@@ -297,6 +297,18 @@ export default function BirthdayUniversePage() {
             </button>
           )}
 
+          {/* Replay Cupid Entrance Button */}
+          <button
+            type="button"
+            onClick={() => setShowEntrance(true)}
+            title="Replay Cupid entrance"
+            aria-label="Replay Cupid entrance animation"
+            className="p-2 rounded-full bg-white/70 backdrop-blur-md border border-white/80 text-xs shadow-sm hover:bg-white transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Heart className="w-4 h-4 text-rose-500 fill-rose-400/70" />
+            <span className="hidden sm:inline text-[11px] font-medium text-gray-600">Replay</span>
+          </button>
+
           {/* Share Link Button */}
           <button
             type="button"

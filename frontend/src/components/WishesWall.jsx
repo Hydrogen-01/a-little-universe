@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Sparkles,
@@ -21,6 +21,7 @@ import {
 import universeApi from "../api/universeApi";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
 import { formatWishDate, formatAudioDuration } from "../utils/wishFormatting";
+import MyPendingWishesPanel from "./MyPendingWishesPanel";
 
 // ---------------------------------------------------------------------------
 // Single Accessible Audio Player Component with Coordinator Integration
@@ -600,6 +601,8 @@ export default function WishesWall({
     setRetryCount((c) => c + 1);
   };
 
+  const publishedIds = useMemo(() => wishes.map((w) => String(w.id)), [wishes]);
+
   // Audio coordinator: Ensure only one audio player plays at a time
   const handleToggleAudio = (audioId) => {
     setActivePlayingAudioId(audioId);
@@ -715,6 +718,14 @@ export default function WishesWall({
           </div>
         )}
       </div>
+
+      {/* Contributor Self-Management: Edit or Withdraw their own pending wishes from this browser */}
+      <MyPendingWishesPanel
+        slug={slug}
+        refreshTrigger={refreshTrigger}
+        publishedIds={publishedIds}
+        isDark={isDark}
+      />
 
       {/* State 1: Loading Skeleton */}
       {isLoading && (

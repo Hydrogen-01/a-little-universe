@@ -869,6 +869,21 @@ export const universeApi = {
       throw new Error(extractErrorMessage(err, "Failed to send test birthday email"), { cause: err });
     }
   },
+
+  // =========================================================================
+  // Contributor Wish Draft Self-Management API (X-Wish-Draft-Token)
+  // =========================================================================
+
+  async getWishDraft(slug, wishId, draftToken) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/wishes/${wishId}`, {
+        headers: { "X-Wish-Draft-Token": draftToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load your wish draft"), { cause: err });
+    }
+  },
 };
 
 export default universeApi;

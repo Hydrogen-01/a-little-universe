@@ -370,6 +370,48 @@ export default function CreationStudioPage() {
     }
   };
 
+  const [isRotatingKey, setIsRotatingKey] = useState(false);
+  const [rotatedEditUrl, setRotatedEditUrl] = useState("");
+  const [copiedRotated, setCopiedRotated] = useState(false);
+
+  const handleRotateEditKey = async () => {
+    if (!isEditingExisting || !editSession.slug || !editSession.token || isRotatingKey) return;
+    if (
+      !confirm(
+        "Rotate your Secret Edit Key? Your old edit link will stop working immediately, and a brand-new private edit link will be issued."
+      )
+    ) {
+      return;
+    }
+    setIsRotatingKey(true);
+    setApiError(null);
+    try {
+      const data = await universeApi.regenerateToken(editSession.slug, editSession.token);
+      creatorHistoryService.saveSessionEditToken(editSession.slug, data.new_edit_token);
+      setEditSession((prev) => ({ ...prev, token: data.new_edit_token }));
+      const fullUrl =
+        typeof window !== "undefined" ? `${window.location.origin}${data.edit_url}` : data.edit_url;
+      setRotatedEditUrl(fullUrl);
+      setSaveStatus("saved");
+      setSaveMessage("Secret Edit Key rotated! Copy and save your new private edit link below.");
+    } catch (err) {
+      setApiError(err.message || "Could not rotate Secret Edit Key.");
+    } finally {
+      setIsRotatingKey(false);
+    }
+  };
+
+  const handleCopyRotatedLink = async () => {
+    if (!rotatedEditUrl) return;
+    try {
+      await navigator.clipboard.writeText(rotatedEditUrl);
+      setCopiedRotated(true);
+      setTimeout(() => setCopiedRotated(false), 2500);
+    } catch {
+      // Safe no-op if clipboard is blocked
+    }
+  };
+
   const handleBack = () => {
     setStep((prev) => Math.max(prev - 1, 1));
   };
@@ -516,14 +558,30 @@ export default function CreationStudioPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             {isEditingExisting && (
-              <button
-                type="button"
-                onClick={handleSaveChanges}
-                disabled={isSubmitting || saveStatus === "saving"}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-sm transition-all cursor-pointer disabled:opacity-75"
-              >
+              <>
+                <button
+                  type="button"
+                  onClick={handleRotateEditKey}
+                  disabled={isRotatingKey}
+                  title="Revoke old edit link and generate a new Secret Edit Key"
+                  aria-label="Rotate Secret Edit Key"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-gray-600 hover:text-pink-700 bg-white/80 hover:bg-pink-50 border border-pink-200/80 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {isRotatingKey ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">Rotate Key</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveChanges}
+                  disabled={isSubmitting || saveStatus === "saving"}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 hover:from-pink-600 hover:to-purple-600 shadow-sm transition-all cursor-pointer disabled:opacity-75"
+                >
                 {saveStatus === "saving" ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -541,6 +599,7 @@ export default function CreationStudioPage() {
                   </>
                 )}
               </button>
+              </>
             )}
             <div className="w-16 text-right text-xs text-pink-600 font-semibold">
               {step <= 4 && `Step ${step}/4`}
@@ -575,6 +634,29 @@ export default function CreationStudioPage() {
                     transition={{ duration: 0.3 }}
                   />
                 </div>
+              </div>
+            )}
+
+            {/* One-Time Banner after Rotating Secret Edit Key */}
+            {rotatedEditUrl && (
+              <div className="p-4 rounded-2xl bg-purple-50/90 border border-purple-200 text-purple-950 text-xs sm:text-sm space-y-2 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold flex items-center gap-1.5">
+                    <Lock className="w-4 h-4 text-purple-600" />
+                    New Private Edit Link (old link is now revoked)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyRotatedLink}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {copiedRotated ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedRotated ? "Copied!" : "Copy New Link"}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] font-mono break-all bg-white/80 rounded-xl px-3 py-2 border border-purple-100">
+                  {rotatedEditUrl}
+                </p>
               </div>
             )}
 

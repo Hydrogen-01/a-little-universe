@@ -19,6 +19,7 @@ import {
   UserX,
 } from "lucide-react";
 import universeApi from "../api/universeApi";
+import { saveMyWishDraft } from "../utils/wishDraftStorage";
 
 export default function WishComposer({
   slug,
@@ -436,6 +437,15 @@ export default function WishComposer({
       const wishRes = await universeApi.submitWish(slug, wishPayload);
       const wishId = wishRes.wish_id;
       const draftToken = wishRes.draft_token;
+      const publicationStatus = wishRes.publication_status || "pending_approval";
+
+      if (publicationStatus === "pending_approval" && wishId && draftToken) {
+        saveMyWishDraft(slug, {
+          wish_id: String(wishId),
+          draft_token: draftToken,
+          created_at: wishRes.created_at,
+        });
+      }
 
       // 2. Upload attached photos if present
       if (photos.length > 0) {
@@ -510,6 +520,7 @@ export default function WishComposer({
       setSubmittedData({
         wishId,
         draftToken,
+        publication_status: publicationStatus,
         isAnonymous,
         displayName: isAnonymous ? "A Cosmic Well-Wisher" : displayName.trim() || "A Friend",
         message: trimmedMsg,
