@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -536,10 +537,14 @@ export default function MyUniversesDashboard({ standalone = false }) {
         </div>
       )}
 
-      {/* Restore / Import Modal */}
-      <AnimatePresence>
-        {restoreModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {/* All Modals rendered in document.body portal so Navbar/Footer never overlap them */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <>
+            {/* Restore / Import Modal */}
+            <AnimatePresence>
+              {restoreModalOpen && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -654,7 +659,7 @@ export default function MyUniversesDashboard({ standalone = false }) {
       {/* Edit Access Prompt Modal (when secret token is not in active session) */}
       <AnimatePresence>
         {editPromptUniverse && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -761,7 +766,7 @@ export default function MyUniversesDashboard({ standalone = false }) {
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
         {deleteCandidate && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -846,7 +851,7 @@ export default function MyUniversesDashboard({ standalone = false }) {
       {/* Regenerate Secret Edit Key Modal */}
       <AnimatePresence>
         {regenCandidate && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1009,6 +1014,9 @@ export default function MyUniversesDashboard({ standalone = false }) {
           </div>
         )}
       </AnimatePresence>
+          </>,
+          document.body
+        )}
     </section>
   );
 }
