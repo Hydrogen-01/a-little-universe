@@ -235,15 +235,17 @@ async def send_birthday_email(
         return "mock", mock_id
 
     if provider == "resend":
+        resend_key = (settings.RESEND_API_KEY or "").strip()
+        email_from = (settings.EMAIL_FROM or "").strip()
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
                 "https://api.resend.com/emails",
                 headers={
-                    "Authorization": f"Bearer {settings.RESEND_API_KEY}",
+                    "Authorization": f"Bearer {resend_key}",
                     "Content-Type": "application/json",
                 },
                 json={
-                    "from": f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM}>",
+                    "from": f"{settings.EMAIL_FROM_NAME} <{email_from}>",
                     "to": [to_email],
                     "subject": subject,
                     "text": plain_text,
@@ -257,10 +259,6 @@ async def send_birthday_email(
                     detail = str(err_body.get("message") or "").strip()[:200]
                 except Exception:
                     detail = ""
-                if resp.status_code == 401:
-                    raise RuntimeError(
-                        "Resend rejected RESEND_API_KEY (401). Double-check the key in Render Environment."
-                    )
                 raise RuntimeError(
                     f"Resend rejected email ({resp.status_code}){': ' + detail if detail else '.'}"
                 )
@@ -268,16 +266,18 @@ async def send_birthday_email(
             return "resend", str(data.get("id") or f"resend-{uuid.uuid4().hex[:10]}")
 
     if provider == "brevo":
+        brevo_key = (settings.BREVO_API_KEY or "").strip().strip('"').strip("'")
+        email_from = (settings.EMAIL_FROM or "").strip()
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
                 "https://api.brevo.com/v3/smtp/email",
                 headers={
-                    "api-key": settings.BREVO_API_KEY,
+                    "api-key": brevo_key,
                     "Content-Type": "application/json",
                     "Accept": "application/json",
                 },
                 json={
-                    "sender": {"name": settings.EMAIL_FROM_NAME, "email": settings.EMAIL_FROM},
+                    "sender": {"name": settings.EMAIL_FROM_NAME, "email": email_from},
                     "to": [{"email": to_email, "name": recipient_name}],
                     "subject": subject,
                     "textContent": plain_text,
@@ -288,12 +288,16 @@ async def send_birthday_email(
                 detail = ""
                 try:
                     err_body = resp.json()
-                    detail = str(err_body.get("message") or "").strip()[:200]
+                    detail = str(err_body.get("message") or "").strip()[:220]
                 except Exception:
                     detail = ""
+                if resp.status_code == 401 and "ip" in detail.lower():
+                    raise RuntimeError(
+                        f"Brevo blocked Render's IP (401): {detail} — Open Brevo -> Settings -> Security -> Authorised IPs and turn off IP blocking."
+                    )
                 if resp.status_code == 401:
                     raise RuntimeError(
-                        "Brevo rejected BREVO_API_KEY (401). Use a v3 API key (starts with 'xkeysib-'), not an SMTP key."
+                        f"Brevo rejected BREVO_API_KEY (401){': ' + detail if detail else '.'}"
                     )
                 if resp.status_code == 403:
                     raise RuntimeError(
