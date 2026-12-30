@@ -5,7 +5,6 @@ import {
   Sparkles,
   ArrowLeft,
   ArrowRight,
-  Heart,
   Calendar,
   Mail,
   Palette,
@@ -487,8 +486,10 @@ export default function CreationStudioPage() {
     }
 
     if (isEditingExisting) {
-      // In existing editor mode, save changes and remain inside the studio
+      // Save universe details and advance cleanly to the Photos step
       await handleSaveChanges();
+      setActiveStudioTab("photos");
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -515,7 +516,13 @@ export default function CreationStudioPage() {
 
       setPublishedUniverse(data);
       setEditSession({ token: data.edit_token, slug: data.public_slug });
-      setStep(5);
+      // Continue cleanly through the optional guided setup tabs (Photos → Soundtrack → Letter Audio → Wishes → Auto-Email → Final Share)
+      setActiveStudioTab("photos");
+      setSaveStatus("saved");
+      setSaveMessage(
+        "Universe details saved! Add Photos, Soundtrack, Letter Audio, Wishes & Auto-Email (or skip any step), then publish on the final step."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setApiError(err.message || "A network or server error occurred. Please try again.");
     } finally {
@@ -866,20 +873,40 @@ export default function CreationStudioPage() {
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
                   <button
                     type="button"
-                    onClick={() => setActiveStudioTab("details")}
+                    onClick={() => {
+                      setActiveStudioTab("wishes");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
                     className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
                   >
-                    ← Edit Universe Details
+                    ← Back: Wishes
                   </button>
-                  <Link
-                    to={`/birthday/${editSession.slug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
-                  >
-                    <span>View Public Universe</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                  <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadAccessCard({
+                          recipientName: formData.recipient_name,
+                          slug: editSession.slug,
+                          publicUrl: `${window.location.origin}/birthday/${editSession.slug}`,
+                          editUrl: `${window.location.origin}/create#edit=${editSession.token}&slug=${editSession.slug}`,
+                        })
+                      }
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-semibold text-purple-800 bg-purple-50 hover:bg-purple-100 border border-purple-200 transition-all cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Save Access Card</span>
+                    </button>
+                    <Link
+                      to={`/birthday/${editSession.slug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 via-rose-500 to-purple-500 shadow-md hover:from-pink-600 hover:to-purple-600 transition-all"
+                    >
+                      <span>Finish &amp; View Live Universe ✨</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
                 </div>
               </motion.div>
             ) : isEditingExisting && activeStudioTab === "wishes" ? (
@@ -900,20 +927,25 @@ export default function CreationStudioPage() {
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
                   <button
                     type="button"
-                    onClick={() => setActiveStudioTab("details")}
+                    onClick={() => {
+                      setActiveStudioTab("letter_audio");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
                     className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
                   >
-                    ← Edit Universe Details
+                    ← Back: Letter Audio
                   </button>
-                  <Link
-                    to={`/birthday/${editSession.slug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStudioTab("delivery");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all cursor-pointer"
                   >
-                    <span>View Public Universe</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                    <span>Next: Auto-Email</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </motion.div>
             ) : isEditingExisting && activeStudioTab === "audio" ? (
@@ -947,20 +979,25 @@ export default function CreationStudioPage() {
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
                   <button
                     type="button"
-                    onClick={() => setActiveStudioTab("details")}
+                    onClick={() => {
+                      setActiveStudioTab("photos");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
                     className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
                   >
-                    ← Edit Universe Details
+                    ← Back: Photos
                   </button>
-                  <Link
-                    to={`/birthday/${editSession.slug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStudioTab("letter_audio");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all cursor-pointer"
                   >
-                    <span>View Public Universe</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                    <span>Next: Letter Audio</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </motion.div>
             ) : isEditingExisting && activeStudioTab === "letter_audio" ? (
@@ -979,20 +1016,25 @@ export default function CreationStudioPage() {
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
                   <button
                     type="button"
-                    onClick={() => setActiveStudioTab("details")}
+                    onClick={() => {
+                      setActiveStudioTab("audio");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
                     className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
                   >
-                    ← Edit Universe Details
+                    ← Back: Soundtrack
                   </button>
-                  <Link
-                    to={`/birthday/${editSession.slug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStudioTab("wishes");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all cursor-pointer"
                   >
-                    <span>View Public Universe</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                    <span>Next: Wishes</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </motion.div>
             ) : isEditingExisting && activeStudioTab === "photos" ? (
@@ -1034,20 +1076,25 @@ export default function CreationStudioPage() {
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
                   <button
                     type="button"
-                    onClick={() => setActiveStudioTab("details")}
+                    onClick={() => {
+                      setActiveStudioTab("details");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
                     className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
                   >
-                    ← Edit Universe Details
+                    ← Back: Details
                   </button>
-                  <Link
-                    to={`/birthday/${editSession.slug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStudioTab("audio");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all cursor-pointer"
                   >
-                    <span>View Public Universe</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
+                    <span>Next: Soundtrack</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </motion.div>
             ) : (
@@ -1523,8 +1570,8 @@ export default function CreationStudioPage() {
                         </>
                       ) : (
                         <>
-                          <Heart className="w-4 h-4 fill-white" />
-                          <span>{isEditingExisting ? "Save Changes" : "Publish Birthday Universe ✨"}</span>
+                          <span>Save &amp; Next: Photos</span>
+                          <ArrowRight className="w-4 h-4" />
                         </>
                       )}
                     </button>
