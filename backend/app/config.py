@@ -2,7 +2,7 @@ import json
 import os
 from pathlib import Path
 from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
-from typing import List, Optional
+from typing import List, Optional, Union
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, field_validator
 
@@ -72,11 +72,11 @@ class Settings(BaseSettings):
         validation_alias="SUPABASE_DB_URL",
     )
 
-    # Allowed CORS Origins
-    CORS_ORIGINS: List[str] = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ]
+    # Allowed CORS Origins (accepts JSON array, comma-separated string, or single URL)
+    CORS_ORIGINS: Union[str, List[str]] = Field(
+        default=["http://localhost:5173", "http://127.0.0.1:5173"],
+        validation_alias="CORS_ORIGINS",
+    )
 
     # Cloudinary Media Configuration
     CLOUDINARY_CLOUD_NAME: Optional[str] = Field(
@@ -137,10 +137,20 @@ class Settings(BaseSettings):
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v):
-        if isinstance(v, str) and not v.startswith("["):
-            return [i.strip() for i in v.split(",") if i.strip()]
-        elif isinstance(v, str) and v.startswith("["):
-            return json.loads(v)
+        if isinstance(v, str):
+            raw = v.strip()
+            if not raw:
+                return ["http://localhost:5173", "http://127.0.0.1:5173"]
+            if raw.startswith("["):
+                return json.loads(raw)
+            return [i.strip().rstrip("/") for i in raw.split(",") if i.strip()]
+        return v
+
+    @field_validator("CORS_ORIGINS", mode="after")
+    @classmethod
+    def normalize_cors_origins_list(cls, v):
+        if isinstance(v, list):
+            return [str(i).strip().rstrip("/") for i in v if str(i).strip()]
         return v
 
     @property
