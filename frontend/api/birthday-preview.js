@@ -67,10 +67,13 @@ export default async function handler(req, res) {
       if (mResp && mResp.ok) {
         const media = await mResp.json();
         const firstPhoto = Array.isArray(media)
-          ? media.find((item) => item && typeof item.url === "string" && item.url.startsWith("https://"))
+          ? media.find((item) => {
+              const candidate = item?.storage_path || item?.url;
+              return typeof candidate === "string" && candidate.startsWith("https://");
+            })
           : null;
         if (firstPhoto) {
-          imageUrl = optimizeOgImage(firstPhoto.url);
+          imageUrl = optimizeOgImage(firstPhoto.storage_path || firstPhoto.url);
         }
       }
     } catch {
