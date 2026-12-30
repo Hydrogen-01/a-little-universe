@@ -251,7 +251,19 @@ async def send_birthday_email(
                 },
             )
             if resp.status_code >= 400:
-                raise RuntimeError(f"Resend rejected email with status {resp.status_code}.")
+                detail = ""
+                try:
+                    err_body = resp.json()
+                    detail = str(err_body.get("message") or "").strip()[:200]
+                except Exception:
+                    detail = ""
+                if resp.status_code == 401:
+                    raise RuntimeError(
+                        "Resend rejected RESEND_API_KEY (401). Double-check the key in Render Environment."
+                    )
+                raise RuntimeError(
+                    f"Resend rejected email ({resp.status_code}){': ' + detail if detail else '.'}"
+                )
             data = resp.json()
             return "resend", str(data.get("id") or f"resend-{uuid.uuid4().hex[:10]}")
 
@@ -273,7 +285,23 @@ async def send_birthday_email(
                 },
             )
             if resp.status_code >= 400:
-                raise RuntimeError(f"Brevo rejected email with status {resp.status_code}.")
+                detail = ""
+                try:
+                    err_body = resp.json()
+                    detail = str(err_body.get("message") or "").strip()[:200]
+                except Exception:
+                    detail = ""
+                if resp.status_code == 401:
+                    raise RuntimeError(
+                        "Brevo rejected BREVO_API_KEY (401). Use a v3 API key (starts with 'xkeysib-'), not an SMTP key."
+                    )
+                if resp.status_code == 403:
+                    raise RuntimeError(
+                        f"Brevo blocked sending (403){': ' + detail if detail else '. Check phone verification or Authorised IPs in Brevo.'}"
+                    )
+                raise RuntimeError(
+                    f"Brevo rejected email ({resp.status_code}){': ' + detail if detail else '.'}"
+                )
             data = resp.json()
             return "brevo", str(data.get("messageId") or f"brevo-{uuid.uuid4().hex[:10]}")
 

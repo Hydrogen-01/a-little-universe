@@ -230,10 +230,16 @@ async def test_send_scheduled_delivery(
             is_test=True,
         )
     except Exception as exc:
-        logger.warning("Test email failed for delivery %s: %s", delivery_id, exc)
+        safe_msg = str(exc).strip()[:260]
+        # Never accidentally reflect any configured secret key back to clients
+        for secret in (settings.BREVO_API_KEY, settings.RESEND_API_KEY, settings.SMTP_PASSWORD):
+            if secret and secret in safe_msg:
+                safe_msg = "Email provider rejected the request. Check your API key in Render Environment."
+                break
+        logger.warning("Test email failed for delivery %s: %s", delivery_id, safe_msg)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Email delivery test failed. Check your email provider settings.",
+            detail=safe_msg or "Email delivery test failed. Check your email provider settings.",
         )
 
     return DeliveryTestSendResponse(
