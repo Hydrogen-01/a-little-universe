@@ -10,6 +10,7 @@ from app.api.v1.universes import router as universes_router
 from app.api.v1.audio import router as audio_router
 from app.api.v1.wishes import router as wishes_router
 from app.api.v1.letter_audio import router as letter_audio_router
+from app.api.v1.deliveries import router as deliveries_router
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -102,3 +103,4 @@ app.include_router(universes_router, prefix=settings.API_V1_STR)
 app.include_router(audio_router, prefix=settings.API_V1_STR)
 app.include_router(wishes_router, prefix=settings.API_V1_STR)
 app.include_router(letter_audio_router, prefix=settings.API_V1_STR)
+app.include_router(deliveries_router, prefix=settings.API_V1_STR)

@@ -92,6 +92,48 @@ class Settings(BaseSettings):
         validation_alias="CLOUDINARY_API_SECRET",
     )
 
+    # Automated Birthday Email Delivery (Free-tier friendly: Resend / Brevo / SMTP / mock)
+    PUBLIC_FRONTEND_URL: str = Field(
+        default="http://localhost:5173",
+        validation_alias="PUBLIC_FRONTEND_URL",
+    )
+    CRON_SECRET: Optional[str] = Field(
+        default=None,
+        validation_alias="CRON_SECRET",
+    )
+    EMAIL_FROM: Optional[str] = Field(
+        default=None,
+        validation_alias="EMAIL_FROM",
+    )
+    EMAIL_FROM_NAME: str = Field(
+        default="A Little Universe",
+        validation_alias="EMAIL_FROM_NAME",
+    )
+    RESEND_API_KEY: Optional[str] = Field(
+        default=None,
+        validation_alias="RESEND_API_KEY",
+    )
+    BREVO_API_KEY: Optional[str] = Field(
+        default=None,
+        validation_alias="BREVO_API_KEY",
+    )
+    SMTP_HOST: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_HOST",
+    )
+    SMTP_PORT: int = Field(
+        default=587,
+        validation_alias="SMTP_PORT",
+    )
+    SMTP_USER: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_USER",
+    )
+    SMTP_PASSWORD: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_PASSWORD",
+    )
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v):

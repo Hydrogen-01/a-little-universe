@@ -29,6 +29,7 @@ import MediaManager from "../components/MediaManager";
 import AudioExperienceManager from "../components/AudioExperienceManager";
 import LetterAudioManager from "../components/LetterAudioManager";
 import WishesModerationManager from "../components/WishesModerationManager";
+import AutoDeliveryManager from "../components/AutoDeliveryManager";
 import TimezoneSelect from "../components/TimezoneSelect";
 import platformConfig from "../config/platformConfig";
 import { THEMES, getTheme } from "../config/themes";
@@ -644,7 +645,7 @@ export default function CreationStudioPage() {
 
             {/* Studio Mode Switcher (When editing existing universe) */}
             {isEditingExisting && (
-              <div className="flex items-center justify-center p-1 rounded-2xl bg-white/80 border border-pink-100 shadow-sm max-w-xl mx-auto overflow-x-auto">
+              <div className="flex items-center justify-center p-1 rounded-2xl bg-white/80 border border-pink-100 shadow-sm max-w-3xl mx-auto overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => setActiveStudioTab("details")}
@@ -715,10 +716,55 @@ export default function CreationStudioPage() {
                     </span>
                   )}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStudioTab("delivery")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    activeStudioTab === "delivery"
+                      ? "bg-pink-600 text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Auto-Email</span>
+                </button>
               </div>
             )}
 
-            {isEditingExisting && activeStudioTab === "wishes" ? (
+            {isEditingExisting && activeStudioTab === "delivery" ? (
+              <motion.div
+                key="delivery-studio-tab"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-panel rounded-3xl p-6 sm:p-10 border border-white shadow-xl space-y-8"
+              >
+                <AutoDeliveryManager
+                  slug={editSession.slug}
+                  editToken={editSession.token}
+                  recipientName={formData.recipient_name}
+                  recipientTimezone={formData.recipient_timezone}
+                />
+
+                <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-pink-100">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudioTab("details")}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-full text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-white/80 transition-all cursor-pointer"
+                  >
+                    ← Edit Universe Details
+                  </button>
+                  <Link
+                    to={`/birthday/${editSession.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-pink-500 to-rose-500 shadow-md hover:from-pink-600 hover:to-rose-600 transition-all"
+                  >
+                    <span>View Public Universe</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+            ) : isEditingExisting && activeStudioTab === "wishes" ? (
               <motion.div
                 key="wishes-studio-tab"
                 initial={{ opacity: 0, y: 15 }}

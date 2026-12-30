@@ -6,6 +6,7 @@ from app.models.universe import (
     UniverseLetterAudio,
 )
 from app.models.wishes import BirthdayWish, WishMedia
+from app.models.delivery import ScheduledDelivery
 
 __all__ = [
     "Universe",
@@ -15,4 +16,5 @@ __all__ = [
     "UniverseLetterAudio",
     "BirthdayWish",
     "WishMedia",
+    "ScheduledDelivery",
 ]

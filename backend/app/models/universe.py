@@ -102,6 +102,13 @@ class Universe(Base):
         lazy="noload",
         passive_deletes=True,
     )
+    scheduled_deliveries = relationship(
+        "ScheduledDelivery",
+        back_populates="universe",
+        cascade="all, delete-orphan",
+        lazy="noload",
+        passive_deletes=True,
+    )
 
     def __repr__(self):
         return f"<Universe(id={self.id}, slug={self.public_slug}, recipient={self.recipient_name})>"

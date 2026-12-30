@@ -816,6 +816,59 @@ export const universeApi = {
       throw new Error(extractErrorMessage(err, "Failed to update letter audio preferences"), { cause: err });
     }
   },
+
+  // =========================================================================
+  // Automated Birthday Email Delivery API
+  // =========================================================================
+
+  async getScheduledDeliveries(slug, editToken) {
+    try {
+      const response = await apiClient.get(`/api/v1/universes/${slug}/creator/deliveries`, {
+        headers: { "X-Edit-Token": editToken },
+      });
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to load scheduled email deliveries"), { cause: err });
+    }
+  },
+
+  async createScheduledDelivery(slug, payload, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/creator/deliveries`,
+        payload,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to schedule birthday email"), { cause: err });
+    }
+  },
+
+  async deleteScheduledDelivery(slug, deliveryId, editToken) {
+    try {
+      const response = await apiClient.delete(
+        `/api/v1/universes/${slug}/creator/deliveries/${deliveryId}`,
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to cancel scheduled email"), { cause: err });
+    }
+  },
+
+  async testSendScheduledDelivery(slug, deliveryId, editToken) {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/universes/${slug}/creator/deliveries/${deliveryId}/test-send`,
+        {},
+        { headers: { "X-Edit-Token": editToken } }
+      );
+      return response.data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "Failed to send test birthday email"), { cause: err });
+    }
+  },
 };
 
 export default universeApi;
