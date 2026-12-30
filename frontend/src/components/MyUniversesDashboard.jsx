@@ -18,6 +18,7 @@ import {
   Loader2,
   X,
   ShieldCheck,
+  Upload,
 } from "lucide-react";
 import creatorHistoryService from "../services/creatorHistoryService";
 import universeApi from "../api/universeApi";
@@ -570,18 +571,43 @@ export default function MyUniversesDashboard({ standalone = false }) {
               </div>
 
               <p className="text-xs text-gray-600 leading-relaxed font-light">
-                Paste your secret editing link (e.g. <code className="bg-purple-50 text-purple-800 px-1 py-0.5 rounded font-mono">https://.../create#edit=TOKEN&slug=SLUG</code>) to add your experience to this device and restore editor control.
+                No need to copy just the key! Upload your saved <strong>Access Card (.txt)</strong>, or paste your <strong>entire edit link / email</strong> below — we extract it automatically.
               </p>
+
+              {/* Upload Saved Access Card (.txt) */}
+              <div>
+                <label className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-purple-300 bg-purple-50/70 hover:bg-purple-100/70 text-purple-800 text-xs font-semibold cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Upload Access Card (.txt)</span>
+                  <input
+                    type="file"
+                    accept=".txt,text/plain"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const text = await file.text();
+                        setRestoreInput(text);
+                        setRestoreError(null);
+                      } catch {
+                        setRestoreError("Could not read that file. Try pasting your edit link below.");
+                      }
+                    }}
+                  />
+                </label>
+              </div>
 
               <form onSubmit={handleRestoreSubmit} className="space-y-4">
                 <div>
                   <label htmlFor="restore-input" className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5">
-                    Secret Editing Link or Key
+                    Or Paste Full Edit Link / Email Text
                   </label>
                   <textarea
                     id="restore-input"
                     rows={3}
-                    placeholder="/create#edit=TOKEN&slug=your-slug"
+                    placeholder="Paste your edit link, email text, or Access Card contents"
                     value={restoreInput}
                     onChange={(e) => setRestoreInput(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-purple-200 text-xs font-mono text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400 select-all"

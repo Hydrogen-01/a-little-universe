@@ -269,30 +269,57 @@ export const creatorHistoryService = {
   },
 
   /**
-   * Parse secret edit token and slug from URL fragment, full URL, or query string.
+   * Parse secret edit token and slug from ANY pasted edit link, email body,
+   * downloaded Access Card (.txt), URL fragment, or query string.
    */
   parseEditCredentials(input) {
     if (!input || typeof input !== "string") return { token: null, slug: null };
     const clean = input.trim();
 
-    // Check for fragment format (#edit=TOKEN&slug=SLUG)
-    if (clean.includes("#")) {
-      const hash = clean.split("#")[1];
-      const params = new URLSearchParams(hash);
-      return {
-        token: params.get("edit"),
-        slug: params.get("slug"),
-      };
+    // 1. Extract edit URL fragment or query anywhere inside pasted text (email/access card)
+    const urlMatch = clean.match(/\/create[?#]([^\s"'<>]+)/i);
+    if (urlMatch && urlMatch[1]) {
+      const params = new URLSearchParams(urlMatch[1]);
+      const token = params.get("edit");
+      const slug = params.get("slug");
+      if (token && slug) {
+        return { token: token.trim(), slug: slug.trim().toLowerCase() };
+      }
     }
 
-    // Check for query parameters (?edit=TOKEN&slug=SLUG)
+    // 2. Check direct fragment format (#edit=TOKEN&slug=SLUG)
+    if (clean.includes("#")) {
+      const hash = clean.split("#")[1].split(/\s/)[0];
+      const params = new URLSearchParams(hash);
+      const token = params.get("edit");
+      const slug = params.get("slug");
+      if (token || slug) {
+        return {
+          token: token ? token.trim() : null,
+          slug: slug ? slug.trim().toLowerCase() : null,
+        };
+      }
+    }
+
+    // 3. Check direct query parameters (?edit=TOKEN&slug=SLUG)
     if (clean.includes("?")) {
-      const query = clean.split("?")[1];
+      const query = clean.split("?")[1].split(/\s/)[0];
       const params = new URLSearchParams(query);
-      return {
-        token: params.get("edit"),
-        slug: params.get("slug"),
-      };
+      const token = params.get("edit");
+      const slug = params.get("slug");
+      if (token || slug) {
+        return {
+          token: token ? token.trim() : null,
+          slug: slug ? slug.trim().toLowerCase() : null,
+        };
+      }
+    }
+
+    // 4. Fallback: regex search anywhere in pasted block
+    const editMatch = clean.match(/\bedit=([A-Za-z0-9_-]+)/);
+    const slugMatch = clean.match(/\bslug=([a-z0-9-]+)/i);
+    if (editMatch && slugMatch) {
+      return { token: editMatch[1], slug: slugMatch[1].toLowerCase() };
     }
 
     return { token: null, slug: null };

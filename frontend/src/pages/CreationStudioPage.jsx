@@ -22,6 +22,7 @@ import {
   Save,
   Globe,
   MessageSquareHeart,
+  Download,
 } from "lucide-react";
 import FloatingParticles from "../components/FloatingParticles";
 import MediaUploader from "../components/MediaUploader";
@@ -37,6 +38,7 @@ import universeApi from "../api/universeApi";
 import creatorHistoryService from "../services/creatorHistoryService";
 import InteractiveLoveLetter from "../components/InteractiveLoveLetter";
 import { detectUserTimezone, isValidTimezone } from "../utils/timezoneUtils";
+import { downloadAccessCard, buildEmailSelfEditLinkUrl } from "../utils/accessCard";
 
 /**
  * Safely parse credentials from client-side URL fragment (#edit=TOKEN&slug=SLUG),
@@ -657,6 +659,40 @@ export default function CreationStudioPage() {
                 <p className="text-[11px] font-mono break-all bg-white/80 rounded-xl px-3 py-2 border border-purple-100">
                   {rotatedEditUrl}
                 </p>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <a
+                    href={buildEmailSelfEditLinkUrl({
+                      recipientName: formData.recipient_name,
+                      publicUrl:
+                        typeof window !== "undefined"
+                          ? `${window.location.origin}/birthday/${editSession.slug}`
+                          : `/birthday/${editSession.slug}`,
+                      editUrl: rotatedEditUrl,
+                    })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-100/70 text-purple-800 border border-purple-200 text-xs font-medium"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Email Link to Myself</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadAccessCard({
+                        recipientName: formData.recipient_name,
+                        slug: editSession.slug,
+                        publicUrl:
+                          typeof window !== "undefined"
+                            ? `${window.location.origin}/birthday/${editSession.slug}`
+                            : `/birthday/${editSession.slug}`,
+                        editUrl: rotatedEditUrl,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-100/70 text-purple-800 border border-purple-200 text-xs font-medium cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Access Card (.txt)</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1576,6 +1612,36 @@ export default function CreationStudioPage() {
                       >
                         {copiedSecret ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedSecret ? "Copied" : "Copy Secret"}</span>
+                      </button>
+                    </div>
+
+                    {/* Effortless 1-Click Backup Buttons (no memorizing tokens!) */}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <a
+                        href={buildEmailSelfEditLinkUrl({
+                          recipientName: publishedUniverse.recipient_name,
+                          publicUrl: `${window.location.origin}${publishedUniverse.public_url}`,
+                          editUrl: `${window.location.origin}/create#edit=${publishedUniverse.edit_token}&slug=${publishedUniverse.public_slug}`,
+                        })}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-purple-100/70 text-purple-800 border border-purple-200 text-xs font-semibold transition-colors"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Email Link to Myself</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadAccessCard({
+                            recipientName: publishedUniverse.recipient_name,
+                            slug: publishedUniverse.public_slug,
+                            publicUrl: `${window.location.origin}${publishedUniverse.public_url}`,
+                            editUrl: `${window.location.origin}/create#edit=${publishedUniverse.edit_token}&slug=${publishedUniverse.public_slug}`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-purple-100/70 text-purple-800 border border-purple-200 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Access Card (.txt)</span>
                       </button>
                     </div>
                   </div>
