@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import io
 import logging
@@ -20,16 +19,19 @@ from app.services.narration_script import (
 
 logger = logging.getLogger("uvicorn.error")
 
-# Curated catalog mapped to Microsoft's fast, warm, expressive neural voices
-# (free via edge-tts, zero API key required). Non-multilingual variants synthesize
-# 2-6x faster while preserving natural human warmth and intonation.
+# Curated catalog: 4 expressive tone styles, each with BOTH a Female and Male
+# Microsoft Neural voice (8 voices total, free via edge-tts, zero API key required).
+# Existing 4 voice_ids are preserved for full backward compatibility.
 CURATED_AI_VOICES: List[Dict[str, Any]] = [
+    # --- Tone 1: Warm & Caring ---
     {
         "voice_id": "en-US-Neural2-F",
         "display_name": "Serene Starlight",
         "language_code": "en-US",
         "gender": "Female",
-        "description": "Warm, caring, and genuinely expressive — perfect for heartfelt birthday letters.",
+        "tone_group": "Warm & Caring",
+        "tone_description": "Expressive, tender, and heartfelt — ideal for romantic birthday letters.",
+        "description": "Caring, pleasant, and warmly expressive.",
         "preview_audio_url": None,
         "edge_voice": "en-US-AvaNeural",
         "base_rate_pct": -2,
@@ -40,18 +42,23 @@ CURATED_AI_VOICES: List[Dict[str, Any]] = [
         "display_name": "Cosmic Calm",
         "language_code": "en-US",
         "gender": "Male",
-        "description": "Warm, authentic, and deeply reassuring narration with natural pacing.",
+        "tone_group": "Warm & Caring",
+        "tone_description": "Expressive, tender, and heartfelt — ideal for romantic birthday letters.",
+        "description": "Authentic, gentle, and reassuring warmth.",
         "preview_audio_url": None,
         "edge_voice": "en-US-AndrewNeural",
         "base_rate_pct": -2,
         "base_pitch_hz": 0,
     },
+    # --- Tone 2: Poetic & Heartfelt ---
     {
         "voice_id": "en-US-Journey-F",
         "display_name": "Poetic Breeze",
         "language_code": "en-US",
         "gender": "Female",
-        "description": "Gentle, cheerful, conversational voice with lifelike emotional flow.",
+        "tone_group": "Poetic & Heartfelt",
+        "tone_description": "Conversational, clear, and intimate — reads like a personal letter aloud.",
+        "description": "Clear, gentle, conversational cadence.",
         "preview_audio_url": None,
         "edge_voice": "en-US-EmmaNeural",
         "base_rate_pct": -3,
@@ -62,11 +69,67 @@ CURATED_AI_VOICES: List[Dict[str, Any]] = [
         "display_name": "Celestial Deep",
         "language_code": "en-US",
         "gender": "Male",
-        "description": "Sincere, approachable, and intimate tone with natural warmth.",
+        "tone_group": "Poetic & Heartfelt",
+        "tone_description": "Conversational, clear, and intimate — reads like a personal letter aloud.",
+        "description": "Approachable, sincere, and deeply natural.",
         "preview_audio_url": None,
         "edge_voice": "en-US-BrianNeural",
+        "base_rate_pct": -3,
+        "base_pitch_hz": 0,
+    },
+    # --- Tone 3: Comforting & Tender ---
+    {
+        "voice_id": "en-US-Comfort-F",
+        "display_name": "Velvet Moon",
+        "language_code": "en-US",
+        "gender": "Female",
+        "tone_group": "Comforting & Tender",
+        "tone_description": "Soft, soothing, and emotionally rich — wonderful for nostalgic messages.",
+        "description": "Friendly, considerate, and soothing.",
+        "preview_audio_url": None,
+        "edge_voice": "en-US-JennyNeural",
+        "base_rate_pct": -4,
+        "base_pitch_hz": 0,
+    },
+    {
+        "voice_id": "en-US-Comfort-M",
+        "display_name": "Midnight Ember",
+        "language_code": "en-US",
+        "gender": "Male",
+        "tone_group": "Comforting & Tender",
+        "tone_description": "Soft, soothing, and emotionally rich — wonderful for nostalgic messages.",
+        "description": "Passionate, resonant, and heartfelt.",
+        "preview_audio_url": None,
+        "edge_voice": "en-US-GuyNeural",
         "base_rate_pct": -4,
         "base_pitch_hz": -1,
+    },
+    # --- Tone 4: Indian English Warmth ---
+    {
+        "voice_id": "en-IN-Warm-F",
+        "display_name": "Dawn Lotus",
+        "language_code": "en-IN",
+        "gender": "Female",
+        "tone_group": "Indian English Warmth",
+        "tone_description": "Natural, familiar Indian English accent — effortless pronunciation of Indian names.",
+        "description": "Warm, friendly, natural Indian English.",
+        "preview_audio_url": None,
+        "edge_voice": "en-IN-NeerjaNeural",
+        "base_rate_pct": -3,
+        "base_pitch_hz": 0,
+    },
+    {
+        "voice_id": "en-IN-Warm-M",
+        "display_name": "Evening Horizon",
+        "language_code": "en-IN",
+        "gender": "Male",
+        "tone_group": "Indian English Warmth",
+        "tone_description": "Natural, familiar Indian English accent — effortless pronunciation of Indian names.",
+        "description": "Calm, sincere, natural Indian English.",
+        "preview_audio_url": None,
+        "edge_voice": "en-IN-PrabhatNeural",
+        "base_rate_pct": -3,
+        "base_pitch_hz": 0,
     },
 ]
 
@@ -90,6 +153,8 @@ def get_curated_ai_voices() -> List[Dict[str, Any]]:
             "display_name": v["display_name"],
             "language_code": v["language_code"],
             "gender": v["gender"],
+            "tone_group": v.get("tone_group"),
+            "tone_description": v.get("tone_description"),
             "description": v["description"],
             "preview_audio_url": f"/api/v1/letter-audio/voices/{v['voice_id']}/preview",
         }
@@ -104,7 +169,7 @@ def get_voice_config(voice_id: str) -> Dict[str, Any]:
 
 def compute_narration_hash(text: str, voice_id: str) -> str:
     """Compute deterministic SHA-256 hash of personal letter text and voice configuration."""
-    normalized = f"edge-v2::{voice_id.strip()}::{(text or '').strip()}"
+    normalized = f"edge-v3::{voice_id.strip()}::{(text or '').strip()}"
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
@@ -159,26 +224,22 @@ async def _synthesize_script_to_mp3(
         ]
         script["spoken_text"] = fallback_line
 
-    # Synthesize emotion-tagged segments concurrently for fast full-letter turnaround
-    semaphore = asyncio.Semaphore(4)
-
-    async def _render_seg(seg: Dict[str, Any]) -> bytes:
-        prosody = get_emotion_prosody(
-            emotion=seg["emotion"],
-            base_rate_pct=voice_cfg["base_rate_pct"],
-            base_pitch_hz=voice_cfg["base_pitch_hz"],
-        )
-        async with semaphore:
-            return await _synthesize_segment_mp3(
-                text=seg["spoken_text"],
-                edge_voice=voice_cfg["edge_voice"],
-                rate=prosody["rate"],
-                pitch=prosody["pitch"],
-                volume=prosody["volume"],
-            )
-
-    audio_parts = [part for part in await asyncio.gather(*(_render_seg(s) for s in script["segments"])) if part]
-    combined = b"".join(audio_parts)
+    # Synthesize the ENTIRE cleaned letter in ONE continuous neural pass so prosody,
+    # breathing, pitch contour, and cross-sentence flow match the silky-smooth preview
+    # quality (zero splice seams, zero abrupt pitch/volume jumps between lines).
+    continuous_text = "\n\n".join(seg["spoken_text"] for seg in script["segments"]).strip()
+    prosody = get_emotion_prosody(
+        emotion=script["overall_emotion"],
+        base_rate_pct=voice_cfg["base_rate_pct"],
+        base_pitch_hz=voice_cfg["base_pitch_hz"],
+    )
+    combined = await _synthesize_segment_mp3(
+        text=continuous_text,
+        edge_voice=voice_cfg["edge_voice"],
+        rate=prosody["rate"],
+        pitch=prosody["pitch"],
+        volume=prosody["volume"],
+    )
     if not combined:
         raise RuntimeError("Neural TTS returned empty audio stream.")
 

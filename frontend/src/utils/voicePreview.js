@@ -30,6 +30,30 @@ export const VOICE_PREVIEW_PROFILES = {
     preferredGender: "male",
     preferredNames: ["rishi", "oliver", "nathan", "daniel", "alex", "david", "google uk english male"],
   },
+  "en-US-Comfort-F": {
+    rate: 0.92,
+    pitch: 1.06,
+    preferredGender: "female",
+    preferredNames: ["samantha", "karen", "moira", "ava", "google us english"],
+  },
+  "en-US-Comfort-M": {
+    rate: 0.92,
+    pitch: 0.84,
+    preferredGender: "male",
+    preferredNames: ["daniel", "alex", "david", "tom", "google uk english male"],
+  },
+  "en-IN-Warm-F": {
+    rate: 0.94,
+    pitch: 1.04,
+    preferredGender: "female",
+    preferredNames: ["veena", "lekha", "samantha"],
+  },
+  "en-IN-Warm-M": {
+    rate: 0.94,
+    pitch: 0.88,
+    preferredGender: "male",
+    preferredNames: ["rishi", "daniel", "alex"],
+  },
 };
 
 export const DEFAULT_PREVIEW_SAMPLE =

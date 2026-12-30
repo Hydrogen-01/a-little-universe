@@ -138,41 +138,60 @@ export default function LetterAudioManager({
     };
   }, [slug, editToken]);
 
-  // Silently warm up voice previews in the background so clicking Preview plays instantaneously
+  // Silently warm up voice previews in small batches (2 at a time) so every click plays instantaneously
   useEffect(() => {
     if (!voices.length) return;
     let cancelled = false;
     const rawSample = (personalMessage || "").trim().slice(0, 160);
 
-    voices.forEach((voice) => {
-      const cacheKey = `${voice.voice_id}::${rawSample}`;
-      if (
-        previewBlobCacheRef.current.has(cacheKey) ||
-        previewInFlightRef.current.has(cacheKey)
-      ) {
-        return;
-      }
+    const warmQueue = async () => {
+      const queue = voices.filter((voice) => {
+        const cacheKey = `${voice.voice_id}::${rawSample}`;
+        return (
+          !previewBlobCacheRef.current.has(cacheKey) &&
+          !previewInFlightRef.current.has(cacheKey)
+        );
+      });
 
-      const promise = universeApi
-        .previewAIVoice({
-          voiceId: voice.voice_id,
-          text: rawSample || undefined,
-        })
-        .then((result) => {
-          if (cancelled || !isMountedRef.current) {
-            URL.revokeObjectURL(result.blobUrl);
-            return null;
+      const worker = async () => {
+        while (!cancelled && isMountedRef.current && queue.length > 0) {
+          const voice = queue.shift();
+          if (!voice) return;
+          const cacheKey = `${voice.voice_id}::${rawSample}`;
+          if (
+            previewBlobCacheRef.current.has(cacheKey) ||
+            previewInFlightRef.current.has(cacheKey)
+          ) {
+            continue;
           }
-          previewBlobCacheRef.current.set(cacheKey, result);
-          return result;
-        })
-        .catch(() => null)
-        .finally(() => {
-          previewInFlightRef.current.delete(cacheKey);
-        });
 
-      previewInFlightRef.current.set(cacheKey, promise);
-    });
+          const promise = universeApi
+            .previewAIVoice({
+              voiceId: voice.voice_id,
+              text: rawSample || undefined,
+            })
+            .then((result) => {
+              if (cancelled || !isMountedRef.current) {
+                URL.revokeObjectURL(result.blobUrl);
+                return null;
+              }
+              previewBlobCacheRef.current.set(cacheKey, result);
+              return result;
+            })
+            .catch(() => null)
+            .finally(() => {
+              previewInFlightRef.current.delete(cacheKey);
+            });
+
+          previewInFlightRef.current.set(cacheKey, promise);
+          await promise;
+        }
+      };
+
+      await Promise.all([worker(), worker()]);
+    };
+
+    warmQueue();
 
     return () => {
       cancelled = true;
@@ -815,94 +834,134 @@ export default function LetterAudioManager({
           </div>
         )}
 
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-semibold text-gray-700 block">
-              Select Narration Voice
+              Select Narration Voice &amp; Tone
             </label>
             <span className="text-[11px] text-purple-600/80 font-medium">
-              Tap Preview on any voice to hear how it sounds
+              Every tone includes both Female &amp; Male voices — tap Preview to listen
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {voices.map((v) => {
-              const isSelected = selectedVoiceId === v.voice_id;
-              const isPreviewing = previewingVoiceId === v.voice_id;
-              const isLoadingPrev = loadingPreviewVoiceId === v.voice_id;
-              const displayName = v.display_name || v.name;
 
-              return (
-                <div
-                  key={v.voice_id}
-                  onClick={() => setSelectedVoiceId(v.voice_id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelectedVoiceId(v.voice_id);
-                    }
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isSelected}
-                  className={`p-3.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between gap-2.5 focus:outline-none focus:ring-2 focus:ring-purple-300 ${
-                    isSelected
-                      ? "bg-purple-50/80 border-purple-400 ring-2 ring-purple-200"
-                      : "bg-white border-gray-200 hover:bg-gray-50"
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-gray-900 flex items-center gap-1.5">
-                        {isSelected && <Check className="w-3.5 h-3.5 text-purple-600 shrink-0" />}
-                        <span>{displayName}</span>
-                      </span>
-                      <span className="text-[10px] uppercase font-bold text-gray-500 tracking-wider shrink-0">
-                        {v.gender} • {v.language_code || v.accent}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">{v.description}</p>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-purple-100/70">
-                    <span className="text-[10px] text-gray-400 font-medium">
-                      {isPreviewing
-                        ? "Playing sample…"
-                        : personalMessage?.trim()
-                          ? "Previews your letter"
-                          : "Plays sample line"}
+          <div className="space-y-3">
+            {Object.entries(
+              voices.reduce((groups, v) => {
+                const key = v.tone_group || "Narration Voices";
+                if (!groups[key]) {
+                  groups[key] = {
+                    description: v.tone_description || "",
+                    items: [],
+                  };
+                }
+                groups[key].items.push(v);
+                return groups;
+              }, {})
+            ).map(([toneName, group]) => (
+              <div
+                key={toneName}
+                className="rounded-2xl border border-purple-100/90 bg-gradient-to-br from-white via-purple-50/20 to-pink-50/20 p-3.5 space-y-2.5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 px-0.5">
+                  <span className="text-xs font-bold text-gray-900 tracking-tight">
+                    {toneName}
+                  </span>
+                  {group.description && (
+                    <span className="text-[11px] text-gray-500">
+                      {group.description}
                     </span>
-                    <button
-                      type="button"
-                      onClick={(e) => handlePreviewVoice(v, e)}
-                      disabled={isLoadingPrev}
-                      aria-label={isPreviewing ? `Stop preview of ${displayName}` : `Preview ${displayName} voice`}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-purple-400 ${
-                        isPreviewing
-                          ? "bg-purple-700 text-white shadow-sm"
-                          : "bg-purple-100/90 hover:bg-purple-200 text-purple-800"
-                      }`}
-                    >
-                      {isLoadingPrev ? (
-                        <>
-                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                          <span>Loading</span>
-                        </>
-                      ) : isPreviewing ? (
-                        <>
-                          <Square className="w-2.5 h-2.5 fill-white" />
-                          <span>Stop</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="w-2.5 h-2.5 fill-purple-800" />
-                          <span>Preview</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
+                  )}
                 </div>
-              );
-            })}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {group.items.map((v) => {
+                    const isSelected = selectedVoiceId === v.voice_id;
+                    const isPreviewing = previewingVoiceId === v.voice_id;
+                    const isLoadingPrev = loadingPreviewVoiceId === v.voice_id;
+                    const displayName = v.display_name || v.name;
+                    const isFemale = (v.gender || "").toLowerCase() === "female";
+
+                    return (
+                      <div
+                        key={v.voice_id}
+                        onClick={() => setSelectedVoiceId(v.voice_id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedVoiceId(v.voice_id);
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={isSelected}
+                        className={`p-3 rounded-xl border cursor-pointer transition-all flex flex-col justify-between gap-2 focus:outline-none focus:ring-2 focus:ring-purple-300 ${
+                          isSelected
+                            ? "bg-purple-50/90 border-purple-400 ring-2 ring-purple-200 shadow-sm"
+                            : "bg-white border-gray-200 hover:bg-gray-50"
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-gray-900 flex items-center gap-1.5 min-w-0">
+                              {isSelected && <Check className="w-3.5 h-3.5 text-purple-600 shrink-0" />}
+                              <span className="truncate">{displayName}</span>
+                            </span>
+                            <span
+                              className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full tracking-wider shrink-0 ${
+                                isFemale
+                                  ? "bg-pink-100 text-pink-700"
+                                  : "bg-sky-100 text-sky-700"
+                              }`}
+                            >
+                              {v.gender}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">
+                            {v.description}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-purple-100/70">
+                          <span className="text-[10px] text-gray-400 font-medium">
+                            {isPreviewing
+                              ? "Playing sample…"
+                              : v.language_code || "en-US"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => handlePreviewVoice(v, e)}
+                            disabled={isLoadingPrev}
+                            aria-label={isPreviewing ? `Stop preview of ${displayName}` : `Preview ${displayName} voice`}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-purple-400 ${
+                              isPreviewing
+                                ? "bg-purple-700 text-white shadow-sm"
+                                : "bg-purple-100/90 hover:bg-purple-200 text-purple-800"
+                            }`}
+                          >
+                            {isLoadingPrev ? (
+                              <>
+                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                <span>Loading</span>
+                              </>
+                            ) : isPreviewing ? (
+                              <>
+                                <Square className="w-2.5 h-2.5 fill-white" />
+                                <span>Stop</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-2.5 h-2.5 fill-purple-800" />
+                                <span>Preview</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
           <p className="text-[11px] text-gray-500">
             Powered by expressive multilingual neural voices — emojis and stickers are <strong className="font-semibold text-purple-700">never read aloud</strong>, only analyzed for emotional tone and pacing.

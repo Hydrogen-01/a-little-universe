@@ -66,6 +66,8 @@ class AIVoiceItem(BaseModel):
     language_code: str
     gender: str
     description: str
+    tone_group: Optional[str] = None
+    tone_description: Optional[str] = None
     preview_audio_url: Optional[str] = None
 
 

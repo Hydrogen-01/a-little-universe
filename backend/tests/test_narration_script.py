@@ -115,3 +115,20 @@ def test_generate_request_supports_force_regenerate_flag():
     assert default_req.force_regenerate is False
     forced_req = AINarrationGenerateRequest(voice_id="en-US-Neural2-D", force_regenerate=True)
     assert forced_req.force_regenerate is True
+
+
+def test_every_tone_group_has_both_male_and_female_voices():
+    from app.services.tts_service import get_curated_ai_voices
+
+    voices = get_curated_ai_voices()
+    assert len(voices) == 8
+
+    groups = {}
+    for v in voices:
+        group = v["tone_group"]
+        assert group, f"Voice {v['voice_id']} missing tone_group"
+        groups.setdefault(group, set()).add(v["gender"])
+
+    for group, genders in groups.items():
+        assert "Female" in genders, f"Tone group '{group}' missing Female option"
+        assert "Male" in genders, f"Tone group '{group}' missing Male option"
