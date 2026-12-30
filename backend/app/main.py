@@ -53,9 +53,16 @@ async def security_headers_middleware(request: Request, call_next):
 async def unhandled_exception_handler(request: Request, exc: Exception):
     """Catch unhandled exceptions and sanitize 500 error responses to prevent information leakage."""
     logger.error(f"Unhandled exception on {request.method} {request.url.path}: {exc}", exc_info=True)
+    headers = {}
+    origin = request.headers.get("origin")
+    if origin and origin in settings.CORS_ORIGINS:
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+        headers["Vary"] = "Origin"
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "An internal server error occurred. Please try again later."},
+        headers=headers,
     )
 
 

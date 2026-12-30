@@ -60,33 +60,41 @@ export default function LetterAudioManager({
   // Preferences state
   const [isUpdatingPrefs, setIsUpdatingPrefs] = useState(false);
 
-  // Initial load
+  // Initial load (fetch audio config & voice catalog independently so voices always render)
   useEffect(() => {
     let isMounted = true;
     if (!slug || !editToken) return;
 
-    Promise.all([
+    Promise.allSettled([
       universeApi.getCreatorLetterAudio(slug, editToken),
-      universeApi.getAIVoiceCatalog().catch(() => ({ voices: [] })),
-    ])
-      .then(([audioData, voiceCatalog]) => {
-        if (!isMounted) return;
+      universeApi.getAIVoiceCatalog(),
+    ]).then(([audioResult, voiceResult]) => {
+      if (!isMounted) return;
+
+      const audioData = audioResult.status === "fulfilled" ? audioResult.value : null;
+      const voiceCatalog = voiceResult.status === "fulfilled" ? voiceResult.value : { voices: [] };
+
+      if (audioResult.status === "rejected") {
+        console.warn("Failed to load letter audio configuration:", audioResult.reason);
+        setAiError(
+          audioResult.reason?.message ||
+            "Letter audio settings could not load from the server. Check that the database migration is applied."
+        );
+      } else {
         setLetterAudio(audioData);
-        if (voiceCatalog?.voices?.length > 0) {
-          setVoices(voiceCatalog.voices);
-          if (audioData?.ai_narration?.voice_id) {
-            setSelectedVoiceId(audioData.ai_narration.voice_id);
-          } else {
-            setSelectedVoiceId(voiceCatalog.voices[0].voice_id);
-          }
+      }
+
+      if (voiceCatalog?.voices?.length > 0) {
+        setVoices(voiceCatalog.voices);
+        if (audioData?.ai_narration?.voice_id) {
+          setSelectedVoiceId(audioData.ai_narration.voice_id);
+        } else {
+          setSelectedVoiceId(voiceCatalog.voices[0].voice_id);
         }
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        console.warn("Failed to load letter audio configuration:", err);
-        setLoading(false);
-      });
+      }
+
+      setLoading(false);
+    });
 
     return () => {
       isMounted = false;
@@ -546,9 +554,9 @@ export default function LetterAudioManager({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-900">{v.name}</span>
+                  <span className="text-xs font-semibold text-gray-900">{v.display_name || v.name}</span>
                   <span className="text-[10px] uppercase font-bold text-gray-500 tracking-wider">
-                    {v.gender} • {v.accent}
+                    {v.gender} • {v.language_code || v.accent}
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-500 mt-1">{v.description}</p>

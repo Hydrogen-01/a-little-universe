@@ -68,8 +68,9 @@ async def test_unhandled_exception_sanitization():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Patch check_database_health to raise an unexpected internal exception
         with patch("app.main.check_database_health", side_effect=RuntimeError("Secret internal database connection string error: neon://user:pass@host/db")):
-            resp = await client.get("/healthz")
+            resp = await client.get("/healthz", headers={"Origin": "http://localhost:5173"})
             assert resp.status_code == 500
+            assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
             data = resp.json()
             # Verify no secret connection details or tracebacks are leaked
             assert "pass@host" not in resp.text
