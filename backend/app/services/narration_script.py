@@ -92,14 +92,14 @@ EMOTION_KEYWORDS: Dict[str, Tuple[str, ...]] = {
 }
 
 # Expressive prosody profiles tuned for Microsoft Neural voices (edge-tts).
-# These keep rates/pitches subtle so voices stay deeply human and heartfelt
-# rather than exaggerated or cartoonish.
+# Subtle rate/pitch adjustments preserve pure native neural studio realism —
+# heavy slowing or pitch-shifting makes long letters sound stretched or artificial.
 EMOTION_PROSODY: Dict[str, Dict[str, Any]] = {
-    "affectionate": {"rate_pct": -10, "pitch_hz": -1, "volume_pct": -4, "label": "Affectionate & Tender"},
-    "joyful": {"rate_pct": 2, "pitch_hz": 3, "volume_pct": 4, "label": "Joyful & Celebratory"},
-    "nostalgic": {"rate_pct": -12, "pitch_hz": -2, "volume_pct": -5, "label": "Nostalgic & Reflective"},
-    "playful": {"rate_pct": 5, "pitch_hz": 4, "volume_pct": 4, "label": "Playful & Bright"},
-    "warm": {"rate_pct": -5, "pitch_hz": 0, "volume_pct": 0, "label": "Warm & Heartfelt"},
+    "affectionate": {"rate_pct": -4, "pitch_hz": 0, "volume_pct": 0, "label": "Affectionate & Tender"},
+    "joyful": {"rate_pct": 1, "pitch_hz": 1, "volume_pct": 2, "label": "Joyful & Celebratory"},
+    "nostalgic": {"rate_pct": -5, "pitch_hz": 0, "volume_pct": -2, "label": "Nostalgic & Reflective"},
+    "playful": {"rate_pct": 2, "pitch_hz": 1, "volume_pct": 2, "label": "Playful & Bright"},
+    "warm": {"rate_pct": -2, "pitch_hz": 0, "volume_pct": 0, "label": "Warm & Heartfelt"},
 }
 
 
@@ -113,6 +113,7 @@ def strip_emojis_and_stickers(raw_text: str) -> str:
     text = _TEXT_EMOTICON_PATTERN.sub(" ", text)
 
     # Collapse excessive decorative characters/punctuation while keeping natural pauses
+    text = re.sub(r"[—–]", ", ", text)
     text = re.sub(r"[*_~`^|\\<>]{2,}", " ", text)
     text = re.sub(r"!{2,}", "!", text)
     text = re.sub(r"\?{2,}", "?", text)
@@ -120,6 +121,7 @@ def strip_emojis_and_stickers(raw_text: str) -> str:
     text = re.sub(r"[ \t]+", " ", text)
     # Fix stray space before punctuation introduced after removing an emoji
     text = re.sub(r"\s+([,.;!?])", r"\1", text)
+    text = re.sub(r",\s*,+", ", ", text)
     # Remove punctuation-only lines left behind by emoji-only paragraphs
     lines = []
     for line in text.splitlines():
@@ -224,7 +226,7 @@ def segment_letter_script(
     clean_recipient = strip_emojis_and_stickers(recipient_name or "")
     if clean_recipient:
         segments.append({
-            "spoken_text": f"Dearest {clean_recipient}...",
+            "spoken_text": f"Dearest {clean_recipient},",
             "emotion": "affectionate" if overall_emotion in ("affectionate", "nostalgic") else "warm",
         })
 
@@ -255,7 +257,7 @@ def segment_letter_script(
     clean_sender = strip_emojis_and_stickers(sender_name or "")
     if clean_sender:
         segments.append({
-            "spoken_text": f"With all my love... {clean_sender}.",
+            "spoken_text": f"With all my love, {clean_sender}.",
             "emotion": "affectionate",
         })
 

@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import io
 import logging
@@ -169,7 +170,7 @@ def get_voice_config(voice_id: str) -> Dict[str, Any]:
 
 def compute_narration_hash(text: str, voice_id: str) -> str:
     """Compute deterministic SHA-256 hash of personal letter text and voice configuration."""
-    normalized = f"edge-v3::{voice_id.strip()}::{(text or '').strip()}"
+    normalized = f"edge-v4::{voice_id.strip()}::{(text or '').strip()}"
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
@@ -179,24 +180,41 @@ async def _synthesize_segment_mp3(
     rate: str,
     pitch: str,
     volume: str,
+    max_attempts: int = 3,
 ) -> bytes:
-    """Synthesize a single clean spoken segment to MP3 bytes via edge-tts."""
+    """Synthesize clean spoken text to MP3 bytes via edge-tts with transient retry."""
     import edge_tts
 
-    communicate = edge_tts.Communicate(
-        text=text,
-        voice=edge_voice,
-        rate=rate,
-        pitch=pitch,
-        volume=volume,
-    )
-    buf = io.BytesIO()
-    async for chunk in communicate.stream():
-        if chunk.get("type") == "audio":
-            data = chunk.get("data")
-            if data:
-                buf.write(data)
-    return buf.getvalue()
+    last_err: Optional[Exception] = None
+    for attempt in range(max_attempts):
+        try:
+            communicate = edge_tts.Communicate(
+                text=text,
+                voice=edge_voice,
+                rate=rate,
+                pitch=pitch,
+                volume=volume,
+            )
+            buf = io.BytesIO()
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio":
+                    data = chunk.get("data")
+                    if data:
+                        buf.write(data)
+            mp3_bytes = buf.getvalue()
+            if mp3_bytes:
+                return mp3_bytes
+            last_err = RuntimeError("Neural TTS returned empty audio stream.")
+        except Exception as e:
+            last_err = e
+            if attempt < max_attempts - 1:
+                delay = 0.6 * (attempt + 1)
+                logger.warning(
+                    f"edge-tts attempt {attempt + 1}/{max_attempts} failed for '{edge_voice}', retrying in {delay:.1f}s: {e}"
+                )
+                await asyncio.sleep(delay)
+
+    raise RuntimeError(f"Voice synthesis failed after {max_attempts} attempts: {last_err}")
 
 
 async def _synthesize_script_to_mp3(
@@ -227,11 +245,11 @@ async def _synthesize_script_to_mp3(
     # Synthesize the ENTIRE cleaned letter in ONE continuous neural pass so prosody,
     # breathing, pitch contour, and cross-sentence flow match the silky-smooth preview
     # quality (zero splice seams, zero abrupt pitch/volume jumps between lines).
-    continuous_text = "\n\n".join(seg["spoken_text"] for seg in script["segments"]).strip()
+    continuous_text = " ".join(seg["spoken_text"] for seg in script["segments"]).strip()
     prosody = get_emotion_prosody(
         emotion=script["overall_emotion"],
-        base_rate_pct=voice_cfg["base_rate_pct"],
-        base_pitch_hz=voice_cfg["base_pitch_hz"],
+        base_rate_pct=0,
+        base_pitch_hz=0,
     )
     combined = await _synthesize_segment_mp3(
         text=continuous_text,
@@ -256,7 +274,7 @@ async def synthesize_preview_mp3(
     Returns (mp3_bytes, overall_emotion, emotion_label).
     """
     raw_sample = (text or "").strip()[:220] or DEFAULT_PREVIEW_SAMPLE
-    cache_key = hashlib.sha256(f"prev-v3::{voice_id}::{raw_sample}".encode("utf-8")).hexdigest()
+    cache_key = hashlib.sha256(f"prev-v4::{voice_id}::{raw_sample}".encode("utf-8")).hexdigest()
 
     if cache_key in _PREVIEW_CACHE:
         _PREVIEW_CACHE.move_to_end(cache_key)
@@ -270,8 +288,8 @@ async def synthesize_preview_mp3(
 
     prosody = get_emotion_prosody(
         emotion=emotion,
-        base_rate_pct=voice_cfg["base_rate_pct"],
-        base_pitch_hz=voice_cfg["base_pitch_hz"],
+        base_rate_pct=0,
+        base_pitch_hz=0,
     )
     mp3_bytes = await _synthesize_segment_mp3(
         text=clean_text,
@@ -364,31 +382,11 @@ async def synthesize_letter_narration(
     words_count = max(1, len(spoken_preview.split()))
     estimated_duration = max(2.0, round(words_count / 2.25, 1))
 
-    try:
-        mp3_bytes, script = await _synthesize_script_to_mp3(
-            raw_text=cleaned_raw,
-            voice_id=voice_id,
-            recipient_name=recipient_name,
-            sender_name=sender_name,
-        )
-        words_count = max(1, len(script["spoken_text"].split()))
-        estimated_duration = max(2.0, round(words_count / 2.25, 1))
-
-        if _configure_cloudinary():
-            upload_res = _upload_mp3_to_cloudinary(mp3_bytes, public_id)
-            delivery_url = upload_res.get("secure_url") or upload_res.get("url")
-            actual_duration = upload_res.get("duration")
-            if actual_duration and float(actual_duration) > 0:
-                estimated_duration = round(float(actual_duration), 1)
-            if not delivery_url:
-                raise RuntimeError("Cloudinary upload succeeded without returning a URL.")
-        else:
-            # Offline/test environment without Cloudinary credentials
-            delivery_url = f"browser-tts://{voice_id}/{text_hash[:12]}"
-            logger.warning("Cloudinary not configured; returning browser-tts descriptor.")
-    except Exception as e:
-        logger.warning(f"Neural TTS synthesis/upload failed, falling back cleanly: {e}")
+    has_cloudinary = _configure_cloudinary()
+    if not has_cloudinary:
+        # Offline/test environment without Cloudinary credentials
         delivery_url = f"browser-tts://{voice_id}/{text_hash[:12]}"
+        logger.warning("Cloudinary not configured; returning browser-tts descriptor.")
         return {
             "ai_narration_url": delivery_url,
             "ai_narration_public_id": public_id,
@@ -398,6 +396,25 @@ async def synthesize_letter_narration(
             "ai_duration_seconds": estimated_duration,
             "is_ai_enabled": True,
         }
+
+    # Never silently degrade to robotic browser-tts when Cloudinary is active —
+    # retry transient neural TTS drops automatically, or surface a clear retry error.
+    mp3_bytes, script = await _synthesize_script_to_mp3(
+        raw_text=cleaned_raw,
+        voice_id=voice_id,
+        recipient_name=recipient_name,
+        sender_name=sender_name,
+    )
+    words_count = max(1, len(script["spoken_text"].split()))
+    estimated_duration = max(2.0, round(words_count / 2.25, 1))
+
+    upload_res = _upload_mp3_to_cloudinary(mp3_bytes, public_id)
+    delivery_url = upload_res.get("secure_url") or upload_res.get("url")
+    actual_duration = upload_res.get("duration")
+    if actual_duration and float(actual_duration) > 0:
+        estimated_duration = round(float(actual_duration), 1)
+    if not delivery_url:
+        raise RuntimeError("Cloudinary upload succeeded without returning a URL.")
 
     return {
         "ai_narration_url": delivery_url,

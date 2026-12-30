@@ -392,6 +392,12 @@ async def generate_ai_narration(
             record = await update_ai_narration_metadata(db, record, ai_data)
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        except RuntimeError as e:
+            logger.warning(f"AI narration temporarily unavailable: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Voice synthesis service is temporarily busy. Please wait a moment and click Regenerate again.",
+            )
         except Exception as e:
             logger.error(f"AI narration synthesis failed: {e}")
             raise HTTPException(

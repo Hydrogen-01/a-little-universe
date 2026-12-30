@@ -138,66 +138,6 @@ export default function LetterAudioManager({
     };
   }, [slug, editToken]);
 
-  // Silently warm up voice previews in small batches (2 at a time) so every click plays instantaneously
-  useEffect(() => {
-    if (!voices.length) return;
-    let cancelled = false;
-    const rawSample = (personalMessage || "").trim().slice(0, 160);
-
-    const warmQueue = async () => {
-      const queue = voices.filter((voice) => {
-        const cacheKey = `${voice.voice_id}::${rawSample}`;
-        return (
-          !previewBlobCacheRef.current.has(cacheKey) &&
-          !previewInFlightRef.current.has(cacheKey)
-        );
-      });
-
-      const worker = async () => {
-        while (!cancelled && isMountedRef.current && queue.length > 0) {
-          const voice = queue.shift();
-          if (!voice) return;
-          const cacheKey = `${voice.voice_id}::${rawSample}`;
-          if (
-            previewBlobCacheRef.current.has(cacheKey) ||
-            previewInFlightRef.current.has(cacheKey)
-          ) {
-            continue;
-          }
-
-          const promise = universeApi
-            .previewAIVoice({
-              voiceId: voice.voice_id,
-              text: rawSample || undefined,
-            })
-            .then((result) => {
-              if (cancelled || !isMountedRef.current) {
-                URL.revokeObjectURL(result.blobUrl);
-                return null;
-              }
-              previewBlobCacheRef.current.set(cacheKey, result);
-              return result;
-            })
-            .catch(() => null)
-            .finally(() => {
-              previewInFlightRef.current.delete(cacheKey);
-            });
-
-          previewInFlightRef.current.set(cacheKey, promise);
-          await promise;
-        }
-      };
-
-      await Promise.all([worker(), worker()]);
-    };
-
-    warmQueue();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [voices, personalMessage]);
-
   // Refresh letter audio after mutations
   const refreshData = async () => {
     if (!slug || !editToken) return;

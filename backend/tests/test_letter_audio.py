@@ -203,16 +203,30 @@ async def test_letter_audio_complete_lifecycle():
             assert pub_after_vo.json()["narration_type"] == "voiceover"
             assert pub_after_vo.json()["audio_url"] == mock_resource["secure_url"]
 
-            # 7. AI Narration Fallback Generation
-            ai_gen_resp = await client.post(
-                f"/api/v1/universes/{slug_a}/letter-audio/ai/generate",
-                headers={"X-Edit-Token": token_a},
-                json={"voice_id": "en-US-Neural2-F"},
-            )
+            # 7. AI Narration Fallback Generation (mock neural synthesis + Cloudinary upload for offline isolation)
+            mock_mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00mock-neural-mp3"
+            mock_script = {"spoken_text": "Happy Birthday!", "overall_emotion": "affectionate", "emotion_label": "Affectionate & Tender"}
+            mock_upload_res = {
+                "secure_url": f"https://res.cloudinary.com/test/video/upload/universes/{u_id_a}/letter_audio/ai_narration_mock.mp3",
+                "duration": 18.4,
+            }
+            with patch(
+                "app.services.tts_service._synthesize_script_to_mp3",
+                return_value=(mock_mp3, mock_script),
+            ), patch(
+                "app.services.tts_service._upload_mp3_to_cloudinary",
+                return_value=mock_upload_res,
+            ):
+                ai_gen_resp = await client.post(
+                    f"/api/v1/universes/{slug_a}/letter-audio/ai/generate",
+                    headers={"X-Edit-Token": token_a},
+                    json={"voice_id": "en-US-Neural2-F"},
+                )
             assert ai_gen_resp.status_code == 200
             ai_data = ai_gen_resp.json()
             assert ai_data["ai_narration"] is not None
             assert ai_data["ai_narration"]["voice_id"] == "en-US-Neural2-F"
+            assert ai_data["ai_narration"]["url"] == mock_upload_res["secure_url"]
 
             # 8. Priority Resolution: Personal voiceover takes priority over AI narration
             pub_both = await client.get(f"/api/v1/universes/{slug_a}/letter-audio")

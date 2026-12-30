@@ -73,7 +73,7 @@ def test_get_emotion_prosody_clamps_and_formats_edge_tts_strings():
     assert prosody["rate"].endswith("%")
     assert prosody["pitch"].endswith("Hz")
     assert prosody["volume"].endswith("%")
-    assert prosody["rate"] == "-12%"
+    assert prosody["rate"] == "-6%"
 
     clamped = get_emotion_prosody("nostalgic", base_rate_pct=-25, base_pitch_hz=-15)
     assert clamped["rate"] == "-25%"
