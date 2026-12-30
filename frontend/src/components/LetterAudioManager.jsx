@@ -59,6 +59,7 @@ export default function LetterAudioManager({
   const previewAudioRef = useRef(null);
   const voicePreviewAudioRef = useRef(null);
   const previewBlobCacheRef = useRef(new Map());
+  const previewInFlightRef = useRef(new Map());
   const isMountedRef = useRef(true);
 
   // Upload state
@@ -111,6 +112,7 @@ export default function LetterAudioManager({
     });
 
     const previewBlobCache = previewBlobCacheRef.current;
+    const previewInFlight = previewInFlightRef.current;
 
     return () => {
       isMounted = false;
@@ -130,8 +132,50 @@ export default function LetterAudioManager({
         if (entry?.blobUrl) URL.revokeObjectURL(entry.blobUrl);
       });
       previewBlobCache.clear();
+      previewInFlight.clear();
     };
   }, [slug, editToken]);
+
+  // Silently warm up voice previews in the background so clicking Preview plays instantaneously
+  useEffect(() => {
+    if (!voices.length) return;
+    let cancelled = false;
+    const rawSample = (personalMessage || "").trim().slice(0, 160);
+
+    voices.forEach((voice) => {
+      const cacheKey = `${voice.voice_id}::${rawSample}`;
+      if (
+        previewBlobCacheRef.current.has(cacheKey) ||
+        previewInFlightRef.current.has(cacheKey)
+      ) {
+        return;
+      }
+
+      const promise = universeApi
+        .previewAIVoice({
+          voiceId: voice.voice_id,
+          text: rawSample || undefined,
+        })
+        .then((result) => {
+          if (cancelled || !isMountedRef.current) {
+            URL.revokeObjectURL(result.blobUrl);
+            return null;
+          }
+          previewBlobCacheRef.current.set(cacheKey, result);
+          return result;
+        })
+        .catch(() => null)
+        .finally(() => {
+          previewInFlightRef.current.delete(cacheKey);
+        });
+
+      previewInFlightRef.current.set(cacheKey, promise);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [voices, personalMessage]);
 
   // Refresh letter audio after mutations
   const refreshData = async () => {
@@ -178,23 +222,36 @@ export default function LetterAudioManager({
 
     stopVoiceSamplePreview();
 
-    // Send raw letter excerpt (with emojis intact so backend analyzes their emotion without reading them aloud)
-    const rawSample = (personalMessage || "").trim().slice(0, 260);
+    // Send a crisp raw letter excerpt (<=160 chars, keeping emojis intact so backend analyzes emotion)
+    const rawSample = (personalMessage || "").trim().slice(0, 160);
     const cacheKey = `${voice.voice_id}::${rawSample}`;
 
     try {
       let cached = previewBlobCacheRef.current.get(cacheKey);
       if (!cached) {
         setLoadingPreviewVoiceId(voice.voice_id);
-        cached = await universeApi.previewAIVoice({
-          voiceId: voice.voice_id,
-          text: rawSample || undefined,
-        });
-        if (!isMountedRef.current) {
-          URL.revokeObjectURL(cached.blobUrl);
-          return;
+        let inFlight = previewInFlightRef.current.get(cacheKey);
+        if (!inFlight) {
+          inFlight = universeApi
+            .previewAIVoice({
+              voiceId: voice.voice_id,
+              text: rawSample || undefined,
+            })
+            .then((result) => {
+              if (!isMountedRef.current) {
+                URL.revokeObjectURL(result.blobUrl);
+                return null;
+              }
+              previewBlobCacheRef.current.set(cacheKey, result);
+              return result;
+            })
+            .finally(() => {
+              previewInFlightRef.current.delete(cacheKey);
+            });
+          previewInFlightRef.current.set(cacheKey, inFlight);
         }
-        previewBlobCacheRef.current.set(cacheKey, cached);
+        cached = await inFlight;
+        if (!cached || !isMountedRef.current) return;
       }
 
       if (!voicePreviewAudioRef.current) {

@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import io
 import logging
@@ -11,6 +12,7 @@ import cloudinary
 import cloudinary.uploader
 from app.config import settings
 from app.services.narration_script import (
+    analyze_emotion,
     get_emotion_prosody,
     segment_letter_script,
     strip_emojis_and_stickers,
@@ -18,8 +20,9 @@ from app.services.narration_script import (
 
 logger = logging.getLogger("uvicorn.error")
 
-# Curated catalog mapped to Microsoft's most natural, caring, expressive
-# multilingual neural voices (free via edge-tts, zero API key required).
+# Curated catalog mapped to Microsoft's fast, warm, expressive neural voices
+# (free via edge-tts, zero API key required). Non-multilingual variants synthesize
+# 2-6x faster while preserving natural human warmth and intonation.
 CURATED_AI_VOICES: List[Dict[str, Any]] = [
     {
         "voice_id": "en-US-Neural2-F",
@@ -28,7 +31,7 @@ CURATED_AI_VOICES: List[Dict[str, Any]] = [
         "gender": "Female",
         "description": "Warm, caring, and genuinely expressive — perfect for heartfelt birthday letters.",
         "preview_audio_url": None,
-        "edge_voice": "en-US-AvaMultilingualNeural",
+        "edge_voice": "en-US-AvaNeural",
         "base_rate_pct": -2,
         "base_pitch_hz": 0,
     },
@@ -39,7 +42,7 @@ CURATED_AI_VOICES: List[Dict[str, Any]] = [
         "gender": "Male",
         "description": "Warm, authentic, and deeply reassuring narration with natural pacing.",
         "preview_audio_url": None,
-        "edge_voice": "en-US-AndrewMultilingualNeural",
+        "edge_voice": "en-US-AndrewNeural",
         "base_rate_pct": -2,
         "base_pitch_hz": 0,
     },
@@ -50,7 +53,7 @@ CURATED_AI_VOICES: List[Dict[str, Any]] = [
         "gender": "Female",
         "description": "Gentle, cheerful, conversational voice with lifelike emotional flow.",
         "preview_audio_url": None,
-        "edge_voice": "en-US-EmmaMultilingualNeural",
+        "edge_voice": "en-US-EmmaNeural",
         "base_rate_pct": -3,
         "base_pitch_hz": 1,
     },
@@ -61,7 +64,7 @@ CURATED_AI_VOICES: List[Dict[str, Any]] = [
         "gender": "Male",
         "description": "Sincere, approachable, and intimate tone with natural warmth.",
         "preview_audio_url": None,
-        "edge_voice": "en-US-BrianMultilingualNeural",
+        "edge_voice": "en-US-BrianNeural",
         "base_rate_pct": -4,
         "base_pitch_hz": -1,
     },
@@ -156,23 +159,25 @@ async def _synthesize_script_to_mp3(
         ]
         script["spoken_text"] = fallback_line
 
-    audio_parts: List[bytes] = []
-    for seg in script["segments"]:
+    # Synthesize emotion-tagged segments concurrently for fast full-letter turnaround
+    semaphore = asyncio.Semaphore(4)
+
+    async def _render_seg(seg: Dict[str, Any]) -> bytes:
         prosody = get_emotion_prosody(
             emotion=seg["emotion"],
             base_rate_pct=voice_cfg["base_rate_pct"],
             base_pitch_hz=voice_cfg["base_pitch_hz"],
         )
-        mp3_bytes = await _synthesize_segment_mp3(
-            text=seg["spoken_text"],
-            edge_voice=voice_cfg["edge_voice"],
-            rate=prosody["rate"],
-            pitch=prosody["pitch"],
-            volume=prosody["volume"],
-        )
-        if mp3_bytes:
-            audio_parts.append(mp3_bytes)
+        async with semaphore:
+            return await _synthesize_segment_mp3(
+                text=seg["spoken_text"],
+                edge_voice=voice_cfg["edge_voice"],
+                rate=prosody["rate"],
+                pitch=prosody["pitch"],
+                volume=prosody["volume"],
+            )
 
+    audio_parts = [part for part in await asyncio.gather(*(_render_seg(s) for s in script["segments"])) if part]
     combined = b"".join(audio_parts)
     if not combined:
         raise RuntimeError("Neural TTS returned empty audio stream.")
@@ -184,19 +189,40 @@ async def synthesize_preview_mp3(
     voice_id: str,
     text: Optional[str] = None,
 ) -> Tuple[bytes, str, str]:
-    """Generate (and cache) an expressive neural MP3 voice preview.
+    """Generate (and cache) an expressive neural MP3 voice preview in a single fast request.
 
+    Emojis/stickers are stripped and analyzed for overall emotion before calling edge-tts.
     Returns (mp3_bytes, overall_emotion, emotion_label).
     """
-    raw_sample = (text or "").strip()[:300] or DEFAULT_PREVIEW_SAMPLE
-    cache_key = hashlib.sha256(f"prev-v2::{voice_id}::{raw_sample}".encode("utf-8")).hexdigest()
+    raw_sample = (text or "").strip()[:220] or DEFAULT_PREVIEW_SAMPLE
+    cache_key = hashlib.sha256(f"prev-v3::{voice_id}::{raw_sample}".encode("utf-8")).hexdigest()
 
     if cache_key in _PREVIEW_CACHE:
         _PREVIEW_CACHE.move_to_end(cache_key)
         return _PREVIEW_CACHE[cache_key]
 
-    mp3_bytes, script = await _synthesize_script_to_mp3(raw_sample, voice_id=voice_id)
-    result = (mp3_bytes, script["overall_emotion"], script["emotion_label"])
+    voice_cfg = get_voice_config(voice_id)
+    emotion, _ = analyze_emotion(raw_sample)
+    clean_text = strip_emojis_and_stickers(raw_sample).replace("\n", " ").strip()
+    if not clean_text:
+        clean_text = DEFAULT_PREVIEW_SAMPLE
+
+    prosody = get_emotion_prosody(
+        emotion=emotion,
+        base_rate_pct=voice_cfg["base_rate_pct"],
+        base_pitch_hz=voice_cfg["base_pitch_hz"],
+    )
+    mp3_bytes = await _synthesize_segment_mp3(
+        text=clean_text,
+        edge_voice=voice_cfg["edge_voice"],
+        rate=prosody["rate"],
+        pitch=prosody["pitch"],
+        volume=prosody["volume"],
+    )
+    if not mp3_bytes:
+        raise RuntimeError("Neural TTS returned empty preview audio.")
+
+    result = (mp3_bytes, emotion, prosody["label"])
 
     _PREVIEW_CACHE[cache_key] = result
     while len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX:
