@@ -174,29 +174,47 @@ body {
 
 /* ============================================================================
  * Physical Photo Album Textures & Realistic Book Binding Details
+ * Uses ::after overlays so Tailwind bg-gradient-* colors are NEVER wiped out!
  * ============================================================================ */
 .album-linen-cover {
+  position: relative;
+}
+.album-linen-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  z-index: 1;
   background-image:
     repeating-linear-gradient(
       0deg,
-      rgba(255, 255, 255, 0.025) 0px,
-      rgba(255, 255, 255, 0.025) 1px,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
       transparent 1px,
       transparent 3px
     ),
     repeating-linear-gradient(
       90deg,
-      rgba(255, 255, 255, 0.02) 0px,
-      rgba(255, 255, 255, 0.02) 1px,
+      rgba(0, 0, 0, 0.045) 0px,
+      rgba(0, 0, 0, 0.045) 1px,
       transparent 1px,
       transparent 3px
     );
 }
 
 .album-page-paper {
+  position: relative;
+}
+.album-page-paper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
   background-image:
     radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.45), transparent 55%),
-    radial-gradient(circle at 80% 85%, rgba(0, 0, 0, 0.025), transparent 60%);
+    radial-gradient(circle at 80% 85%, rgba(0, 0, 0, 0.03), transparent 60%);
 }
 
 .album-spine-gutter-left {

@@ -281,20 +281,51 @@ function AlbumPhotoFrame({
     dragRef.current = null;
   };
 
-  // Scroll-wheel / trackpad pinch zoom directly on the frame (auto-saves!)
-  const handleWheel = (e) => {
-    if (!editable || !onUpdatePref) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const delta = e.deltaY < 0 ? 0.08 : -0.08;
-    const nextZoom = Math.max(
-      1,
-      Math.min(2.2, Math.round((normalizedPref.zoom + delta) * 100) / 100)
-    );
-    if (nextZoom !== normalizedPref.zoom) {
-      commitPref({ ...normalizedPref, zoom: nextZoom });
-    }
-  };
+  // Native non-passive wheel listener so scrolling on a photo zooms ONLY
+  // the photo and NEVER scrolls the page or modal behind it!
+  const latestStateRef = useRef({
+    pref: normalizedPref,
+    onUpdatePref,
+    photoIndex,
+    editable,
+  });
+
+  useEffect(() => {
+    latestStateRef.current = {
+      pref: normalizedPref,
+      onUpdatePref,
+      photoIndex,
+      editable,
+    };
+  }, [normalizedPref, onUpdatePref, photoIndex, editable]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !editable) return;
+
+    const handleNativeWheel = (e) => {
+      const { pref, onUpdatePref: updateFn, photoIndex: idx } = latestStateRef.current;
+      if (!updateFn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      const nextZoom = Math.max(
+        1,
+        Math.min(2.2, Math.round((pref.zoom + delta) * 100) / 100)
+      );
+      if (nextZoom !== pref.zoom) {
+        updateFn(idx, { ...pref, zoom: nextZoom });
+        setSavedFlash(true);
+        if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = setTimeout(() => setSavedFlash(false), 1100);
+      }
+    };
+
+    el.addEventListener("wheel", handleNativeWheel, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", handleNativeWheel);
+    };
+  }, [editable]);
 
   // Double-click toggles quick 100% ↔ 150% zoom
   const handleDoubleClick = (e) => {
@@ -316,7 +347,7 @@ function AlbumPhotoFrame({
     <div
       className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${material.matBorder} p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-shadow duration-300 overflow-hidden`}
     >
-      {/* Photo Viewport: Directly draggable + zoomable when editable, click-to-lightbox when viewing */}
+      {/* Photo Viewport: Directly draggable + wheel-zoomable (page scroll locked!) */}
       {editable ? (
         <div
           ref={viewportRef}
@@ -324,10 +355,9 @@ function AlbumPhotoFrame({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          onWheel={handleWheel}
           onDoubleClick={handleDoubleClick}
           title="Drag to move • Scroll or use slider to zoom • Double-click for quick zoom (auto-saves)"
-          className="relative block w-full flex-1 min-h-0 overflow-hidden cursor-grab active:cursor-grabbing touch-none select-none bg-[#ede4d8]"
+          className="relative block w-full flex-1 min-h-0 overflow-hidden cursor-grab active:cursor-grabbing touch-none select-none overscroll-contain bg-[#ede4d8]"
         >
           <img
             src={imgUrl}
@@ -813,9 +843,10 @@ function ClosedAlbumCover({
             ))}
           </div>
 
-          {/* Textured Vintage Leather Front Hardcover */}
+          {/* Textured Vintage Leather Front Hardcover (guaranteed rich dark base + linen texture overlay) */}
           <div
             className={`relative flex-1 rounded-[10px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-7 py-8 sm:px-9 sm:py-10 flex flex-col items-center justify-between min-h-[420px] sm:min-h-[465px] overflow-hidden`}
+            style={{ backgroundColor: "#4a1c2b" }}
           >
             {/* Subtle Leather Grain & Warm Vignette */}
             <div
@@ -833,12 +864,12 @@ function ClosedAlbumCover({
             <OrnateCorner position="bl" />
             <OrnateCorner position="br" />
 
-            {/* Top Foil Title (High-Contrast Embossed Gold) */}
-            <div className="relative z-10 text-center space-y-1.5 pt-2 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.32em] text-[#fce8c0]">
+            {/* Top Foil Title (High-Contrast Embossed Gold on Dark Leather) */}
+            <div className="relative z-10 text-center space-y-1.5 pt-2 px-4 py-2 rounded-xl bg-black/22 border border-[#f5dfa8]/25 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-[#fceac6]">
                 Keepsake Scrapbook
               </p>
-              <h3 className="text-2xl sm:text-[32px] font-serif italic font-semibold tracking-wide text-[#fff7e6]">
+              <h3 className="text-2xl sm:text-[32px] font-serif italic font-semibold tracking-wide text-[#fff9ec]">
                 For {recipientName}
               </h3>
             </div>
