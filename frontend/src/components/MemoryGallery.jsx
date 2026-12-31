@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Sparkles,
   Heart,
@@ -7,8 +7,315 @@ import {
   ChevronRight,
   X,
   Calendar,
+  BookOpen,
+  LayoutGrid,
+  Volume2,
+  VolumeX,
+  Maximize2,
 } from "lucide-react";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
+import {
+  buildAlbumSpreads,
+  getStackThickness,
+  formatSpreadRange,
+  getAlbumMaterial,
+} from "../utils/albumLayout";
+
+/**
+ * Lightweight Web Audio synthesizer for soft matte-paper page-turn rustle SFX.
+ */
+class PageTurnAudio {
+  constructor() {
+    this.ctx = null;
+    this.noiseBuffer = null;
+  }
+
+  init() {
+    if (typeof window === "undefined") return;
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    if (this.ctx && !this.noiseBuffer) {
+      const sampleRate = this.ctx.sampleRate;
+      const length = Math.floor(sampleRate * 0.65);
+      const buffer = this.ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        // Soft warm paper grain blend
+        last = last * 0.68 + white * 0.32;
+        data[i] = last * 0.85 + white * 0.15;
+      }
+      this.noiseBuffer = buffer;
+    }
+  }
+
+  playFlip(direction = 1) {
+    this.init();
+    if (!this.ctx || !this.noiseBuffer) return;
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.setValueAtTime(1.15, now);
+      // Forward turn sweeps slightly brighter; backward slightly warmer
+      const startFreq = direction >= 0 ? 780 : 1250;
+      const midFreq = direction >= 0 ? 1850 : 920;
+      filter.frequency.setValueAtTime(startFreq, now);
+      filter.frequency.exponentialRampToValueAtTime(midFreq, now + 0.19);
+      filter.frequency.exponentialRampToValueAtTime(520, now + 0.42);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.075, now + 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.032, now + 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.46);
+    } catch {
+      // Ignore autoplay / audio context restrictions gracefully
+    }
+  }
+}
+
+const pageTurnAudio = new PageTurnAudio();
+
+/**
+ * Formats an optional creation timestamp cleanly.
+ */
+function formatMemoryDate(dateStr) {
+  if (!dateStr) return "";
+  try {
+    return new Date(dateStr).toLocaleDateString(undefined, {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Single archival matted photograph tile used inside album spreads.
+ */
+function AlbumPhotoFrame({
+  entry,
+  recipientName,
+  material,
+  onSelect,
+  variant = "compact", // "hero" | "wide" | "compact" | "split"
+  width = 900,
+}) {
+  const { photo, photoIndex } = entry;
+  const imgUrl = getOptimizedCloudinaryUrl(
+    photo.secure_url || photo.storage_path,
+    { width, quality: "auto" }
+  );
+  const formattedDate = formatMemoryDate(photo.created_at);
+
+  const aspectClass =
+    variant === "hero"
+      ? "flex-1 min-h-0"
+      : variant === "wide"
+        ? "flex-1 min-h-0"
+        : variant === "split"
+          ? "flex-1 min-h-0"
+          : "flex-1 min-h-0";
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(photoIndex)}
+      aria-label={`View memory ${photoIndex + 1}${photo.caption ? `: ${photo.caption}` : ""}`}
+      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${material.matBorder} p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.08)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.16)] transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/80 overflow-hidden`}
+    >
+      {/* Photo Viewport */}
+      <div
+        className={`relative w-full ${aspectClass} overflow-hidden ${
+          material.isDark ? "bg-[#140f20]" : "bg-[#f3ece8]"
+        }`}
+      >
+        <img
+          src={imgUrl}
+          alt={photo.caption || `Memory of ${recipientName} #${photoIndex + 1}`}
+          loading="lazy"
+          draggable="false"
+          className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+        />
+
+        {/* Subtle Zoom Indicator on Hover */}
+        <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
+          <Maximize2 className="w-3.5 h-3.5" />
+        </div>
+
+        {/* Tiny Index Stamp */}
+        <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-black/40 backdrop-blur-sm text-white/95 text-[9px] font-mono tracking-wider opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
+          #{photoIndex + 1}
+        </div>
+      </div>
+
+      {/* Archival Caption Strip */}
+      <div
+        className={`${
+          variant === "hero" ? "pt-2.5 pb-1 px-1" : "pt-1.5 pb-0.5 px-0.5"
+        } flex flex-col justify-center gap-0.5 shrink-0`}
+      >
+        <p
+          className={`font-serif italic ${material.inkPrimary} ${
+            variant === "hero"
+              ? "text-sm sm:text-[15px] leading-snug line-clamp-2"
+              : "text-[11px] sm:text-xs leading-tight line-clamp-1"
+          }`}
+        >
+          {photo.caption || `Cherished memory #${photoIndex + 1}`}
+        </p>
+
+        {variant === "hero" && formattedDate && (
+          <div className={`flex items-center gap-1 text-[10px] ${material.inkFaint} font-sans tracking-wide`}>
+            <Calendar className="w-2.5 h-2.5 opacity-80" />
+            <span>{formattedDate}</span>
+          </div>
+        )}
+      </div>
+    </button>
+  );
+}
+
+/**
+ * Renders one side (left or right page) of an open physical album spread.
+ */
+function AlbumPageContent({
+  page,
+  side,
+  recipientName,
+  material,
+  onSelectPhoto,
+  spreadNumber,
+  totalSpreads,
+}) {
+  const pageNum = side === "left" ? spreadNumber * 2 - 1 : spreadNumber * 2;
+
+  if (!page) return null;
+
+  return (
+    <div
+      className={`relative w-full h-full flex flex-col justify-between p-5 sm:p-7 lg:p-8 bg-gradient-to-br ${material.pageSurface} album-page-paper select-none`}
+    >
+      {/* Page Content Area */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col">
+        {page.layout === "collage-3" && (
+          <div className="h-full grid grid-rows-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3 sm:gap-3.5 min-h-0">
+            {/* Top wide feature photo */}
+            <div className="min-h-0 flex">
+              <AlbumPhotoFrame
+                entry={page.items[0]}
+                recipientName={recipientName}
+                material={material}
+                onSelect={onSelectPhoto}
+                variant="wide"
+                width={900}
+              />
+            </div>
+
+            {/* Bottom paired photos side-by-side (matches reference book spread) */}
+            <div className="min-h-0 grid grid-cols-2 gap-3 sm:gap-3.5">
+              {page.items.slice(1, 3).map((entry) => (
+                <div key={entry.photo.id ?? entry.photoIndex} className="min-h-0 flex">
+                  <AlbumPhotoFrame
+                    entry={entry}
+                    recipientName={recipientName}
+                    material={material}
+                    onSelect={onSelectPhoto}
+                    variant="compact"
+                    width={650}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {page.layout === "split-2" && (
+          <div className="h-full grid grid-rows-2 gap-3.5 sm:gap-4 min-h-0">
+            {page.items.map((entry) => (
+              <div key={entry.photo.id ?? entry.photoIndex} className="min-h-0 flex">
+                <AlbumPhotoFrame
+                  entry={entry}
+                  recipientName={recipientName}
+                  material={material}
+                  onSelect={onSelectPhoto}
+                  variant="split"
+                  width={900}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {page.layout === "hero-1" && (
+          <div className="h-full flex flex-col justify-center min-h-0">
+            <AlbumPhotoFrame
+              entry={page.items[0]}
+              recipientName={recipientName}
+              material={material}
+              onSelect={onSelectPhoto}
+              variant="hero"
+              width={1200}
+            />
+          </div>
+        )}
+
+        {(page.layout === "dedication" || page.layout === "closing") && (
+          <div className="h-full flex flex-col items-center justify-center text-center px-4 sm:px-8 space-y-5">
+            <div className={`w-12 h-[1px] ${material.accentLine} rounded-full`} />
+            <div className="space-y-2.5">
+              <p className={`text-[10px] uppercase tracking-[0.28em] font-sans ${material.inkFaint}`}>
+                {page.layout === "dedication" ? "Keepsake Album" : "Always & Forever"}
+              </p>
+              <h3 className={`text-2xl sm:text-3xl font-serif italic font-light ${material.inkPrimary}`}>
+                {page.layout === "dedication"
+                  ? `Moments with ${recipientName}`
+                  : "More Memories Ahead"}
+              </h3>
+              <p className={`text-xs sm:text-sm font-serif ${material.inkMuted} leading-relaxed max-w-xs mx-auto`}>
+                {page.layout === "dedication"
+                  ? "A single cherished frame held carefully in ink and light — may many more pages follow."
+                  : "Every captured smile becomes a permanent constellation in this little universe."}
+              </p>
+            </div>
+            <Heart className={`w-4 h-4 ${material.accentText} opacity-75`} />
+            <div className={`w-12 h-[1px] ${material.accentLine} rounded-full`} />
+          </div>
+        )}
+      </div>
+
+      {/* Subtle Printed Folio Page Footer */}
+      <div
+        className={`relative z-10 pt-3 flex items-center ${
+          side === "left" ? "justify-between" : "justify-between flex-row-reverse"
+        } text-[10px] font-serif tracking-widest ${material.inkFaint}`}
+      >
+        <span>{String(pageNum).padStart(2, "0")}</span>
+        <span className="uppercase tracking-[0.22em] text-[9px] font-sans opacity-75">
+          {side === "left" ? recipientName : `${spreadNumber}/${totalSpreads}`}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export default function MemoryGallery({
   media = [],
@@ -16,14 +323,110 @@ export default function MemoryGallery({
   recipientName = "Loved One",
   themeConfig = null,
 }) {
-  const photoList = (media || []).filter(
-    (item) => !item.media_type || item.media_type === "photo"
+  const shouldReduceMotion = useReducedMotion();
+  const photoList = useMemo(
+    () => (media || []).filter((item) => !item.media_type || item.media_type === "photo"),
+    [media]
   );
-  const [activePhotoIndex, setActivePhotoIndex] = useState(null);
-  const accentGradient = themeConfig?.accentGradient || "from-pink-600 via-rose-500 to-purple-600";
 
-  // Keyboard navigation for lightbox
-  const handleKeyDown = useCallback(
+  const [viewMode, setViewMode] = useState("album"); // "album" | "grid"
+  const [spreadIndex, setSpreadIndex] = useState(0);
+  const [mobilePageIndex, setMobilePageIndex] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(null);
+
+  // Active 3D page flip transition state
+  const [flipState, setFlipState] = useState(null);
+  // flipState: { direction: 1 | -1, fromIndex: number, toIndex: number }
+  const flipTimerRef = useRef(null);
+  const touchStartXRef = useRef(null);
+
+  const themeId = themeConfig?.id || "celestial-blush";
+  const material = useMemo(() => getAlbumMaterial(themeId), [themeId]);
+  const accentGradient =
+    themeConfig?.accentGradient || "from-pink-600 via-rose-500 to-purple-600";
+  const headingTextClass = material.isDark ? "text-[#f8f5ff]" : "text-gray-900";
+  const mutedTextClass = material.isDark ? "text-[#c2b9d6]" : "text-gray-500";
+
+  const spreads = useMemo(() => buildAlbumSpreads(photoList), [photoList]);
+  const safeSpreadIndex =
+    spreads.length > 0 ? Math.min(spreadIndex, spreads.length - 1) : 0;
+  const safeMobileIndex =
+    photoList.length > 0 ? Math.min(mobilePageIndex, photoList.length - 1) : 0;
+
+  useEffect(() => {
+    return () => {
+      if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
+    };
+  }, []);
+
+  // Desktop spread turn with realistic 3D flip animation
+  const turnSpread = useCallback(
+    (direction) => {
+      if (flipState || spreads.length <= 1) return;
+      const target = safeSpreadIndex + direction;
+      if (target < 0 || target >= spreads.length) return;
+
+      if (soundEnabled) pageTurnAudio.playFlip(direction);
+
+      if (shouldReduceMotion) {
+        setSpreadIndex(target);
+        return;
+      }
+
+      setFlipState({
+        direction,
+        fromIndex: safeSpreadIndex,
+        toIndex: target,
+      });
+
+      flipTimerRef.current = setTimeout(() => {
+        setSpreadIndex(target);
+        setFlipState(null);
+      }, 720);
+    },
+    [flipState, spreads.length, safeSpreadIndex, soundEnabled, shouldReduceMotion]
+  );
+
+  // Jump directly to a specific spread from scrubber dots
+  const jumpToSpread = useCallback(
+    (target) => {
+      if (flipState || target === safeSpreadIndex || target < 0 || target >= spreads.length) {
+        return;
+      }
+      const direction = target > safeSpreadIndex ? 1 : -1;
+      if (soundEnabled) pageTurnAudio.playFlip(direction);
+      if (shouldReduceMotion) {
+        setSpreadIndex(target);
+        return;
+      }
+      setFlipState({
+        direction,
+        fromIndex: safeSpreadIndex,
+        toIndex: target,
+      });
+      flipTimerRef.current = setTimeout(() => {
+        setSpreadIndex(target);
+        setFlipState(null);
+      }, 720);
+    },
+    [flipState, safeSpreadIndex, spreads.length, soundEnabled, shouldReduceMotion]
+  );
+
+  // Mobile single-page turn
+  const turnMobilePage = useCallback(
+    (direction) => {
+      if (photoList.length <= 1) return;
+      const target = safeMobileIndex + direction;
+      if (target < 0 || target >= photoList.length) return;
+      if (soundEnabled) pageTurnAudio.playFlip(direction);
+      setMobilePageIndex(target);
+    },
+    [photoList.length, safeMobileIndex, soundEnabled]
+  );
+
+  // Lightbox keyboard navigation
+  const handleLightboxKeyDown = useCallback(
     (e) => {
       if (activePhotoIndex === null) return;
       if (e.key === "Escape") {
@@ -38,9 +441,49 @@ export default function MemoryGallery({
   );
 
   useEffect(() => {
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleKeyDown]);
+    window.addEventListener("keydown", handleLightboxKeyDown);
+    return () => window.removeEventListener("keydown", handleLightboxKeyDown);
+  }, [handleLightboxKeyDown]);
+
+  // Scoped keyboard navigation inside the album region
+  const handleAlbumKeyDown = (e) => {
+    if (activePhotoIndex !== null || viewMode !== "album") return;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        turnMobilePage(1);
+      } else {
+        turnSpread(1);
+      }
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        turnMobilePage(-1);
+      } else {
+        turnSpread(-1);
+      }
+    }
+  };
+
+  // Swipe handlers for mobile / touch
+  const handleTouchStart = (e) => {
+    touchStartXRef.current = e.touches?.[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e, isMobile) => {
+    if (touchStartXRef.current === null) return;
+    const endX = e.changedTouches?.[0]?.clientX;
+    if (typeof endX !== "number") return;
+    const delta = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(delta) < 42) return;
+    const dir = delta < 0 ? 1 : -1;
+    if (isMobile) {
+      turnMobilePage(dir);
+    } else {
+      turnSpread(dir);
+    }
+  };
 
   const activePhoto = activePhotoIndex !== null ? photoList[activePhotoIndex] : null;
 
@@ -49,25 +492,20 @@ export default function MemoryGallery({
     return (
       <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16 text-center">
         <div className="space-y-3 mb-8">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-100/60 text-pink-700 text-xs font-semibold uppercase tracking-wider animate-pulse">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Gathering Memories...</span>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full glass-panel-subtle text-xs font-semibold uppercase tracking-wider animate-pulse">
+            <Sparkles className="w-3.5 h-3.5 text-pink-500" />
+            <span className={mutedTextClass}>Opening Memory Album...</span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-serif text-gray-800 font-light">
-            Illuminating The Memory Constellation
+          <h2 className={`text-2xl sm:text-3xl font-serif font-light ${headingTextClass}`}>
+            Binding Your Keepsake Pages
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="rounded-3xl bg-white/50 border border-pink-100/70 p-4 shadow-sm animate-pulse space-y-3"
-            >
-              <div className="w-full aspect-[4/3] rounded-2xl bg-pink-100/50" />
-              <div className="h-4 bg-pink-100/60 rounded-full w-3/4 mx-auto" />
-            </div>
-          ))}
+        <div className="max-w-4xl mx-auto rounded-2xl p-4 sm:p-6 glass-panel animate-pulse">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="aspect-[4/3] rounded-xl bg-pink-200/30" />
+            <div className="aspect-[4/3] rounded-xl bg-purple-200/30" />
+          </div>
         </div>
       </section>
     );
@@ -76,7 +514,7 @@ export default function MemoryGallery({
   // Thoughtful Empty State (Zero Fabricated Content)
   if (!photoList || photoList.length === 0) {
     return (
-      <section className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-12 sm:py-16 text-center">
+      <section className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-12 sm:py-16 text-center relative z-10">
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -84,118 +522,757 @@ export default function MemoryGallery({
           className="rounded-3xl glass-panel-subtle border border-pink-100/80 p-8 sm:p-12 shadow-sm space-y-4"
         >
           <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-pink-100 via-rose-100 to-purple-100 flex items-center justify-center mx-auto text-pink-500 shadow-inner">
-            <Sparkles className="w-7 h-7" />
+            <BookOpen className="w-7 h-7" />
           </div>
 
           <div className="space-y-2">
-            <h3 className="text-xl sm:text-2xl font-serif text-gray-800 font-medium">
-              A Constellation of Memories
+            <h3 className={`text-xl sm:text-2xl font-serif font-medium ${headingTextClass}`}>
+              A Keepsake Photo Album
             </h3>
-            <p className="text-xs sm:text-sm text-gray-500 font-light max-w-md mx-auto leading-relaxed">
-              Photographs pinned to this universe will shine here like luminous stars in {recipientName}&apos;s constellation.
+            <p className={`text-xs sm:text-sm font-light max-w-md mx-auto leading-relaxed ${mutedTextClass}`}>
+              Photographs pinned to this universe will unfold here as a hardcover lay-flat album filled with memories for {recipientName}.
             </p>
           </div>
 
-          <div className="pt-2 flex items-center justify-center gap-1.5 text-xs text-pink-600/70 font-serif italic">
+          <div className="pt-2 flex items-center justify-center gap-1.5 text-xs text-pink-600/80 font-serif italic">
             <Heart className="w-3.5 h-3.5 fill-pink-300 text-pink-400" />
-            <span>Ready to hold your most cherished moments</span>
+            <span>Ready to hold your most cherished pages</span>
           </div>
         </motion.div>
       </section>
     );
   }
 
+  // Determine which spread pages are visible beneath and on the turning 3D sheet
+  const isFlippingForward = flipState?.direction === 1;
+  const isFlippingBackward = flipState?.direction === -1;
+
+  const baseLeftSpread = isFlippingForward
+    ? spreads[flipState.fromIndex]
+    : isFlippingBackward
+      ? spreads[flipState.toIndex]
+      : spreads[safeSpreadIndex];
+
+  const baseRightSpread = isFlippingForward
+    ? spreads[flipState.toIndex]
+    : isFlippingBackward
+      ? spreads[flipState.fromIndex]
+      : spreads[safeSpreadIndex];
+
+  const activeSpread = spreads[safeSpreadIndex];
+  const stackThickness = getStackThickness(
+    flipState ? flipState.toIndex : safeSpreadIndex,
+    spreads.length,
+    4,
+    14
+  );
+
+  const mobileStack = getStackThickness(safeMobileIndex, photoList.length, 3, 10);
+  const currentMobilePhoto = photoList[safeMobileIndex];
+
   return (
-    <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-20 text-center relative z-10">
+    <section
+      id="memories"
+      className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-20 text-center relative z-10"
+    >
       {/* Section Header */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.6 }}
-        className="space-y-3 mb-10 sm:mb-14"
+        className="space-y-3 mb-8 sm:mb-10"
       >
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/70 backdrop-blur-md border border-white text-xs font-semibold uppercase tracking-wider text-pink-700 shadow-sm">
-          <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-          <span>Memory Constellation</span>
-          <Heart className="w-3 h-3 text-pink-500 fill-pink-400" />
+        <div
+          className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full backdrop-blur-md border text-xs font-semibold uppercase tracking-wider shadow-sm ${material.chipBg}`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Keepsake Photo Album</span>
+          <Heart className="w-3 h-3 fill-current opacity-80" />
         </div>
 
-        <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif text-gray-900 font-light tracking-tight">
-          <span>Moments Treasured In </span>
+        <h2 className={`text-3xl sm:text-4xl md:text-5xl font-serif font-light tracking-tight ${headingTextClass}`}>
+          <span>Moments Bound In </span>
           <span className={`italic font-normal text-transparent bg-clip-text bg-gradient-to-r ${accentGradient}`}>
             Time
           </span>
         </h2>
-        <p className="text-xs sm:text-sm text-gray-500 font-light max-w-lg mx-auto">
-          Every photograph is a constellation star holding warmth, laughter, and affection for {recipientName}.
+        <p className={`text-xs sm:text-sm font-light max-w-lg mx-auto ${mutedTextClass}`}>
+          Flip through the pages of {recipientName}&apos;s keepsake album. Tap any photograph to linger over the full memory and caption.
         </p>
+
+        {/* View & Sound Toolbar */}
+        <div className="pt-2 flex items-center justify-center gap-2.5 flex-wrap">
+          <div
+            role="tablist"
+            aria-label="Gallery view mode"
+            className={`inline-flex items-center p-1 rounded-full border backdrop-blur-md shadow-sm ${material.chipBg}`}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "album"}
+              onClick={() => setViewMode("album")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                viewMode === "album"
+                  ? `bg-gradient-to-r ${themeConfig?.accentGradient || "from-pink-500 to-rose-500"} text-white shadow-sm`
+                  : "opacity-75 hover:opacity-100"
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Album</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "grid"}
+              onClick={() => setViewMode("grid")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                viewMode === "grid"
+                  ? `bg-gradient-to-r ${themeConfig?.accentGradient || "from-pink-500 to-rose-500"} text-white shadow-sm`
+                  : "opacity-75 hover:opacity-100"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Grid ({photoList.length})</span>
+            </button>
+          </div>
+
+          {viewMode === "album" && (
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((prev) => !prev)}
+              aria-label={soundEnabled ? "Mute page-turn sound" : "Enable page-turn sound"}
+              title={soundEnabled ? "Mute page-turn sound" : "Enable page-turn sound"}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border backdrop-blur-md text-xs font-medium shadow-sm transition-all cursor-pointer hover:scale-[1.03] ${material.chipBg}`}
+            >
+              {soundEnabled ? (
+                <>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Page Sound</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="w-3.5 h-3.5 opacity-65" />
+                  <span className="hidden sm:inline opacity-75">Muted</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </motion.div>
 
-      {/* Photo Cards Grid */}
-      <motion.div
-        layout
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 text-left"
-      >
-        {photoList.map((item, index) => {
-          const cardOptimizedUrl = getOptimizedCloudinaryUrl(
-            item.secure_url || item.storage_path,
-            { width: 800, quality: "auto" }
-          );
+      <AnimatePresence mode="wait">
+        {viewMode === "album" ? (
+          <motion.div
+            key="album-view"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            tabIndex={0}
+            onKeyDown={handleAlbumKeyDown}
+            aria-label={`Photo album for ${recipientName}. Use left and right arrow keys to turn pages.`}
+            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 rounded-3xl"
+          >
+            {/* ================================================================
+             * DESKTOP & TABLET: Realistic Lay-Flat Hardcover Photo Album (md+)
+             * ================================================================ */}
+            <div className="hidden md:block relative py-6">
+              {/* Soft Gradient Blur Depth Halo Underneath the Physical Book */}
+              <div
+                aria-hidden="true"
+                className={`absolute inset-x-10 inset-y-4 rounded-[3rem] bg-gradient-to-tr ${material.stageGlow} blur-[58px] opacity-85 pointer-events-none`}
+              />
 
-          return (
-            <motion.div
-              key={item.id}
-              initial={{ opacity: 0, y: 25 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "-50px" }}
-              transition={{ duration: 0.5, delay: index * 0.08 }}
-              whileHover={{ y: -6, scale: 1.02 }}
-              onClick={() => setActivePhotoIndex(index)}
-              className="group cursor-pointer rounded-3xl bg-white/85 backdrop-blur-md border border-white/90 p-3.5 sm:p-4 shadow-[0_10px_30px_rgba(224,122,153,0.12)] hover:shadow-[0_16px_40px_rgba(224,122,153,0.22)] transition-all flex flex-col justify-between"
+              {/* Subtle tilted perspective wrapper to echo the physical tabletop photo */}
+              <div
+                className="relative max-w-[1040px] mx-auto px-6"
+                style={{ perspective: "2200px" }}
+                onTouchStart={handleTouchStart}
+                onTouchEnd={(e) => handleTouchEnd(e, false)}
+              >
+                {/* Hardcover Outer Binding Board */}
+                <div
+                  className={`relative rounded-[14px] p-[12px] pb-[15px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow} transition-transform duration-500`}
+                  style={{
+                    transform: "rotateX(3.5deg)",
+                    transformStyle: "preserve-3d",
+                  }}
+                >
+                  {/* Top & Bottom Spine Binding Grooves */}
+                  <div
+                    aria-hidden="true"
+                    className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[54px] bg-gradient-to-r ${material.spineBand} opacity-95 pointer-events-none`}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-[2px] left-1/2 -translate-x-1/2 w-[46px] h-[2px] bg-black/50 rounded-full pointer-events-none"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute bottom-[2px] left-1/2 -translate-x-1/2 w-[46px] h-[2px] bg-black/50 rounded-full pointer-events-none"
+                  />
+
+                  {/* Open Spread Container with Left & Right Stacked Paper Edges */}
+                  <div className="relative flex items-stretch h-[500px] lg:h-[560px]">
+                    {/* Left Stacked Page Edges (grows thicker as you flip forward) */}
+                    <div
+                      aria-hidden="true"
+                      className="shrink-0 rounded-l-[3px] transition-all duration-500"
+                      style={{
+                        width: `${stackThickness.left}px`,
+                        marginTop: "2px",
+                        marginBottom: "2px",
+                        backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeHighlight} 0px, ${material.edgeHighlight} 1px, ${material.edgeColor} 1px, ${material.edgeColor} 2px)`,
+                        boxShadow: "inset -2px 0 4px rgba(0,0,0,0.22)",
+                      }}
+                    />
+
+                    {/* Two-Page Spread Canvas */}
+                    <div
+                      className={`relative flex-1 grid grid-cols-2 rounded-[2px] overflow-visible ${material.pageBg}`}
+                      style={{ transformStyle: "preserve-3d" }}
+                    >
+                      {/* Static Left Page */}
+                      <div className="relative h-full overflow-hidden rounded-l-[2px]">
+                        <AlbumPageContent
+                          page={baseLeftSpread?.left}
+                          side="left"
+                          recipientName={recipientName}
+                          material={material}
+                          onSelectPhoto={setActivePhotoIndex}
+                          spreadNumber={baseLeftSpread?.spreadNumber || 1}
+                          totalSpreads={spreads.length}
+                        />
+
+                        {/* Curved Paper Specular Highlight + Deep Spine Gutter */}
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 pointer-events-none album-page-curve-left"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className={`absolute inset-y-0 right-0 w-16 pointer-events-none ${
+                            material.isDark
+                              ? "album-spine-gutter-left-dark"
+                              : "album-spine-gutter-left"
+                          }`}
+                        />
+
+                        {/* Interactive Left Outer Corner Turn Cue */}
+                        {safeSpreadIndex > 0 && !flipState && (
+                          <button
+                            type="button"
+                            onClick={() => turnSpread(-1)}
+                            aria-label="Turn to previous spread"
+                            title="Previous spread (ArrowLeft)"
+                            className="group/corner absolute bottom-0 left-0 w-12 h-12 z-20 cursor-pointer focus:outline-none"
+                          >
+                            <span
+                              className={`block w-full h-full opacity-0 group-hover/corner:opacity-100 transition-opacity duration-200`}
+                              style={{
+                                background: material.isDark
+                                  ? "linear-gradient(45deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.05) 48%, transparent 50%)"
+                                  : "linear-gradient(45deg, rgba(0,0,0,0.08) 0%, rgba(255,255,255,0.85) 46%, transparent 50%)",
+                              }}
+                            />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Static Right Page */}
+                      <div className="relative h-full overflow-hidden rounded-r-[2px]">
+                        <AlbumPageContent
+                          page={baseRightSpread?.right}
+                          side="right"
+                          recipientName={recipientName}
+                          material={material}
+                          onSelectPhoto={setActivePhotoIndex}
+                          spreadNumber={baseRightSpread?.spreadNumber || 1}
+                          totalSpreads={spreads.length}
+                        />
+
+                        {/* Curved Paper Specular Highlight + Deep Spine Gutter */}
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 pointer-events-none album-page-curve-right"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className={`absolute inset-y-0 left-0 w-16 pointer-events-none ${
+                            material.isDark
+                              ? "album-spine-gutter-right-dark"
+                              : "album-spine-gutter-right"
+                          }`}
+                        />
+
+                        {/* Interactive Right Outer Corner Turn Cue */}
+                        {safeSpreadIndex < spreads.length - 1 && !flipState && (
+                          <button
+                            type="button"
+                            onClick={() => turnSpread(1)}
+                            aria-label="Turn to next spread"
+                            title="Next spread (ArrowRight)"
+                            className="group/corner absolute bottom-0 right-0 w-12 h-12 z-20 cursor-pointer focus:outline-none"
+                          >
+                            <span
+                              className="block w-full h-full opacity-0 group-hover/corner:opacity-100 transition-opacity duration-200"
+                              style={{
+                                background: material.isDark
+                                  ? "linear-gradient(315deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.05) 48%, transparent 50%)"
+                                  : "linear-gradient(315deg, rgba(0,0,0,0.08) 0%, rgba(255,255,255,0.85) 46%, transparent 50%)",
+                              }}
+                            />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Center Lay-Flat Binding Crease Line */}
+                      <div
+                        aria-hidden="true"
+                        className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] pointer-events-none z-20 ${
+                          material.isDark ? "bg-black/75" : "bg-[#2a1921]/28"
+                        }`}
+                      />
+
+                      {/* 3D Turning Sheet Overlay (Forward: Right -> Left) */}
+                      {isFlippingForward && (
+                        <motion.div
+                          key={`flip-fwd-${flipState.fromIndex}-${flipState.toIndex}`}
+                          initial={{ rotateY: 0 }}
+                          animate={{ rotateY: -180 }}
+                          transition={{
+                            duration: 0.72,
+                            ease: [0.42, 0.02, 0.22, 1],
+                          }}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            bottom: 0,
+                            left: "50%",
+                            width: "50%",
+                            transformOrigin: "left center",
+                            transformStyle: "preserve-3d",
+                            zIndex: 30,
+                          }}
+                          className="pointer-events-none"
+                        >
+                          {/* Front face (outgoing right page) */}
+                          <div
+                            className="absolute inset-0 overflow-hidden rounded-r-[2px]"
+                            style={{ backfaceVisibility: "hidden" }}
+                          >
+                            <AlbumPageContent
+                              page={spreads[flipState.fromIndex]?.right}
+                              side="right"
+                              recipientName={recipientName}
+                              material={material}
+                              onSelectPhoto={() => {}}
+                              spreadNumber={spreads[flipState.fromIndex]?.spreadNumber || 1}
+                              totalSpreads={spreads.length}
+                            />
+                            <div
+                              className={`absolute inset-y-0 left-0 w-16 ${
+                                material.isDark
+                                  ? "album-spine-gutter-right-dark"
+                                  : "album-spine-gutter-right"
+                              }`}
+                            />
+                            <motion.div
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: [0, 0.26, 0.14] }}
+                              transition={{ duration: 0.72, times: [0, 0.5, 1] }}
+                              className="absolute inset-0 bg-gradient-to-l from-black/55 via-black/15 to-transparent"
+                            />
+                          </div>
+
+                          {/* Back face (incoming left page) */}
+                          <div
+                            className="absolute inset-0 overflow-hidden rounded-l-[2px]"
+                            style={{
+                              backfaceVisibility: "hidden",
+                              transform: "rotateY(180deg)",
+                            }}
+                          >
+                            <AlbumPageContent
+                              page={spreads[flipState.toIndex]?.left}
+                              side="left"
+                              recipientName={recipientName}
+                              material={material}
+                              onSelectPhoto={() => {}}
+                              spreadNumber={spreads[flipState.toIndex]?.spreadNumber || 1}
+                              totalSpreads={spreads.length}
+                            />
+                            <div
+                              className={`absolute inset-y-0 right-0 w-16 ${
+                                material.isDark
+                                  ? "album-spine-gutter-left-dark"
+                                  : "album-spine-gutter-left"
+                              }`}
+                            />
+                            <motion.div
+                              initial={{ opacity: 0.25 }}
+                              animate={{ opacity: [0.25, 0.16, 0] }}
+                              transition={{ duration: 0.72, times: [0, 0.5, 1] }}
+                              className="absolute inset-0 bg-gradient-to-r from-black/45 via-black/10 to-transparent"
+                            />
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {/* 3D Turning Sheet Overlay (Backward: Left -> Right) */}
+                      {isFlippingBackward && (
+                        <motion.div
+                          key={`flip-bwd-${flipState.fromIndex}-${flipState.toIndex}`}
+                          initial={{ rotateY: 0 }}
+                          animate={{ rotateY: 180 }}
+                          transition={{
+                            duration: 0.72,
+                            ease: [0.42, 0.02, 0.22, 1],
+                          }}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            bottom: 0,
+                            left: 0,
+                            width: "50%",
+                            transformOrigin: "right center",
+                            transformStyle: "preserve-3d",
+                            zIndex: 30,
+                          }}
+                          className="pointer-events-none"
+                        >
+                          {/* Front face (outgoing left page) */}
+                          <div
+                            className="absolute inset-0 overflow-hidden rounded-l-[2px]"
+                            style={{ backfaceVisibility: "hidden" }}
+                          >
+                            <AlbumPageContent
+                              page={spreads[flipState.fromIndex]?.left}
+                              side="left"
+                              recipientName={recipientName}
+                              material={material}
+                              onSelectPhoto={() => {}}
+                              spreadNumber={spreads[flipState.fromIndex]?.spreadNumber || 1}
+                              totalSpreads={spreads.length}
+                            />
+                            <div
+                              className={`absolute inset-y-0 right-0 w-16 ${
+                                material.isDark
+                                  ? "album-spine-gutter-left-dark"
+                                  : "album-spine-gutter-left"
+                              }`}
+                            />
+                            <motion.div
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: [0, 0.26, 0.14] }}
+                              transition={{ duration: 0.72, times: [0, 0.5, 1] }}
+                              className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/15 to-transparent"
+                            />
+                          </div>
+
+                          {/* Back face (incoming right page) */}
+                          <div
+                            className="absolute inset-0 overflow-hidden rounded-r-[2px]"
+                            style={{
+                              backfaceVisibility: "hidden",
+                              transform: "rotateY(180deg)",
+                            }}
+                          >
+                            <AlbumPageContent
+                              page={spreads[flipState.toIndex]?.right}
+                              side="right"
+                              recipientName={recipientName}
+                              material={material}
+                              onSelectPhoto={() => {}}
+                              spreadNumber={spreads[flipState.toIndex]?.spreadNumber || 1}
+                              totalSpreads={spreads.length}
+                            />
+                            <div
+                              className={`absolute inset-y-0 left-0 w-16 ${
+                                material.isDark
+                                  ? "album-spine-gutter-right-dark"
+                                  : "album-spine-gutter-right"
+                              }`}
+                            />
+                            <motion.div
+                              initial={{ opacity: 0.25 }}
+                              animate={{ opacity: [0.25, 0.16, 0] }}
+                              transition={{ duration: 0.72, times: [0, 0.5, 1] }}
+                              className="absolute inset-0 bg-gradient-to-l from-black/45 via-black/10 to-transparent"
+                            />
+                          </div>
+                        </motion.div>
+                      )}
+                    </div>
+
+                    {/* Right Stacked Page Edges (thins out as you flip forward) */}
+                    <div
+                      aria-hidden="true"
+                      className="shrink-0 rounded-r-[3px] transition-all duration-500"
+                      style={{
+                        width: `${stackThickness.right}px`,
+                        marginTop: "2px",
+                        marginBottom: "2px",
+                        backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeColor} 0px, ${material.edgeColor} 1px, ${material.edgeHighlight} 1px, ${material.edgeHighlight} 2px)`,
+                        boxShadow: "inset 2px 0 4px rgba(0,0,0,0.22)",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Desktop Floating Side Navigation Arrows */}
+                {spreads.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => turnSpread(-1)}
+                      disabled={safeSpreadIndex === 0 || Boolean(flipState)}
+                      aria-label="Previous album spread"
+                      className={`absolute -left-2 lg:-left-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${material.chipBg}`}
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => turnSpread(1)}
+                      disabled={safeSpreadIndex === spreads.length - 1 || Boolean(flipState)}
+                      aria-label="Next album spread"
+                      className={`absolute -right-2 lg:-right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${material.chipBg}`}
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Spread Progress & Scrubber Bar */}
+              <div className="mt-8 flex flex-col items-center gap-3">
+                <div className="flex items-center gap-2">
+                  {spreads.map((sp, i) => {
+                    const isActive = i === safeSpreadIndex;
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => jumpToSpread(i)}
+                        aria-label={`Go to spread ${i + 1} (${formatSpreadRange(sp, photoList.length)})`}
+                        className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                          isActive
+                            ? `w-8 bg-gradient-to-r ${themeConfig?.accentGradient || "from-pink-500 to-purple-500"} shadow-sm`
+                            : material.isDark
+                              ? "w-2 bg-purple-300/35 hover:bg-purple-200/60"
+                              : "w-2 bg-pink-300/60 hover:bg-pink-400/80"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+
+                <p className={`text-xs font-serif italic ${mutedTextClass}`}>
+                  Spread {safeSpreadIndex + 1} of {spreads.length} ·{" "}
+                  {formatSpreadRange(activeSpread, photoList.length)}
+                </p>
+              </div>
+            </div>
+
+            {/* ================================================================
+             * MOBILE: Single-Page Physical Album Leaf (< md)
+             * ================================================================ */}
+            <div
+              className="md:hidden relative max-w-sm mx-auto pt-2"
+              onTouchStart={handleTouchStart}
+              onTouchEnd={(e) => handleTouchEnd(e, true)}
             >
-              {/* Polaroid-Inspired Image Frame */}
-              <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-gradient-to-tr from-pink-50 to-purple-50 border border-pink-100/60">
-                <img
-                  src={cardOptimizedUrl}
-                  alt={item.caption || `Memory of ${recipientName} #${index + 1}`}
-                  loading="lazy"
-                  className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-108"
-                />
+              <div
+                aria-hidden="true"
+                className={`absolute inset-x-2 inset-y-4 rounded-3xl bg-gradient-to-tr ${material.stageGlow} blur-[42px] opacity-85 pointer-events-none`}
+              />
 
-                {/* Subtle Star Accent Pill */}
-                <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md text-white text-[10px] font-mono tracking-wider opacity-0 group-hover:opacity-100 transition-opacity">
-                  Memory #{index + 1}
+              {/* Hardcover Mobile Binding */}
+              <div
+                className={`relative rounded-[14px] p-[9px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
+                style={{ perspective: "1200px" }}
+              >
+                <div className="relative flex items-stretch">
+                  {/* Left mini spine edge */}
+                  <div
+                    aria-hidden="true"
+                    className="shrink-0 rounded-l-[3px]"
+                    style={{
+                      width: `${mobileStack.left}px`,
+                      backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeHighlight} 0px, ${material.edgeHighlight} 1px, ${material.edgeColor} 1px, ${material.edgeColor} 2px)`,
+                    }}
+                  />
+
+                  <div className={`relative flex-1 overflow-hidden rounded-[2px] ${material.pageBg}`}>
+                    <AnimatePresence mode="wait">
+                      <motion.div
+                        key={currentMobilePhoto.id ?? safeMobileIndex}
+                        initial={
+                          shouldReduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0.4, rotateY: -22, transformOrigin: "left center" }
+                        }
+                        animate={
+                          shouldReduceMotion
+                            ? { opacity: 1 }
+                            : { opacity: 1, rotateY: 0, transformOrigin: "left center" }
+                        }
+                        exit={
+                          shouldReduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0.2, rotateY: 18, transformOrigin: "left center" }
+                        }
+                        transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                        className={`p-4 bg-gradient-to-br ${material.pageSurface} album-page-paper`}
+                      >
+                        <div className="h-[390px] flex">
+                          <AlbumPhotoFrame
+                            entry={{ photo: currentMobilePhoto, photoIndex: safeMobileIndex }}
+                            recipientName={recipientName}
+                            material={material}
+                            onSelect={setActivePhotoIndex}
+                            variant="hero"
+                            width={900}
+                          />
+                        </div>
+
+                        <div
+                          className={`pt-2.5 flex items-center justify-between text-[10px] font-serif tracking-widest ${material.inkFaint}`}
+                        >
+                          <span>{String(safeMobileIndex + 1).padStart(2, "0")} / {String(photoList.length).padStart(2, "0")}</span>
+                          <span className="uppercase tracking-[0.2em] text-[9px] font-sans opacity-75">
+                            Swipe to flip
+                          </span>
+                        </div>
+                      </motion.div>
+                    </AnimatePresence>
+
+                    {/* Subtle spine shadow along left binding */}
+                    <div
+                      aria-hidden="true"
+                      className={`absolute inset-y-0 left-0 w-7 pointer-events-none ${
+                        material.isDark
+                          ? "album-spine-gutter-right-dark"
+                          : "album-spine-gutter-right"
+                      } opacity-65`}
+                    />
+                  </div>
+
+                  {/* Right stacked page edges */}
+                  <div
+                    aria-hidden="true"
+                    className="shrink-0 rounded-r-[3px] transition-all duration-300"
+                    style={{
+                      width: `${mobileStack.right}px`,
+                      backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeColor} 0px, ${material.edgeColor} 1px, ${material.edgeHighlight} 1px, ${material.edgeHighlight} 2px)`,
+                    }}
+                  />
                 </div>
               </div>
 
-              {/* Romantic Caption & Date */}
-              <div className="pt-3.5 pb-1 px-1 space-y-1.5 flex-1 flex flex-col justify-between">
-                <p className="text-sm font-serif text-gray-800 line-clamp-2 italic leading-relaxed group-hover:text-pink-700 transition-colors">
-                  {item.caption || (
-                    <span className="text-gray-400 not-italic font-sans text-xs">
-                      Cherished memory ✨
-                    </span>
-                  )}
-                </p>
+              {/* Mobile Controls */}
+              {photoList.length > 1 && (
+                <div className="mt-5 flex items-center justify-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => turnMobilePage(-1)}
+                    disabled={safeMobileIndex === 0}
+                    aria-label="Previous photo page"
+                    className={`w-10 h-10 rounded-full border backdrop-blur-md shadow-sm flex items-center justify-center cursor-pointer disabled:opacity-30 ${material.chipBg}`}
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
 
-                {item.created_at && (
-                  <div className="flex items-center gap-1.5 text-[11px] text-gray-400 font-light pt-1 border-t border-pink-50">
-                    <Calendar className="w-3 h-3 text-pink-400" />
-                    <span>
-                      {new Date(item.created_at).toLocaleDateString(undefined, {
-                        month: "long",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                    </span>
+                  <span className={`text-xs font-serif italic ${mutedTextClass}`}>
+                    Page {safeMobileIndex + 1} of {photoList.length}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => turnMobilePage(1)}
+                    disabled={safeMobileIndex === photoList.length - 1}
+                    aria-label="Next photo page"
+                    className={`w-10 h-10 rounded-full border backdrop-blur-md shadow-sm flex items-center justify-center cursor-pointer disabled:opacity-30 ${material.chipBg}`}
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        ) : (
+          /* ================================================================
+           * GRID OVERVIEW MODE (Optional scan-all thumbnail view)
+           * ================================================================ */
+          <motion.div
+            key="grid-view"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.4 }}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 text-left"
+          >
+            {photoList.map((item, index) => {
+              const cardOptimizedUrl = getOptimizedCloudinaryUrl(
+                item.secure_url || item.storage_path,
+                { width: 800, quality: "auto" }
+              );
+
+              return (
+                <motion.button
+                  key={item.id ?? index}
+                  type="button"
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, margin: "-40px" }}
+                  transition={{ duration: 0.45, delay: Math.min(index * 0.05, 0.35) }}
+                  whileHover={{ y: -6, scale: 1.015 }}
+                  onClick={() => setActivePhotoIndex(index)}
+                  className={`group cursor-pointer rounded-3xl text-left ${
+                    material.isDark
+                      ? "bg-[#1f1733]/75 border border-purple-400/25 shadow-[0_14px_38px_rgba(0,0,0,0.4)]"
+                      : "glass-panel"
+                  } p-3.5 sm:p-4 transition-all flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400`}
+                >
+                  <div className={`relative aspect-[4/3] rounded-2xl overflow-hidden border ${material.matBorder} ${material.isDark ? "bg-[#140f20]" : "bg-[#f6eef2]"}`}>
+                    <img
+                      src={cardOptimizedUrl}
+                      alt={item.caption || `Memory of ${recipientName} #${index + 1}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                    />
+                    <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md text-white text-[10px] font-mono tracking-wider opacity-0 group-hover:opacity-100 transition-opacity">
+                      Memory #{index + 1}
+                    </div>
                   </div>
-                )}
-              </div>
-            </motion.div>
-          );
-        })}
-      </motion.div>
+
+                  <div className="pt-3.5 pb-1 px-1 space-y-1.5 flex-1 flex flex-col justify-between">
+                    <p className={`text-sm font-serif italic line-clamp-2 leading-relaxed ${material.inkPrimary}`}>
+                      {item.caption || (
+                        <span className={`not-italic font-sans text-xs ${material.inkFaint}`}>
+                          Cherished memory ✨
+                        </span>
+                      )}
+                    </p>
+
+                    {item.created_at && (
+                      <div className={`flex items-center gap-1.5 text-[11px] font-light pt-1 border-t ${material.isDark ? "border-purple-400/15" : "border-pink-100/70"} ${material.inkFaint}`}>
+                        <Calendar className="w-3 h-3 opacity-80" />
+                        <span>{formatMemoryDate(item.created_at)}</span>
+                      </div>
+                    )}
+                  </div>
+                </motion.button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Lightbox Modal */}
       <AnimatePresence>
@@ -207,7 +1284,7 @@ export default function MemoryGallery({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setActivePhotoIndex(null)}
-              className="fixed inset-0 bg-black/85 backdrop-blur-md"
+              className="fixed inset-0 bg-black/82 backdrop-blur-xl"
             />
 
             {/* Lightbox Container */}
@@ -216,10 +1293,10 @@ export default function MemoryGallery({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.92 }}
               transition={{ type: "spring", stiffness: 300, damping: 28 }}
-              className="relative max-w-4xl w-full max-h-[92vh] flex flex-col rounded-3xl bg-white/95 backdrop-blur-xl border border-white/40 shadow-2xl overflow-hidden z-10 my-auto text-left"
+              className="relative max-w-4xl w-full max-h-[92vh] flex flex-col rounded-3xl bg-white/95 backdrop-blur-2xl border border-white/50 shadow-2xl overflow-hidden z-10 my-auto text-left"
             >
               {/* Top Controls Bar */}
-              <div className="flex items-center justify-between px-5 py-3.5 border-b border-pink-100 bg-white/80">
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-pink-100/80 bg-white/85">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-pink-600" />
                   <span className="font-serif text-sm font-semibold text-gray-800">
@@ -232,6 +1309,7 @@ export default function MemoryGallery({
                   onClick={() => setActivePhotoIndex(null)}
                   className="p-1.5 rounded-full hover:bg-pink-100 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
                   title="Close (Esc)"
+                  aria-label="Close photo lightbox"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -248,7 +1326,6 @@ export default function MemoryGallery({
                   className="max-w-full max-h-[68vh] object-contain select-none"
                 />
 
-                {/* Left Arrow Button */}
                 {photoList.length > 1 && (
                   <button
                     type="button"
@@ -260,12 +1337,12 @@ export default function MemoryGallery({
                     }}
                     className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-sm transition-all cursor-pointer"
                     title="Previous memory (ArrowLeft)"
+                    aria-label="Previous memory"
                   >
                     <ChevronLeft className="w-6 h-6" />
                   </button>
                 )}
 
-                {/* Right Arrow Button */}
                 {photoList.length > 1 && (
                   <button
                     type="button"
@@ -277,6 +1354,7 @@ export default function MemoryGallery({
                     }}
                     className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-sm transition-all cursor-pointer"
                     title="Next memory (ArrowRight)"
+                    aria-label="Next memory"
                   >
                     <ChevronRight className="w-6 h-6" />
                   </button>
@@ -284,19 +1362,14 @@ export default function MemoryGallery({
               </div>
 
               {/* Bottom Caption Bar */}
-              <div className="p-4 sm:p-5 bg-gradient-to-r from-pink-50/80 via-white to-purple-50/80 border-t border-pink-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="p-4 sm:p-5 bg-gradient-to-r from-pink-50/85 via-white to-purple-50/85 border-t border-pink-100/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="space-y-1 flex-1">
                   <p className="text-sm sm:text-base font-serif text-gray-800 italic">
                     {activePhoto.caption || "An unspoken memory filled with love."}
                   </p>
                   {activePhoto.created_at && (
                     <p className="text-[11px] text-gray-400 font-sans">
-                      Preserved on{" "}
-                      {new Date(activePhoto.created_at).toLocaleDateString(undefined, {
-                        month: "long",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
+                      Preserved on {formatMemoryDate(activePhoto.created_at)}
                     </p>
                   )}
                 </div>

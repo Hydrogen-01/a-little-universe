@@ -177,7 +177,7 @@ export default function BirthdayUniversePage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#fff9fa] via-[#fcf1f5] to-[#f6eefc] flex flex-col items-center justify-center p-6 text-center">
-        <FloatingParticles />
+        <FloatingParticles themeId={universe?.theme} />
         <div className="relative z-10 space-y-4">
           <div className="w-16 h-16 rounded-full bg-pink-100/80 flex items-center justify-center mx-auto text-pink-500 animate-pulse shadow-lg shadow-pink-200/50">
             <Heart className="w-8 h-8 fill-pink-400" />
@@ -196,7 +196,7 @@ export default function BirthdayUniversePage() {
   if (error || !universe) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#fff9fa] via-[#fcf1f5] to-[#f6eefc] flex flex-col items-center justify-center p-6 text-center">
-        <FloatingParticles />
+        <FloatingParticles themeId={universe?.theme} />
         <div className="max-w-md w-full glass-panel rounded-3xl p-8 border border-pink-200 shadow-xl space-y-6 relative z-10">
           <div className="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center mx-auto text-rose-500">
             <Sparkles className="w-6 h-6" />
@@ -262,7 +262,7 @@ export default function BirthdayUniversePage() {
         />
       )}
 
-      <FloatingParticles />
+      <FloatingParticles themeId={universe?.theme} />
 
       {/* Floating Top Controls Header */}
       <header className="relative z-20 w-full py-4 px-4 sm:px-8 flex items-center justify-between">
@@ -448,16 +448,31 @@ export default function BirthdayUniversePage() {
       />
 
       {/* Footer Attribution */}
-      <footer className="relative z-10 w-full py-6 px-4 border-t border-white/50 bg-white/30 backdrop-blur-sm text-center text-xs">
-        <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-gray-500">
+      <footer
+        className={`relative z-10 w-full py-6 px-4 border-t backdrop-blur-xl text-center text-xs ${
+          universe.theme === "midnight-starlight"
+            ? "border-purple-400/20 bg-[#140e24]/55 text-purple-200/80"
+            : "border-white/60 bg-white/40 text-gray-500"
+        }`}
+      >
+        <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span>Built on</span>
-            <Link to="/" className="font-semibold text-pink-700 hover:underline">
+            <Link
+              to="/"
+              className={`font-semibold hover:underline ${
+                universe.theme === "midnight-starlight" ? "text-amber-200" : "text-pink-700"
+              }`}
+            >
               A Little Universe
             </Link>
           </div>
 
-          <p className="font-medium text-pink-800/80">
+          <p
+            className={`font-medium ${
+              universe.theme === "midnight-starlight" ? "text-purple-200" : "text-pink-800/80"
+            }`}
+          >
             {platformConfig.brand.creator}
           </p>
         </div>

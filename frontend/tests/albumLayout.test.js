@@ -1,0 +1,116 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildAlbumSpreads,
+  getStackThickness,
+  formatSpreadRange,
+  getAlbumMaterial,
+} from "../src/utils/albumLayout.js";
+
+function makePhotos(count) {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `photo-${i + 1}`,
+    caption: `Memory caption #${i + 1}`,
+    storage_path: `https://res.cloudinary.com/demo/image/upload/p${i + 1}.jpg`,
+  }));
+}
+
+function extractEntries(spreads) {
+  const entries = [];
+  for (const sp of spreads) {
+    entries.push(...sp.left.items, ...sp.right.items);
+  }
+  return entries;
+}
+
+describe("albumLayout utility", () => {
+  it("returns empty spreads array for 0 photos", () => {
+    assert.deepEqual(buildAlbumSpreads([]), []);
+    assert.deepEqual(buildAlbumSpreads(), []);
+  });
+
+  it("pairs a single photo with a dedication keepsake plate", () => {
+    const photos = makePhotos(1);
+    const spreads = buildAlbumSpreads(photos);
+    assert.equal(spreads.length, 1);
+    assert.equal(spreads[0].left.layout, "dedication");
+    assert.equal(spreads[0].right.layout, "hero-1");
+    assert.equal(spreads[0].right.items[0].photo.id, "photo-1");
+    assert.equal(formatSpreadRange(spreads[0], 1), "Photo 1 of 1");
+  });
+
+  it("creates reference-style collage-3 + hero-1 spread for 4 photos", () => {
+    const photos = makePhotos(4);
+    const spreads = buildAlbumSpreads(photos);
+    assert.equal(spreads.length, 1);
+    assert.equal(spreads[0].left.layout, "collage-3");
+    assert.equal(spreads[0].left.items.length, 3);
+    assert.equal(spreads[0].right.layout, "hero-1");
+    assert.equal(spreads[0].right.items.length, 1);
+    assert.equal(formatSpreadRange(spreads[0], 4), "Photos 1–4 of 4");
+  });
+
+  it("preserves every photo exactly once in original order for counts 1..15", () => {
+    for (let count = 1; count <= 15; count++) {
+      const photos = makePhotos(count);
+      const spreads = buildAlbumSpreads(photos);
+      const entries = extractEntries(spreads);
+
+      assert.equal(entries.length, count, `Count ${count}: total entries mismatch`);
+      const indices = entries.map((e) => e.photoIndex).sort((a, b) => a - b);
+      const expected = Array.from({ length: count }, (_, i) => i);
+      assert.deepEqual(indices, expected, `Count ${count}: missing or duplicate photoIndex`);
+
+      for (const entry of entries) {
+        assert.equal(entry.photo.caption, `Memory caption #${entry.photoIndex + 1}`);
+      }
+    }
+  });
+
+  it("alternates left/right rhythm for 11 photos (Kuheli production count)", () => {
+    const photos = makePhotos(11);
+    const spreads = buildAlbumSpreads(photos);
+    assert.equal(spreads.length, 3);
+
+    // Spread 1: collage-3 left + hero-1 right (photos 1–4)
+    assert.equal(spreads[0].left.layout, "collage-3");
+    assert.equal(spreads[0].right.layout, "hero-1");
+    assert.equal(formatSpreadRange(spreads[0], 11), "Photos 1–4 of 11");
+
+    // Spread 2: hero-1 left + collage-3 right (photos 5–8)
+    assert.equal(spreads[1].left.layout, "hero-1");
+    assert.equal(spreads[1].right.layout, "collage-3");
+    assert.equal(formatSpreadRange(spreads[1], 11), "Photos 5–8 of 11");
+
+    // Spread 3: split-2 left + hero-1 right (photos 9–11)
+    assert.equal(spreads[2].left.layout, "split-2");
+    assert.equal(spreads[2].right.layout, "hero-1");
+    assert.equal(formatSpreadRange(spreads[2], 11), "Photos 9–11 of 11");
+  });
+
+  it("computes realistic left/right stack thickness shifting as pages turn", () => {
+    const start = getStackThickness(0, 3, 4, 14);
+    const mid = getStackThickness(1, 3, 4, 14);
+    const end = getStackThickness(2, 3, 4, 14);
+
+    assert.equal(start.left, 4);
+    assert.equal(start.right, 14);
+    assert.equal(mid.left, 9);
+    assert.equal(mid.right, 9);
+    assert.equal(end.left, 14);
+    assert.equal(end.right, 4);
+  });
+
+  it("provides dedicated material tokens for all 4 themes with safe fallback", () => {
+    for (const id of ["celestial-blush", "lavender-dream", "rose-quartz", "midnight-starlight"]) {
+      const mat = getAlbumMaterial(id);
+      assert.ok(mat.coverOuter);
+      assert.ok(mat.pageSurface);
+      assert.ok(mat.matBg);
+      assert.ok(mat.edgeColor);
+    }
+    assert.equal(getAlbumMaterial("midnight-starlight").isDark, true);
+    assert.equal(getAlbumMaterial("celestial-blush").isDark, false);
+    assert.deepEqual(getAlbumMaterial("unknown-theme"), getAlbumMaterial("celestial-blush"));
+  });
+});

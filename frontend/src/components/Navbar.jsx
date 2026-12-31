@@ -51,7 +51,7 @@ export default function Navbar() {
     <header
       className={`fixed top-0 inset-x-0 z-40 transition-all duration-300 ${
         isScrolled
-          ? "bg-white/80 backdrop-blur-md border-b border-pink-100/70 shadow-sm py-3"
+          ? "glass-depth-nav py-3"
           : "bg-transparent py-5"
       }`}
     >
