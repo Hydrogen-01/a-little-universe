@@ -112,8 +112,15 @@ describe("albumLayout utility", () => {
       assert.ok(mat.matBg);
       assert.ok(mat.edgeColor);
     }
-    assert.equal(getAlbumMaterial("midnight-starlight").isDark, true);
+    assert.equal(getAlbumMaterial("midnight-starlight").isDark, false);
     assert.equal(getAlbumMaterial("celestial-blush").isDark, false);
+    // Ensure each theme receives its own distinct complementing hardcover color
+    const covers = new Set(
+      ["celestial-blush", "lavender-dream", "rose-quartz", "midnight-starlight"].map(
+        (id) => getAlbumMaterial(id).coverOuter
+      )
+    );
+    assert.equal(covers.size, 4);
     assert.deepEqual(getAlbumMaterial("unknown-theme"), getAlbumMaterial("celestial-blush"));
   });
 

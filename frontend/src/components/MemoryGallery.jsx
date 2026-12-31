@@ -644,9 +644,8 @@ export default function MemoryGallery({
   const [globalFit, setGlobalFit] = useState("cover"); // "cover" | "contain"
   const [framePrefsMap, setFramePrefsMap] = useState(() => loadFramePrefs(universeSlug));
 
-  // Active 3D page flip transition state
+  // Active 3D page flip transition state (frame-synced via onAnimationComplete)
   const [flipState, setFlipState] = useState(null);
-  const flipTimerRef = useRef(null);
   const touchStartXRef = useRef(null);
 
   const themeId = themeConfig?.id || "celestial-blush";
@@ -664,12 +663,6 @@ export default function MemoryGallery({
 
   const isOnLastSpread = spreads.length > 0 && safeSpreadIndex === spreads.length - 1;
   const isOnLastMobilePage = photoList.length > 0 && safeMobileIndex === photoList.length - 1;
-
-  useEffect(() => {
-    return () => {
-      if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
-    };
-  }, []);
 
   // Resolve effective frame preference: individual saved adjustment overrides global toggle
   const getEffectivePref = useCallback(
@@ -711,7 +704,6 @@ export default function MemoryGallery({
 
   const closeAlbum = useCallback(
     (markFinished = false) => {
-      if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
       setFlipState(null);
       if (soundEnabled) pageTurnAudio.playCover(false);
       if (markFinished) setHasFinishedBook(true);
@@ -720,7 +712,31 @@ export default function MemoryGallery({
     [soundEnabled]
   );
 
-  // Desktop spread turn with realistic 3D flip animation (closes smoothly when finished!)
+  // Preload all album photos into cache so page flips never flash blank
+  useEffect(() => {
+    if (typeof window === "undefined" || photoList.length === 0) return;
+    photoList.forEach((item) => {
+      const url = getOptimizedCloudinaryUrl(item.secure_url || item.storage_path, {
+        width: 1000,
+        quality: "auto",
+      });
+      if (url) {
+        const img = new window.Image();
+        img.src = url;
+      }
+    });
+  }, [photoList]);
+
+  const finishFlip = useCallback(() => {
+    setFlipState((current) => {
+      if (current) {
+        setSpreadIndex(current.toIndex);
+      }
+      return null;
+    });
+  }, []);
+
+  // Desktop spread turn with realistic, frame-synced 3D flip animation (zero setTimeout glitches!)
   const turnSpread = useCallback(
     (direction) => {
       if (flipState || spreads.length === 0) return;
@@ -743,11 +759,6 @@ export default function MemoryGallery({
         fromIndex: safeSpreadIndex,
         toIndex: target,
       });
-
-      flipTimerRef.current = setTimeout(() => {
-        setSpreadIndex(target);
-        setFlipState(null);
-      }, 480);
     },
     [flipState, spreads.length, safeSpreadIndex, soundEnabled, shouldReduceMotion, closeAlbum]
   );
@@ -768,10 +779,6 @@ export default function MemoryGallery({
         fromIndex: safeSpreadIndex,
         toIndex: target,
       });
-      flipTimerRef.current = setTimeout(() => {
-        setSpreadIndex(target);
-        setFlipState(null);
-      }, 480);
     },
     [flipState, safeSpreadIndex, spreads.length, soundEnabled, shouldReduceMotion]
   );
@@ -1273,13 +1280,14 @@ export default function MemoryGallery({
                           }`}
                         />
 
-                        {/* 3D Turning Sheet (Forward) */}
+                        {/* 3D Turning Sheet (Forward: Right -> Left, frame-synced with onAnimationComplete) */}
                         {isFlippingForward && (
                           <motion.div
                             key={`flip-fwd-${flipState.fromIndex}-${flipState.toIndex}`}
-                            initial={{ rotateY: 0 }}
-                            animate={{ rotateY: -180 }}
-                            transition={{ duration: 0.48, ease: [0.4, 0.04, 0.2, 1] }}
+                            initial={{ rotateY: 0, z: 2 }}
+                            animate={{ rotateY: -180, z: 2 }}
+                            transition={{ duration: 0.62, ease: [0.645, 0.045, 0.355, 1] }}
+                            onAnimationComplete={finishFlip}
                             style={{
                               position: "absolute",
                               top: 0,
@@ -1288,13 +1296,19 @@ export default function MemoryGallery({
                               width: "50%",
                               transformOrigin: "left center",
                               transformStyle: "preserve-3d",
+                              willChange: "transform",
                               zIndex: 30,
                             }}
                             className="pointer-events-none"
                           >
+                            {/* Front face: outgoing right page */}
                             <div
                               className="absolute inset-0 overflow-hidden rounded-r-[2px]"
-                              style={{ backfaceVisibility: "hidden" }}
+                              style={{
+                                backfaceVisibility: "hidden",
+                                WebkitBackfaceVisibility: "hidden",
+                                transform: "translateZ(1px)",
+                              }}
                             >
                               <AlbumPageContent
                                 page={spreads[flipState.fromIndex]?.right}
@@ -1306,21 +1320,23 @@ export default function MemoryGallery({
                                 spreadNumber={spreads[flipState.fromIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
-                              <div
-                                className={`absolute inset-y-0 left-0 w-16 ${
-                                  material.isDark ? "album-spine-gutter-right-dark" : "album-spine-gutter-right"
-                                }`}
-                              />
+                              <div className="absolute inset-y-0 left-0 w-16 album-spine-gutter-right" />
+                              {/* Dynamic shadow + glossy light sweep as paper curves upward */}
                               <motion.div
                                 initial={{ opacity: 0 }}
-                                animate={{ opacity: [0, 0.26, 0.14] }}
-                                transition={{ duration: 0.72, times: [0, 0.5, 1] }}
-                                className="absolute inset-0 bg-gradient-to-l from-black/55 via-black/15 to-transparent"
+                                animate={{ opacity: [0, 0.28, 0.42] }}
+                                transition={{ duration: 0.62, times: [0, 0.55, 1], ease: "easeInOut" }}
+                                className="absolute inset-0 bg-gradient-to-l from-[#1c0e14]/55 via-[#1c0e14]/18 to-transparent"
                               />
                             </div>
+                            {/* Back face: incoming left page */}
                             <div
                               className="absolute inset-0 overflow-hidden rounded-l-[2px]"
-                              style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
+                              style={{
+                                backfaceVisibility: "hidden",
+                                WebkitBackfaceVisibility: "hidden",
+                                transform: "rotateY(180deg) translateZ(1px)",
+                              }}
                             >
                               <AlbumPageContent
                                 page={spreads[flipState.toIndex]?.left}
@@ -1332,28 +1348,25 @@ export default function MemoryGallery({
                                 spreadNumber={spreads[flipState.toIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
-                              <div
-                                className={`absolute inset-y-0 right-0 w-16 ${
-                                  material.isDark ? "album-spine-gutter-left-dark" : "album-spine-gutter-left"
-                                }`}
-                              />
+                              <div className="absolute inset-y-0 right-0 w-16 album-spine-gutter-left" />
                               <motion.div
-                                initial={{ opacity: 0.25 }}
-                                animate={{ opacity: [0.25, 0.16, 0] }}
-                                transition={{ duration: 0.72, times: [0, 0.5, 1] }}
-                                className="absolute inset-0 bg-gradient-to-r from-black/45 via-black/10 to-transparent"
+                                initial={{ opacity: 0.36 }}
+                                animate={{ opacity: [0.36, 0.16, 0] }}
+                                transition={{ duration: 0.62, times: [0, 0.55, 1], ease: "easeInOut" }}
+                                className="absolute inset-0 bg-gradient-to-r from-[#1c0e14]/45 via-[#1c0e14]/12 to-transparent"
                               />
                             </div>
                           </motion.div>
                         )}
 
-                        {/* 3D Turning Sheet (Backward) */}
+                        {/* 3D Turning Sheet (Backward: Left -> Right, frame-synced with onAnimationComplete) */}
                         {isFlippingBackward && (
                           <motion.div
                             key={`flip-bwd-${flipState.fromIndex}-${flipState.toIndex}`}
-                            initial={{ rotateY: 0 }}
-                            animate={{ rotateY: 180 }}
-                            transition={{ duration: 0.48, ease: [0.4, 0.04, 0.2, 1] }}
+                            initial={{ rotateY: 0, z: 2 }}
+                            animate={{ rotateY: 180, z: 2 }}
+                            transition={{ duration: 0.62, ease: [0.645, 0.045, 0.355, 1] }}
+                            onAnimationComplete={finishFlip}
                             style={{
                               position: "absolute",
                               top: 0,
@@ -1362,13 +1375,19 @@ export default function MemoryGallery({
                               width: "50%",
                               transformOrigin: "right center",
                               transformStyle: "preserve-3d",
+                              willChange: "transform",
                               zIndex: 30,
                             }}
                             className="pointer-events-none"
                           >
+                            {/* Front face: outgoing left page */}
                             <div
                               className="absolute inset-0 overflow-hidden rounded-l-[2px]"
-                              style={{ backfaceVisibility: "hidden" }}
+                              style={{
+                                backfaceVisibility: "hidden",
+                                WebkitBackfaceVisibility: "hidden",
+                                transform: "translateZ(1px)",
+                              }}
                             >
                               <AlbumPageContent
                                 page={spreads[flipState.fromIndex]?.left}
@@ -1380,21 +1399,22 @@ export default function MemoryGallery({
                                 spreadNumber={spreads[flipState.fromIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
-                              <div
-                                className={`absolute inset-y-0 right-0 w-16 ${
-                                  material.isDark ? "album-spine-gutter-left-dark" : "album-spine-gutter-left"
-                                }`}
-                              />
+                              <div className="absolute inset-y-0 right-0 w-16 album-spine-gutter-left" />
                               <motion.div
                                 initial={{ opacity: 0 }}
-                                animate={{ opacity: [0, 0.26, 0.14] }}
-                                transition={{ duration: 0.72, times: [0, 0.5, 1] }}
-                                className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/15 to-transparent"
+                                animate={{ opacity: [0, 0.28, 0.42] }}
+                                transition={{ duration: 0.62, times: [0, 0.55, 1], ease: "easeInOut" }}
+                                className="absolute inset-0 bg-gradient-to-r from-[#1c0e14]/55 via-[#1c0e14]/18 to-transparent"
                               />
                             </div>
+                            {/* Back face: incoming right page */}
                             <div
                               className="absolute inset-0 overflow-hidden rounded-r-[2px]"
-                              style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
+                              style={{
+                                backfaceVisibility: "hidden",
+                                WebkitBackfaceVisibility: "hidden",
+                                transform: "rotateY(180deg) translateZ(1px)",
+                              }}
                             >
                               <AlbumPageContent
                                 page={spreads[flipState.toIndex]?.right}
@@ -1406,16 +1426,12 @@ export default function MemoryGallery({
                                 spreadNumber={spreads[flipState.toIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
-                              <div
-                                className={`absolute inset-y-0 left-0 w-16 ${
-                                  material.isDark ? "album-spine-gutter-right-dark" : "album-spine-gutter-right"
-                                }`}
-                              />
+                              <div className="absolute inset-y-0 left-0 w-16 album-spine-gutter-right" />
                               <motion.div
-                                initial={{ opacity: 0.25 }}
-                                animate={{ opacity: [0.25, 0.16, 0] }}
-                                transition={{ duration: 0.72, times: [0, 0.5, 1] }}
-                                className="absolute inset-0 bg-gradient-to-l from-black/45 via-black/10 to-transparent"
+                                initial={{ opacity: 0.36 }}
+                                animate={{ opacity: [0.36, 0.16, 0] }}
+                                transition={{ duration: 0.62, times: [0, 0.55, 1], ease: "easeInOut" }}
+                                className="absolute inset-0 bg-gradient-to-l from-[#1c0e14]/45 via-[#1c0e14]/12 to-transparent"
                               />
                             </div>
                           </motion.div>
@@ -1770,7 +1786,11 @@ export default function MemoryGallery({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setAdjustingPhotoIndex(activePhotoIndex)}
+                        onClick={() => {
+                          const targetIdx = activePhotoIndex;
+                          setActivePhotoIndex(null);
+                          setAdjustingPhotoIndex(targetIdx);
+                        }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200/70 text-xs font-medium transition-colors cursor-pointer"
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" />
