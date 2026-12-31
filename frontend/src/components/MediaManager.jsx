@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Trash2,
@@ -52,6 +53,20 @@ export default function MediaManager({
   const [adjustingIndex, setAdjustingIndex] = useState(null);
   const [showAlbumPreview, setShowAlbumPreview] = useState(false);
   const [framePrefsMap, setFramePrefsMap] = useState(() => loadFramePrefs(slug));
+
+  useEffect(() => {
+    if (!showAlbumPreview) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setShowAlbumPreview(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showAlbumPreview]);
 
   const themeConfig = useMemo(() => getTheme(themeId), [themeId]);
   const material = useMemo(() => getAlbumMaterial(themeId), [themeId]);
@@ -400,123 +415,133 @@ export default function MediaManager({
         />
       )}
 
-      {/* Full Interactive Album Preview Modal (Closed → Open → Flip → Close) */}
-      <AnimatePresence>
-        {showAlbumPreview && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowAlbumPreview(false)}
-              className="fixed inset-0 bg-black/65 backdrop-blur-lg"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 12 }}
-              transition={{ duration: 0.3 }}
-              className={`relative z-10 w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-3xl bg-gradient-to-b ${themeConfig.bgGradient} border border-white/60 shadow-2xl`}
-            >
-              <div className="sticky top-0 z-30 flex items-center justify-between px-5 py-3.5 border-b border-pink-100/60 bg-white/80 backdrop-blur-md">
-                <div className="flex items-center gap-2 text-gray-800">
-                  <BookOpen className="w-4 h-4 text-pink-600" />
-                  <span className="font-serif text-sm font-semibold">
-                    Live Keepsake Album Preview · {recipientName}
-                  </span>
-                </div>
-                <button
-                  type="button"
+      {/* Full Interactive Album Preview Modal (portaled cleanly to document.body) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {showAlbumPreview && (
+              <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-5">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
                   onClick={() => setShowAlbumPreview(false)}
-                  aria-label="Close album preview"
-                  className="p-1.5 rounded-full hover:bg-pink-100 text-gray-600 hover:text-gray-900 transition-colors cursor-pointer"
+                  className="fixed inset-0 bg-black/68 backdrop-blur-sm"
+                />
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                  transition={{ duration: 0.22, ease: "easeOut" }}
+                  className={`relative z-10 w-full max-w-[1160px] max-h-[94vh] overflow-y-auto rounded-3xl bg-gradient-to-b ${themeConfig.bgGradient} border border-white/60 shadow-2xl`}
                 >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+                  <div className="sticky top-0 z-30 flex items-center justify-between px-5 py-3 border-b border-pink-100/60 bg-white/90">
+                    <div className="flex items-center gap-2 text-gray-800">
+                      <BookOpen className="w-4 h-4 text-pink-600" />
+                      <span className="font-serif text-sm font-semibold">
+                        Live Keepsake Album Preview · {recipientName}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAlbumPreview(false)}
+                      aria-label="Close album preview"
+                      className="p-1.5 rounded-full hover:bg-pink-100 text-gray-600 hover:text-gray-900 transition-colors cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
 
-              <MemoryGallery
-                key={`preview-${slug}-${Object.keys(framePrefsMap).length}-${JSON.stringify(framePrefsMap)}`}
-                media={safeMediaList}
-                loading={false}
-                recipientName={recipientName}
-                themeConfig={themeConfig}
-                universeSlug={slug}
-              />
-            </motion.div>
-          </div>
+                  <div className="px-2 sm:px-4 pb-4">
+                    <MemoryGallery
+                      key={`preview-${slug}`}
+                      media={safeMediaList}
+                      loading={false}
+                      recipientName={recipientName}
+                      themeConfig={themeConfig}
+                      universeSlug={slug}
+                    />
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
 
-      {/* Destructive Delete Confirmation Modal */}
-      <AnimatePresence>
-        {deleteCandidate && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => !isDeleting && setDeleteCandidate(null)}
-              className="fixed inset-0 bg-black/40 backdrop-blur-sm"
-            />
+      {/* Destructive Delete Confirmation Modal (portaled cleanly to document.body) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {deleteCandidate && (
+              <div className="fixed inset-0 z-[105] flex items-center justify-center p-4">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => !isDeleting && setDeleteCandidate(null)}
+                  className="fixed inset-0 bg-black/45 backdrop-blur-sm"
+                />
 
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 15 }}
-              className="relative w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-rose-100 z-10 space-y-4 text-center"
-            >
-              <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-inner">
-                <AlertTriangle className="w-6 h-6" />
-              </div>
-
-              <div className="space-y-1">
-                <h4 className="text-base font-serif font-bold text-gray-900">
-                  Remove This Memory?
-                </h4>
-                <p className="text-xs text-gray-600 font-light">
-                  This will permanently delete this photograph from your birthday universe and cloud storage. This action cannot be undone.
-                </p>
-              </div>
-
-              {deleteCandidate.caption && (
-                <div className="p-2.5 rounded-xl bg-pink-50/70 text-xs italic text-pink-800 line-clamp-2">
-                  &ldquo;{deleteCandidate.caption}&rdquo;
-                </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-center gap-2">
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={() => setDeleteCandidate(null)}
-                  className="w-1/2 py-2.5 rounded-full text-xs font-medium text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.94, y: 12 }}
+                  className="relative w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-rose-100 z-10 space-y-4 text-center"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={confirmDelete}
-                  className="w-1/2 py-2.5 rounded-full text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {isDeleting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Deleting...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
-                    </>
+                  <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-inner">
+                    <AlertTriangle className="w-6 h-6" />
+                  </div>
+
+                  <div className="space-y-1">
+                    <h4 className="text-base font-serif font-bold text-gray-900">
+                      Remove This Memory?
+                    </h4>
+                    <p className="text-xs text-gray-600 font-light">
+                      This will permanently delete this photograph from your birthday universe and cloud storage. This action cannot be undone.
+                    </p>
+                  </div>
+
+                  {deleteCandidate.caption && (
+                    <div className="p-2.5 rounded-xl bg-pink-50/70 text-xs italic text-pink-800 line-clamp-2">
+                      &ldquo;{deleteCandidate.caption}&rdquo;
+                    </div>
                   )}
-                </button>
+
+                  <div className="pt-2 flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => setDeleteCandidate(null)}
+                      className="w-1/2 py-2.5 rounded-full text-xs font-medium text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={confirmDelete}
+                      className="w-1/2 py-2.5 rounded-full text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {isDeleting ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Deleting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </motion.div>
               </div>
-            </motion.div>
-          </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 }

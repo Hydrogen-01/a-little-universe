@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -90,28 +91,30 @@ export default function AlbumFrameAdjusterModal({
     onClose();
   };
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+      <div className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 bg-black/75 backdrop-blur-xl"
+          className="fixed inset-0 bg-black/68 backdrop-blur-sm"
         />
 
         {/* Modal Card */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.94, y: 12 }}
+          initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: 12 }}
-          transition={{ type: "spring", stiffness: 320, damping: 28 }}
+          exit={{ opacity: 0, scale: 0.95, y: 10 }}
+          transition={{ duration: 0.2, ease: "easeOut" }}
           role="dialog"
           aria-modal="true"
           aria-label="Adjust photo framing and preview caption"
-          className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-white/95 backdrop-blur-2xl border border-white/70 shadow-2xl text-left"
+          className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-white border border-pink-100/80 shadow-2xl text-left"
         >
           {/* Header */}
           <div className="flex items-center justify-between px-5 py-4 border-b border-pink-100/80 sticky top-0 bg-white/90 backdrop-blur-md z-20">
@@ -158,9 +161,11 @@ export default function AlbumFrameAdjusterModal({
                   <img
                     src={imgUrl}
                     alt={captionText}
+                    loading="eager"
+                    decoding="async"
                     draggable="false"
                     style={imgStyle}
-                    className="w-full h-full pointer-events-none transition-[transform,object-position] duration-75"
+                    className="absolute inset-0 w-full h-full pointer-events-none transition-[transform,object-position] duration-75"
                   />
 
                   {/* Subtle Drag Hint Chip */}
@@ -359,6 +364,7 @@ export default function AlbumFrameAdjusterModal({
           </div>
         </motion.div>
       </div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }

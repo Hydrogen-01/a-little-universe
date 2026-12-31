@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Sparkles,
@@ -221,17 +222,18 @@ function AlbumPhotoFrame({
         type="button"
         onClick={() => onSelect(photoIndex)}
         aria-label={`View memory ${photoIndex + 1}${photo.caption ? `: ${photo.caption}` : ""}`}
-        className={`relative w-full flex-1 min-h-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/80 ${
+        className={`relative block w-full flex-1 min-h-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/80 ${
           material.isDark ? "bg-[#140f20]" : "bg-[#f3ece8]"
         }`}
       >
         <img
           src={imgUrl}
           alt={altText}
-          loading="lazy"
+          loading="eager"
+          decoding="async"
           draggable="false"
           style={imgStyle}
-          className="w-full h-full transition-transform duration-700 ease-out"
+          className="absolute inset-0 w-full h-full transition-transform duration-300 ease-out"
         />
 
         {/* Overlay Caption Mode */}
@@ -463,18 +465,23 @@ function ClosedAlbumCover({
   const coverCaption = coverPhoto?.caption || `Memories of ${recipientName}`;
 
   return (
-    <div className="relative py-6 sm:py-8">
-      {/* Atmospheric Depth Glow Halo Beneath Closed Book */}
+    <div className="relative py-3 sm:py-5">
+      {/* Lightweight Radial Gradient Glow (fast GPU rendering, zero heavy blur lag) */}
       <div
         aria-hidden="true"
-        className={`absolute inset-x-10 inset-y-4 rounded-[3rem] bg-gradient-to-tr ${material.stageGlow} blur-[58px] opacity-90 pointer-events-none`}
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background: material.isDark
+            ? "radial-gradient(ellipse 46% 52% at 50% 50%, rgba(139,92,246,0.28), transparent 72%)"
+            : "radial-gradient(ellipse 46% 52% at 50% 50%, rgba(224,122,153,0.24), transparent 72%)",
+        }}
       />
 
-      <div className="relative max-w-[440px] sm:max-w-[490px] mx-auto px-4" style={{ perspective: "1800px" }}>
+      <div className="relative max-w-[360px] sm:max-w-[410px] mx-auto px-3" style={{ perspective: "1600px" }}>
         <motion.div
-          whileHover={{ y: -6, rotateY: -4 }}
+          whileHover={{ y: -4 }}
           whileTap={{ scale: 0.99 }}
-          transition={{ type: "spring", stiffness: 260, damping: 24 }}
+          transition={{ duration: 0.22, ease: "easeOut" }}
           onClick={onOpen}
           role="button"
           tabIndex={0}
@@ -489,7 +496,7 @@ function ClosedAlbumCover({
         >
           {/* Main Linen Hardcover Front Board */}
           <div
-            className={`relative flex-1 rounded-l-[12px] rounded-r-[6px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover p-5 sm:p-7 pl-9 sm:pl-11 flex flex-col justify-between min-h-[470px] sm:min-h-[530px] overflow-hidden`}
+            className={`relative flex-1 rounded-l-[12px] rounded-r-[6px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover p-5 sm:p-6 pl-8 sm:pl-10 flex flex-col justify-between min-h-[410px] sm:min-h-[445px] overflow-hidden`}
           >
             {/* Left Vertical Spine Ridge & Stitched Hinge Groove */}
             <div
@@ -525,9 +532,11 @@ function ClosedAlbumCover({
                     <img
                       src={coverUrl}
                       alt={coverCaption}
+                      loading="eager"
+                      decoding="async"
                       draggable="false"
                       style={coverStyle}
-                      className="w-full h-full transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                      className="absolute inset-0 w-full h-full transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                     />
                     {normalizedPref.captionStyle === "overlay" && (
                       <div className="absolute inset-x-0 bottom-0 px-2.5 pt-5 pb-2 bg-gradient-to-t from-black/78 via-black/40 to-transparent">
@@ -738,7 +747,7 @@ export default function MemoryGallery({
       flipTimerRef.current = setTimeout(() => {
         setSpreadIndex(target);
         setFlipState(null);
-      }, 720);
+      }, 480);
     },
     [flipState, spreads.length, safeSpreadIndex, soundEnabled, shouldReduceMotion, closeAlbum]
   );
@@ -762,7 +771,7 @@ export default function MemoryGallery({
       flipTimerRef.current = setTimeout(() => {
         setSpreadIndex(target);
         setFlipState(null);
-      }, 720);
+      }, 480);
     },
     [flipState, safeSpreadIndex, spreads.length, soundEnabled, shouldReduceMotion]
   );
@@ -1123,40 +1132,41 @@ export default function MemoryGallery({
               aria-label={`Open photo album for ${recipientName}. Use left and right arrow keys to turn pages.`}
               className="focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 rounded-3xl"
             >
-              {/* DESKTOP & TABLET: Two-Page Lay-Flat Spread (md+) */}
-              <div className="hidden md:block relative py-6">
+              {/* DESKTOP & TABLET: Crisp Undistorted Two-Page Lay-Flat Spread (md+) */}
+              <div className="hidden md:block relative py-3">
                 <div
                   aria-hidden="true"
-                  className={`absolute inset-x-10 inset-y-4 rounded-[3rem] bg-gradient-to-tr ${material.stageGlow} blur-[58px] opacity-85 pointer-events-none`}
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background: material.isDark
+                      ? "radial-gradient(ellipse 68% 60% at 50% 50%, rgba(139,92,246,0.22), transparent 72%)"
+                      : "radial-gradient(ellipse 68% 60% at 50% 50%, rgba(224,122,153,0.18), transparent 72%)",
+                  }}
                 />
 
                 <div
-                  className="relative max-w-[1040px] mx-auto px-6"
-                  style={{ perspective: "2200px" }}
+                  className="relative max-w-[960px] mx-auto px-8"
+                  style={{ perspective: "2000px" }}
                   onTouchStart={handleTouchStart}
                   onTouchEnd={(e) => handleTouchEnd(e, false)}
                 >
                   <div
-                    className={`relative rounded-[14px] p-[12px] pb-[15px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow} transition-transform duration-500`}
-                    style={{
-                      transform: "rotateX(3.5deg)",
-                      transformStyle: "preserve-3d",
-                    }}
+                    className={`relative rounded-[14px] p-[10px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
                   >
                     <div
                       aria-hidden="true"
-                      className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[54px] bg-gradient-to-r ${material.spineBand} opacity-95 pointer-events-none`}
+                      className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[50px] bg-gradient-to-r ${material.spineBand} opacity-95 pointer-events-none`}
                     />
                     <div
                       aria-hidden="true"
-                      className="absolute top-[2px] left-1/2 -translate-x-1/2 w-[46px] h-[2px] bg-black/50 rounded-full pointer-events-none"
+                      className="absolute top-[2px] left-1/2 -translate-x-1/2 w-[42px] h-[2px] bg-black/50 rounded-full pointer-events-none"
                     />
                     <div
                       aria-hidden="true"
-                      className="absolute bottom-[2px] left-1/2 -translate-x-1/2 w-[46px] h-[2px] bg-black/50 rounded-full pointer-events-none"
+                      className="absolute bottom-[2px] left-1/2 -translate-x-1/2 w-[42px] h-[2px] bg-black/50 rounded-full pointer-events-none"
                     />
 
-                    <div className="relative flex items-stretch h-[500px] lg:h-[560px]">
+                    <div className="relative flex items-stretch h-[clamp(370px,56vh,500px)]">
                       {/* Left Stacked Page Edges */}
                       <div
                         aria-hidden="true"
@@ -1269,7 +1279,7 @@ export default function MemoryGallery({
                             key={`flip-fwd-${flipState.fromIndex}-${flipState.toIndex}`}
                             initial={{ rotateY: 0 }}
                             animate={{ rotateY: -180 }}
-                            transition={{ duration: 0.72, ease: [0.42, 0.02, 0.22, 1] }}
+                            transition={{ duration: 0.48, ease: [0.4, 0.04, 0.2, 1] }}
                             style={{
                               position: "absolute",
                               top: 0,
@@ -1343,7 +1353,7 @@ export default function MemoryGallery({
                             key={`flip-bwd-${flipState.fromIndex}-${flipState.toIndex}`}
                             initial={{ rotateY: 0 }}
                             animate={{ rotateY: 180 }}
-                            transition={{ duration: 0.72, ease: [0.42, 0.02, 0.22, 1] }}
+                            transition={{ duration: 0.48, ease: [0.4, 0.04, 0.2, 1] }}
                             style={{
                               position: "absolute",
                               top: 0,
@@ -1728,126 +1738,130 @@ export default function MemoryGallery({
         )}
       </AnimatePresence>
 
-      {/* Lightbox Modal (with Adjust Frame shortcut) */}
-      <AnimatePresence>
-        {activePhoto && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setActivePhotoIndex(null)}
-              className="fixed inset-0 bg-black/82 backdrop-blur-xl"
-            />
-
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.92 }}
-              transition={{ type: "spring", stiffness: 300, damping: 28 }}
-              className="relative max-w-4xl w-full max-h-[92vh] flex flex-col rounded-3xl bg-white/95 backdrop-blur-2xl border border-white/50 shadow-2xl overflow-hidden z-10 my-auto text-left"
-            >
-              <div className="flex items-center justify-between px-5 py-3.5 border-b border-pink-100/80 bg-white/85 gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-pink-600" />
-                  <span className="font-serif text-sm font-semibold text-gray-800">
-                    Memory {activePhotoIndex + 1} of {photoList.length}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAdjustingPhotoIndex(activePhotoIndex)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200/70 text-xs font-medium transition-colors cursor-pointer"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Adjust Frame</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActivePhotoIndex(null)}
-                    className="p-1.5 rounded-full hover:bg-pink-100 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
-                    title="Close (Esc)"
-                    aria-label="Close photo lightbox"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="relative flex-1 bg-black/95 flex items-center justify-center min-h-[300px] sm:min-h-[460px] max-h-[68vh] overflow-hidden">
-                <img
-                  src={getOptimizedCloudinaryUrl(
-                    activePhoto.secure_url || activePhoto.storage_path,
-                    { width: 1800, quality: "auto" }
-                  )}
-                  alt={activePhoto.caption || "Full resolution memory"}
-                  style={{
-                    objectPosition: `${activePhotoPref?.posX ?? 50}% ${activePhotoPref?.posY ?? 50}%`,
-                  }}
-                  className="max-w-full max-h-[68vh] object-contain select-none"
+      {/* Lightbox Modal (portaled to document.body so it escapes blurred/transformed parents) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {activePhoto && (
+              <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setActivePhotoIndex(null)}
+                  className="fixed inset-0 bg-black/82 backdrop-blur-sm"
                 />
 
-                {photoList.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActivePhotoIndex((prev) =>
-                        prev > 0 ? prev - 1 : photoList.length - 1
-                      );
-                    }}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-sm transition-all cursor-pointer"
-                    title="Previous memory (ArrowLeft)"
-                    aria-label="Previous memory"
-                  >
-                    <ChevronLeft className="w-6 h-6" />
-                  </button>
-                )}
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.22, ease: "easeOut" }}
+                  className="relative max-w-4xl w-full max-h-[92vh] flex flex-col rounded-3xl bg-white border border-white/50 shadow-2xl overflow-hidden z-10 my-auto text-left"
+                >
+                  <div className="flex items-center justify-between px-5 py-3.5 border-b border-pink-100/80 bg-white gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-pink-600" />
+                      <span className="font-serif text-sm font-semibold text-gray-800">
+                        Memory {activePhotoIndex + 1} of {photoList.length}
+                      </span>
+                    </div>
 
-                {photoList.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActivePhotoIndex((prev) =>
-                        prev < photoList.length - 1 ? prev + 1 : 0
-                      );
-                    }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-sm transition-all cursor-pointer"
-                    title="Next memory (ArrowRight)"
-                    aria-label="Next memory"
-                  >
-                    <ChevronRight className="w-6 h-6" />
-                  </button>
-                )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAdjustingPhotoIndex(activePhotoIndex)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200/70 text-xs font-medium transition-colors cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Adjust Frame</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setActivePhotoIndex(null)}
+                        className="p-1.5 rounded-full hover:bg-pink-100 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer"
+                        title="Close (Esc)"
+                        aria-label="Close photo lightbox"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative flex-1 bg-black/95 flex items-center justify-center min-h-[280px] sm:min-h-[420px] max-h-[68vh] overflow-hidden">
+                    <img
+                      src={getOptimizedCloudinaryUrl(
+                        activePhoto.secure_url || activePhoto.storage_path,
+                        { width: 1800, quality: "auto" }
+                      )}
+                      alt={activePhoto.caption || "Full resolution memory"}
+                      style={{
+                        objectPosition: `${activePhotoPref?.posX ?? 50}% ${activePhotoPref?.posY ?? 50}%`,
+                      }}
+                      className="max-w-full max-h-[68vh] object-contain select-none"
+                    />
+
+                    {photoList.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActivePhotoIndex((prev) =>
+                            prev > 0 ? prev - 1 : photoList.length - 1
+                          );
+                        }}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/55 hover:bg-black/80 text-white transition-all cursor-pointer"
+                        title="Previous memory (ArrowLeft)"
+                        aria-label="Previous memory"
+                      >
+                        <ChevronLeft className="w-6 h-6" />
+                      </button>
+                    )}
+
+                    {photoList.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActivePhotoIndex((prev) =>
+                            prev < photoList.length - 1 ? prev + 1 : 0
+                          );
+                        }}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-black/55 hover:bg-black/80 text-white transition-all cursor-pointer"
+                        title="Next memory (ArrowRight)"
+                        aria-label="Next memory"
+                      >
+                        <ChevronRight className="w-6 h-6" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4 sm:p-5 bg-gradient-to-r from-pink-50/85 via-white to-purple-50/85 border-t border-pink-100/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="space-y-1 flex-1">
+                      <p className="text-sm sm:text-base font-serif text-gray-800 italic">
+                        {activePhoto.caption || "An unspoken memory filled with love."}
+                      </p>
+                      {activePhoto.created_at && (
+                        <p className="text-[11px] text-gray-400 font-sans">
+                          Preserved on {formatMemoryDate(activePhoto.created_at)}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 self-end sm:self-center">
+                      <span className="text-xs text-pink-700 font-medium">
+                        A Little Universe
+                      </span>
+                      <Heart className="w-3.5 h-3.5 text-pink-500 fill-pink-400" />
+                    </div>
+                  </div>
+                </motion.div>
               </div>
-
-              <div className="p-4 sm:p-5 bg-gradient-to-r from-pink-50/85 via-white to-purple-50/85 border-t border-pink-100/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div className="space-y-1 flex-1">
-                  <p className="text-sm sm:text-base font-serif text-gray-800 italic">
-                    {activePhoto.caption || "An unspoken memory filled with love."}
-                  </p>
-                  {activePhoto.created_at && (
-                    <p className="text-[11px] text-gray-400 font-sans">
-                      Preserved on {formatMemoryDate(activePhoto.created_at)}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 self-end sm:self-center">
-                  <span className="text-xs text-pink-700 font-medium">
-                    A Little Universe
-                  </span>
-                  <Heart className="w-3.5 h-3.5 text-pink-500 fill-pink-400" />
-                </div>
-              </div>
-            </motion.div>
-          </div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
 
       {/* Interactive Frame Preview & Crop/Zoom Adjuster Modal */}
       {adjustingPhoto && (
