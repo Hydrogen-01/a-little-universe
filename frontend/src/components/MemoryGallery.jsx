@@ -40,134 +40,165 @@ import {
 import AlbumFrameAdjusterModal from "./AlbumFrameAdjusterModal";
 
 /**
- * Lightweight Web Audio synthesizer for soft matte-paper page-turn & hardcover SFX.
+ * Crisp, audible Web Audio synthesizer for matte-paper page-turn & hardcover SFX.
+ * Properly awaits AudioContext.resume() before scheduling so Safari/Chrome
+ * NEVER swallow the first page-turn or cover open/close sound.
  */
 class PageTurnAudio {
   constructor() {
     this.ctx = null;
+    this.masterGain = null;
     this.noiseBuffer = null;
   }
 
-  init() {
-    if (typeof window === "undefined") return;
+  ensureContext() {
+    if (typeof window === "undefined") return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) this.ctx = new AudioCtx();
-    }
-    if (this.ctx && this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = 0.95;
+        this.masterGain.connect(this.ctx.destination);
+      }
     }
     if (this.ctx && !this.noiseBuffer) {
       const sampleRate = this.ctx.sampleRate;
-      const length = Math.floor(sampleRate * 0.65);
+      const length = Math.floor(sampleRate * 0.85);
       const buffer = this.ctx.createBuffer(1, length, sampleRate);
       const data = buffer.getChannelData(0);
       let last = 0;
       for (let i = 0; i < length; i++) {
         const white = Math.random() * 2 - 1;
-        last = last * 0.68 + white * 0.32;
-        data[i] = last * 0.85 + white * 0.15;
+        // Blend warm paper body with crisp fiber crackle
+        last = last * 0.58 + white * 0.42;
+        data[i] = Math.max(-1, Math.min(1, (last * 0.9 + white * 0.35) * 1.15));
       }
       this.noiseBuffer = buffer;
     }
+    return this.ctx;
   }
 
-  playFlip(direction = 1) {
-    // Respect global mute button across the whole birthday universe
-    if (unifiedAudioController.getState().isMuted) return;
-    this.init();
-    if (!this.ctx || !this.noiseBuffer) return;
-    try {
-      const now = this.ctx.currentTime + 0.01;
+  async unlock() {
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    if (ctx.state === "suspended") {
+      try {
+        await ctx.resume();
+      } catch {
+        return null;
+      }
+    }
+    return ctx;
+  }
 
-      // Layer 1: Warm lifting paper body swoosh
-      const bodySrc = this.ctx.createBufferSource();
+  async playFlip(direction = 1) {
+    if (unifiedAudioController.getState().isMuted) return;
+    const ctx = await this.unlock();
+    if (!ctx || !this.noiseBuffer || !this.masterGain) return;
+    try {
+      const now = ctx.currentTime + 0.015;
+
+      // Layer 1: Clear paper sheet lifting & sweeping across spine
+      const bodySrc = ctx.createBufferSource();
       bodySrc.buffer = this.noiseBuffer;
 
-      const bodyFilter = this.ctx.createBiquadFilter();
+      const bodyFilter = ctx.createBiquadFilter();
       bodyFilter.type = "bandpass";
-      bodyFilter.Q.setValueAtTime(1.05, now);
-      const startFreq = direction >= 0 ? 640 : 1280;
-      const midFreq = direction >= 0 ? 2250 : 880;
+      bodyFilter.Q.setValueAtTime(0.9, now);
+      const startFreq = direction >= 0 ? 520 : 1400;
+      const midFreq = direction >= 0 ? 2400 : 760;
       bodyFilter.frequency.setValueAtTime(startFreq, now);
-      bodyFilter.frequency.exponentialRampToValueAtTime(midFreq, now + 0.16);
-      bodyFilter.frequency.exponentialRampToValueAtTime(500, now + 0.42);
+      bodyFilter.frequency.exponentialRampToValueAtTime(midFreq, now + 0.19);
+      bodyFilter.frequency.exponentialRampToValueAtTime(480, now + 0.48);
 
-      const bodyGain = this.ctx.createGain();
+      const bodyGain = ctx.createGain();
       bodyGain.gain.setValueAtTime(0.0001, now);
-      bodyGain.gain.linearRampToValueAtTime(0.28, now + 0.07);
-      bodyGain.gain.exponentialRampToValueAtTime(0.11, now + 0.22);
-      bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+      bodyGain.gain.linearRampToValueAtTime(0.62, now + 0.06);
+      bodyGain.gain.exponentialRampToValueAtTime(0.26, now + 0.24);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
 
       bodySrc.connect(bodyFilter);
       bodyFilter.connect(bodyGain);
-      bodyGain.connect(this.ctx.destination);
+      bodyGain.connect(this.masterGain);
       bodySrc.start(now);
-      bodySrc.stop(now + 0.46);
+      bodySrc.stop(now + 0.52);
 
-      // Layer 2: Crisp matte paper edge flick & settle
-      const flickSrc = this.ctx.createBufferSource();
+      // Layer 2: Crisp tactile paper edge flick & settle
+      const flickSrc = ctx.createBufferSource();
       flickSrc.buffer = this.noiseBuffer;
 
-      const flickFilter = this.ctx.createBiquadFilter();
+      const flickFilter = ctx.createBiquadFilter();
       flickFilter.type = "highpass";
-      flickFilter.frequency.setValueAtTime(1650, now + 0.18);
+      flickFilter.frequency.setValueAtTime(1850, now + 0.18);
 
-      const flickGain = this.ctx.createGain();
+      const flickGain = ctx.createGain();
       flickGain.gain.setValueAtTime(0.0001, now + 0.18);
-      flickGain.gain.linearRampToValueAtTime(0.14, now + 0.22);
-      flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+      flickGain.gain.linearRampToValueAtTime(0.36, now + 0.215);
+      flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
 
       flickSrc.connect(flickFilter);
       flickFilter.connect(flickGain);
-      flickGain.connect(this.ctx.destination);
+      flickGain.connect(this.masterGain);
       flickSrc.start(now + 0.18);
-      flickSrc.stop(now + 0.36);
+      flickSrc.stop(now + 0.38);
     } catch {
       // Ignore audio context restrictions
     }
   }
 
-  playCover(isOpening = true) {
+  async playCover(isOpening = true) {
     if (unifiedAudioController.getState().isMuted) return;
-    this.init();
-    if (!this.ctx || !this.noiseBuffer) return;
+    const ctx = await this.unlock();
+    if (!ctx || !this.noiseBuffer || !this.masterGain) return;
     try {
-      const now = this.ctx.currentTime + 0.01;
-      // Rich linen cloth-cover swing rustle
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.Q.setValueAtTime(0.8, now);
-      filter.frequency.setValueAtTime(isOpening ? 420 : 980, now);
-      filter.frequency.exponentialRampToValueAtTime(isOpening ? 1450 : 280, now + 0.36);
+      const now = ctx.currentTime + 0.015;
 
-      const gain = this.ctx.createGain();
+      // Rich leather hardcover & brass ring swing
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.setValueAtTime(0.7, now);
+      filter.frequency.setValueAtTime(isOpening ? 360 : 1200, now);
+      filter.frequency.exponentialRampToValueAtTime(isOpening ? 1650 : 280, now + 0.42);
+
+      const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(isOpening ? 0.26 : 0.28, now + 0.07);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      gain.gain.linearRampToValueAtTime(isOpening ? 0.56 : 0.58, now + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       src.start(now);
-      src.stop(now + 0.45);
+      src.stop(now + 0.5);
 
-      // Warm padded hardcover thud when closing the book
-      if (!isOpening) {
-        const osc = this.ctx.createOscillator();
-        const thudGain = this.ctx.createGain();
+      // Soft brass ring clink on opening / padded hardcover thud on closing
+      const osc = ctx.createOscillator();
+      const accentGain = ctx.createGain();
+      if (isOpening) {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(520, now + 0.04);
+        osc.frequency.exponentialRampToValueAtTime(780, now + 0.12);
+        accentGain.gain.setValueAtTime(0.0001, now + 0.04);
+        accentGain.gain.linearRampToValueAtTime(0.14, now + 0.06);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        osc.connect(accentGain);
+        accentGain.connect(this.masterGain);
+        osc.start(now + 0.04);
+        osc.stop(now + 0.2);
+      } else {
         osc.type = "sine";
-        osc.frequency.setValueAtTime(125, now + 0.26);
-        osc.frequency.exponentialRampToValueAtTime(42, now + 0.42);
-        thudGain.gain.setValueAtTime(0.0001, now + 0.26);
-        thudGain.gain.linearRampToValueAtTime(0.24, now + 0.285);
-        thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
-        osc.connect(thudGain);
-        thudGain.connect(this.ctx.destination);
-        osc.start(now + 0.26);
-        osc.stop(now + 0.48);
+        osc.frequency.setValueAtTime(145, now + 0.28);
+        osc.frequency.exponentialRampToValueAtTime(46, now + 0.48);
+        accentGain.gain.setValueAtTime(0.0001, now + 0.28);
+        accentGain.gain.linearRampToValueAtTime(0.54, now + 0.305);
+        accentGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+        osc.connect(accentGain);
+        accentGain.connect(this.masterGain);
+        osc.start(now + 0.28);
+        osc.stop(now + 0.54);
       }
     } catch {
       // Ignore audio context restrictions
@@ -1610,14 +1641,16 @@ export default function MemoryGallery({
         {viewMode === "album" ? (
           !isBookOpen ? (
             /* ================================================================
-             * CLOSED HARDCOVER ALBUM VIEW (Initial & Finished State)
+             * CLOSED HARDCOVER ALBUM VIEW
+             * Opening: rotateY 0 -> -95 | Closing: EXACT reverse -95 -> 0
              * ================================================================ */
             <motion.div
               key="album-closed"
+              onPointerDown={() => pageTurnAudio.unlock()}
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, rotateY: -78, scale: 0.96, transformOrigin: "left center" }
+                  : { opacity: 0, rotateY: -95, scale: 0.95, transformOrigin: "left center" }
               }
               animate={
                 shouldReduceMotion
@@ -1627,10 +1660,10 @@ export default function MemoryGallery({
               exit={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, rotateY: -105, scale: 0.96, transformOrigin: "left center" }
+                  : { opacity: 0, rotateY: -95, scale: 0.95, transformOrigin: "left center" }
               }
-              transition={{ duration: 0.68, ease: [0.645, 0.045, 0.355, 1] }}
-              style={{ transformPerspective: 1800, willChange: "transform, opacity" }}
+              transition={{ duration: 0.62, ease: [0.645, 0.045, 0.355, 1] }}
+              style={{ transformPerspective: 2000, willChange: "transform, opacity" }}
             >
               <ClosedAlbumCover
                 photoCount={photoList.length}
@@ -1645,23 +1678,24 @@ export default function MemoryGallery({
           ) : (
             /* ================================================================
              * OPEN LAY-FLAT PHYSICAL ALBUM VIEW
+             * Opening: rotateY 18 -> 0 | Closing: EXACT reverse 0 -> 18
              * ================================================================ */
             <motion.div
               key="album-open"
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.94, rotateY: 14, transformOrigin: "left center" }
+                  : { opacity: 0, rotateY: 18, scale: 0.94, transformOrigin: "left center" }
               }
               animate={
                 shouldReduceMotion
                   ? { opacity: 1 }
-                  : { opacity: 1, scale: 1, rotateY: 0, transformOrigin: "left center" }
+                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "left center" }
               }
               exit={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.88, rotateY: -45, transformOrigin: "left center" }
+                  : { opacity: 0, rotateY: 18, scale: 0.94, transformOrigin: "left center" }
               }
               transition={{ duration: 0.62, ease: [0.645, 0.045, 0.355, 1] }}
               style={{ transformPerspective: 2000, willChange: "transform, opacity" }}
