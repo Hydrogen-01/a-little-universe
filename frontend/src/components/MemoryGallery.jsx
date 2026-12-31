@@ -40,168 +40,161 @@ import {
 import AlbumFrameAdjusterModal from "./AlbumFrameAdjusterModal";
 
 /**
- * Crisp, audible Web Audio synthesizer for matte-paper page-turn & hardcover SFX.
- * Properly awaits AudioContext.resume() before scheduling so Safari/Chrome
- * NEVER swallow the first page-turn or cover open/close sound.
+ * Proven synchronous Web Audio synthesizer for crisp matte-paper page-turn
+ * & vintage leather hardcover open/close SFX (mirrors InteractiveLoveLetter).
+ * Strictly synchronous inside click/tap gestures so Safari, iOS & Chrome
+ * NEVER block or drop playback.
  */
 class PageTurnAudio {
   constructor() {
     this.ctx = null;
-    this.masterGain = null;
     this.noiseBuffer = null;
   }
 
-  ensureContext() {
-    if (typeof window === "undefined") return null;
+  init() {
+    if (typeof window === "undefined") return;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-        this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = 0.95;
-        this.masterGain.connect(this.ctx.destination);
-      }
+      if (AudioCtx) this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume();
     }
     if (this.ctx && !this.noiseBuffer) {
+      // Pre-generate 1.5s of textured pink-ish noise for realistic paper fiber friction
       const sampleRate = this.ctx.sampleRate;
-      const length = Math.floor(sampleRate * 0.85);
+      const length = Math.floor(sampleRate * 1.5);
       const buffer = this.ctx.createBuffer(1, length, sampleRate);
       const data = buffer.getChannelData(0);
-      let last = 0;
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
       for (let i = 0; i < length; i++) {
         const white = Math.random() * 2 - 1;
-        // Blend warm paper body with crisp fiber crackle
-        last = last * 0.58 + white * 0.42;
-        data[i] = Math.max(-1, Math.min(1, (last * 0.9 + white * 0.35) * 1.15));
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.950 * b2 + white * 0.048;
+        data[i] = (b0 + b1 + b2) * 1.2 + white * 0.35;
       }
       this.noiseBuffer = buffer;
     }
-    return this.ctx;
   }
 
-  async unlock() {
-    const ctx = this.ensureContext();
-    if (!ctx) return null;
-    if (ctx.state === "suspended") {
-      try {
-        await ctx.resume();
-      } catch {
-        return null;
-      }
-    }
-    return ctx;
-  }
-
-  async playFlip(direction = 1) {
-    if (unifiedAudioController.getState().isMuted) return;
-    const ctx = await this.unlock();
-    if (!ctx || !this.noiseBuffer || !this.masterGain) return;
+  _playSweep({
+    startOffset = 0,
+    duration = 0.34,
+    freqStart = 1100,
+    freqEnd = 2600,
+    q = 1.2,
+    peakGain = 0.28,
+  }) {
+    if (!this.ctx || !this.noiseBuffer) return;
     try {
-      const now = ctx.currentTime + 0.015;
-
-      // Layer 1: Clear paper sheet lifting & sweeping across spine
-      const bodySrc = ctx.createBufferSource();
-      bodySrc.buffer = this.noiseBuffer;
-
-      const bodyFilter = ctx.createBiquadFilter();
-      bodyFilter.type = "bandpass";
-      bodyFilter.Q.setValueAtTime(0.9, now);
-      const startFreq = direction >= 0 ? 520 : 1400;
-      const midFreq = direction >= 0 ? 2400 : 760;
-      bodyFilter.frequency.setValueAtTime(startFreq, now);
-      bodyFilter.frequency.exponentialRampToValueAtTime(midFreq, now + 0.19);
-      bodyFilter.frequency.exponentialRampToValueAtTime(480, now + 0.48);
-
-      const bodyGain = ctx.createGain();
-      bodyGain.gain.setValueAtTime(0.0001, now);
-      bodyGain.gain.linearRampToValueAtTime(0.62, now + 0.06);
-      bodyGain.gain.exponentialRampToValueAtTime(0.26, now + 0.24);
-      bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
-
-      bodySrc.connect(bodyFilter);
-      bodyFilter.connect(bodyGain);
-      bodyGain.connect(this.masterGain);
-      bodySrc.start(now);
-      bodySrc.stop(now + 0.52);
-
-      // Layer 2: Crisp tactile paper edge flick & settle
-      const flickSrc = ctx.createBufferSource();
-      flickSrc.buffer = this.noiseBuffer;
-
-      const flickFilter = ctx.createBiquadFilter();
-      flickFilter.type = "highpass";
-      flickFilter.frequency.setValueAtTime(1850, now + 0.18);
-
-      const flickGain = ctx.createGain();
-      flickGain.gain.setValueAtTime(0.0001, now + 0.18);
-      flickGain.gain.linearRampToValueAtTime(0.36, now + 0.215);
-      flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
-
-      flickSrc.connect(flickFilter);
-      flickFilter.connect(flickGain);
-      flickGain.connect(this.masterGain);
-      flickSrc.start(now + 0.18);
-      flickSrc.stop(now + 0.38);
-    } catch {
-      // Ignore audio context restrictions
-    }
-  }
-
-  async playCover(isOpening = true) {
-    if (unifiedAudioController.getState().isMuted) return;
-    const ctx = await this.unlock();
-    if (!ctx || !this.noiseBuffer || !this.masterGain) return;
-    try {
-      const now = ctx.currentTime + 0.015;
-
-      // Rich leather hardcover & brass ring swing
-      const src = ctx.createBufferSource();
+      const now = this.ctx.currentTime + startOffset;
+      const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.Q.setValueAtTime(0.7, now);
-      filter.frequency.setValueAtTime(isOpening ? 360 : 1200, now);
-      filter.frequency.exponentialRampToValueAtTime(isOpening ? 1650 : 280, now + 0.42);
 
-      const gain = ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.setValueAtTime(q, now);
+      filter.frequency.setValueAtTime(freqStart, now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(120, freqEnd), now + duration);
+
+      const highCut = this.ctx.createBiquadFilter();
+      highCut.type = "lowpass";
+      highCut.frequency.setValueAtTime(5200, now);
+
+      const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(isOpening ? 0.56 : 0.58, now + 0.06);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+      gain.gain.linearRampToValueAtTime(peakGain, now + duration * 0.2);
+      gain.gain.exponentialRampToValueAtTime(peakGain * 0.52, now + duration * 0.65);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
       src.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.masterGain);
-      src.start(now);
-      src.stop(now + 0.5);
+      filter.connect(highCut);
+      highCut.connect(gain);
+      gain.connect(this.ctx.destination);
 
-      // Soft brass ring clink on opening / padded hardcover thud on closing
-      const osc = ctx.createOscillator();
-      const accentGain = ctx.createGain();
-      if (isOpening) {
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(520, now + 0.04);
-        osc.frequency.exponentialRampToValueAtTime(780, now + 0.12);
-        accentGain.gain.setValueAtTime(0.0001, now + 0.04);
-        accentGain.gain.linearRampToValueAtTime(0.14, now + 0.06);
-        accentGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-        osc.connect(accentGain);
-        accentGain.connect(this.masterGain);
-        osc.start(now + 0.04);
-        osc.stop(now + 0.2);
-      } else {
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(145, now + 0.28);
-        osc.frequency.exponentialRampToValueAtTime(46, now + 0.48);
-        accentGain.gain.setValueAtTime(0.0001, now + 0.28);
-        accentGain.gain.linearRampToValueAtTime(0.54, now + 0.305);
-        accentGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
-        osc.connect(accentGain);
-        accentGain.connect(this.masterGain);
-        osc.start(now + 0.28);
-        osc.stop(now + 0.54);
-      }
+      const bufStart = Math.random() * 0.4;
+      src.start(now, bufStart, duration + 0.04);
+      src.stop(now + duration + 0.05);
     } catch {
-      // Ignore audio context restrictions
+      // Safe fallback when audio context cannot play
+    }
+  }
+
+  playFlip(direction = 1) {
+    if (unifiedAudioController.getState().isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    // Layer 1: Crisp paper lift & sweep
+    this._playSweep({
+      startOffset: 0,
+      duration: 0.26,
+      freqStart: direction >= 0 ? 900 : 1900,
+      freqEnd: direction >= 0 ? 2500 : 950,
+      q: 1.15,
+      peakGain: 0.28,
+    });
+    // Layer 2: Soft matte page settle
+    this._playSweep({
+      startOffset: 0.16,
+      duration: 0.22,
+      freqStart: 2200,
+      freqEnd: 1150,
+      q: 1.4,
+      peakGain: 0.2,
+    });
+  }
+
+  playCover(isOpening = true) {
+    if (unifiedAudioController.getState().isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    if (isOpening) {
+      this._playSweep({
+        startOffset: 0,
+        duration: 0.34,
+        freqStart: 750,
+        freqEnd: 2300,
+        q: 1.0,
+        peakGain: 0.26,
+      });
+      this._playSweep({
+        startOffset: 0.18,
+        duration: 0.3,
+        freqStart: 1500,
+        freqEnd: 2600,
+        q: 1.3,
+        peakGain: 0.22,
+      });
+    } else {
+      this._playSweep({
+        startOffset: 0,
+        duration: 0.34,
+        freqStart: 2100,
+        freqEnd: 700,
+        q: 1.0,
+        peakGain: 0.28,
+      });
+      // Soft padded hardcover close thump
+      try {
+        const now = this.ctx.currentTime + 0.24;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.18);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.32, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      } catch {
+        // Ignore playback restrictions
+      }
     }
   }
 }
@@ -1642,27 +1635,29 @@ export default function MemoryGallery({
           !isBookOpen ? (
             /* ================================================================
              * CLOSED HARDCOVER ALBUM VIEW
-             * Opening: rotateY 0 -> -95 | Closing: EXACT reverse -95 -> 0
+             * Opening: 0 -> 90° | Open enters: -90° -> 0°
+             * Closing: Open exits: 0° -> -90° | Closed enters: 90° -> 0°
+             * Continuous seamless rotation — EXACT reverse!
              * ================================================================ */
             <motion.div
               key="album-closed"
-              onPointerDown={() => pageTurnAudio.unlock()}
+              onPointerDown={() => pageTurnAudio.init()}
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, rotateY: -95, scale: 0.95, transformOrigin: "left center" }
+                  : { opacity: 0.2, rotateY: 90, scale: 0.96, transformOrigin: "center center" }
               }
               animate={
                 shouldReduceMotion
                   ? { opacity: 1 }
-                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "left center" }
+                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "center center" }
               }
               exit={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, rotateY: -95, scale: 0.95, transformOrigin: "left center" }
+                  : { opacity: 0.2, rotateY: 90, scale: 0.96, transformOrigin: "center center" }
               }
-              transition={{ duration: 0.62, ease: [0.645, 0.045, 0.355, 1] }}
+              transition={{ duration: 0.34, ease: [0.45, 0, 0.55, 1] }}
               style={{ transformPerspective: 2000, willChange: "transform, opacity" }}
             >
               <ClosedAlbumCover
@@ -1678,26 +1673,26 @@ export default function MemoryGallery({
           ) : (
             /* ================================================================
              * OPEN LAY-FLAT PHYSICAL ALBUM VIEW
-             * Opening: rotateY 18 -> 0 | Closing: EXACT reverse 0 -> 18
+             * Exact symmetrical hinge-fold companion to closed cover
              * ================================================================ */
             <motion.div
               key="album-open"
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, rotateY: 18, scale: 0.94, transformOrigin: "left center" }
+                  : { opacity: 0.2, rotateY: -90, scale: 0.96, transformOrigin: "center center" }
               }
               animate={
                 shouldReduceMotion
                   ? { opacity: 1 }
-                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "left center" }
+                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "center center" }
               }
               exit={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, rotateY: 18, scale: 0.94, transformOrigin: "left center" }
+                  : { opacity: 0.2, rotateY: -90, scale: 0.96, transformOrigin: "center center" }
               }
-              transition={{ duration: 0.62, ease: [0.645, 0.045, 0.355, 1] }}
+              transition={{ duration: 0.34, ease: [0.45, 0, 0.55, 1] }}
               style={{ transformPerspective: 2000, willChange: "transform, opacity" }}
               tabIndex={0}
               onKeyDown={handleAlbumKeyDown}
