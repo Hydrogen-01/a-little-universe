@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Trash2,
@@ -10,14 +10,34 @@ import {
   AlertTriangle,
   Sparkles,
   Calendar,
+  SlidersHorizontal,
+  BookOpen,
+  X,
 } from "lucide-react";
 import universeApi from "../api/universeApi";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
+import { getTheme } from "../config/themes";
+import {
+  DEFAULT_FRAME_PREF,
+  normalizeFramePref,
+  getFrameImageStyle,
+  getAlbumMaterial,
+  loadFramePrefs,
+  saveFramePrefs,
+} from "../utils/albumLayout";
+import AlbumFrameAdjusterModal from "./AlbumFrameAdjusterModal";
+import MemoryGallery from "./MemoryGallery";
+
+function getPhotoKey(item, idx) {
+  return String(item?.id ?? item?.storage_path ?? idx);
+}
 
 export default function MediaManager({
   slug,
   editToken,
   mediaList = [],
+  recipientName = "Loved One",
+  themeId = "celestial-blush",
   onMediaUpdated,
   onMediaDeleted,
   onMediaReordered,
@@ -29,6 +49,14 @@ export default function MediaManager({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const [adjustingIndex, setAdjustingIndex] = useState(null);
+  const [showAlbumPreview, setShowAlbumPreview] = useState(false);
+  const [framePrefsMap, setFramePrefsMap] = useState(() => loadFramePrefs(slug));
+
+  const themeConfig = useMemo(() => getTheme(themeId), [themeId]);
+  const material = useMemo(() => getAlbumMaterial(themeId), [themeId]);
+  const accentGradient =
+    themeConfig?.accentGradient || "from-pink-500 via-rose-500 to-purple-500";
 
   // Caption Editing
   const startEditCaption = (item) => {
@@ -75,6 +103,22 @@ export default function MediaManager({
     (item) => !item.media_type || item.media_type === "photo"
   );
 
+  const getPrefForPhoto = (item, idx) => {
+    const key = getPhotoKey(item, idx);
+    return framePrefsMap[key] || DEFAULT_FRAME_PREF;
+  };
+
+  const handleSaveFramePref = (idx, nextPref) => {
+    const item = safeMediaList[idx];
+    if (!item) return;
+    const key = getPhotoKey(item, idx);
+    setFramePrefsMap((prev) => {
+      const updated = { ...prev, [key]: normalizeFramePref(nextPref) };
+      saveFramePrefs(slug, updated);
+      return updated;
+    });
+  };
+
   const moveItem = async (index, direction) => {
     if (!editToken || isReordering) return;
     const targetIndex = index + direction;
@@ -87,7 +131,6 @@ export default function MediaManager({
     const [moved] = newList.splice(index, 1);
     newList.splice(targetIndex, 0, moved);
 
-    // Reassign sequential display orders
     const reorderPayload = newList.map((item, idx) => ({
       id: item.id,
       display_order: idx,
@@ -129,18 +172,31 @@ export default function MediaManager({
     return null;
   }
 
+  const adjustingItem = adjustingIndex !== null ? safeMediaList[adjustingIndex] : null;
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between px-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-pink-600" />
           <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-700">
-            Constellation Memories ({safeMediaList.length})
+            Album Memories ({safeMediaList.length})
           </h4>
         </div>
-        <span className="text-[11px] text-gray-400">
-          Use arrows to reorder • Click caption to edit
-        </span>
+
+        <div className="flex items-center gap-3 flex-wrap">
+          <span className="text-[11px] text-gray-400">
+            Reorder • Click Frame to adjust crop &amp; caption
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowAlbumPreview(true)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r ${accentGradient} shadow-sm hover:opacity-95 transition-all cursor-pointer`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Preview Album</span>
+          </button>
+        </div>
       </div>
 
       {actionError && (
@@ -155,9 +211,11 @@ export default function MediaManager({
           {safeMediaList.map((item, index) => {
             const isEditing = editingId === item.id;
             const thumbnailUrl = getOptimizedCloudinaryUrl(item.secure_url || item.storage_path, {
-              width: 400,
+              width: 600,
               quality: "auto",
             });
+            const framePref = getPrefForPhoto(item, index);
+            const imgStyle = getFrameImageStyle(framePref);
 
             return (
               <motion.div
@@ -168,19 +226,29 @@ export default function MediaManager({
                 exit={{ opacity: 0, scale: 0.9 }}
                 className="p-3 rounded-2xl bg-white/95 border border-pink-100/90 shadow-sm flex flex-col justify-between gap-3 text-left relative overflow-hidden group hover:border-pink-300 transition-all"
               >
-                {/* Photo Image Card */}
+                {/* Photo Image Card (reflects live crop/zoom/caption preview!) */}
                 <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-pink-50 border border-pink-100/70">
                   <img
                     src={thumbnailUrl}
                     alt={item.caption || `Memory ${index + 1}`}
                     loading="lazy"
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    style={imgStyle}
+                    className="w-full h-full transition-transform duration-500"
                   />
 
                   {/* Ordering Index Badge */}
                   <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-mono font-medium">
                     #{index + 1}
                   </div>
+
+                  {/* Overlay Caption Preview if creator selected Overlay mode */}
+                  {framePref.captionStyle === "overlay" && item.caption && (
+                    <div className="absolute inset-x-0 bottom-0 px-2.5 pt-5 pb-1.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent pointer-events-none">
+                      <p className="font-serif italic text-[11px] text-white line-clamp-1">
+                        {item.caption}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Move Up/Down Controls Overlay */}
                   <div className="absolute top-2 right-2 flex items-center gap-1 bg-white/90 backdrop-blur-md rounded-lg p-0.5 shadow-sm">
@@ -203,6 +271,17 @@ export default function MediaManager({
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
                   </div>
+
+                  {/* Frame Preview & Adjust Button */}
+                  <button
+                    type="button"
+                    onClick={() => setAdjustingIndex(index)}
+                    title="Preview & adjust photo framing on album frame"
+                    className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/62 hover:bg-black/82 text-white backdrop-blur-md text-[10px] font-medium shadow-sm transition-all cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>Frame</span>
+                  </button>
                 </div>
 
                 {/* Caption & Controls */}
@@ -227,7 +306,7 @@ export default function MediaManager({
                           type="button"
                           onClick={cancelEditCaption}
                           disabled={isSavingCaption}
-                          className="px-2.5 py-1 text-[11px] rounded-md text-gray-500 hover:bg-gray-100"
+                          className="px-2.5 py-1 text-[11px] rounded-md text-gray-500 hover:bg-gray-100 cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -235,7 +314,7 @@ export default function MediaManager({
                           type="button"
                           onClick={() => saveCaption(item)}
                           disabled={isSavingCaption}
-                          className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-medium rounded-md bg-pink-600 hover:bg-pink-700 text-white shadow-sm"
+                          className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-medium rounded-md bg-pink-600 hover:bg-pink-700 text-white shadow-sm cursor-pointer"
                         >
                           {isSavingCaption ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
@@ -265,7 +344,7 @@ export default function MediaManager({
                           type="button"
                           onClick={() => startEditCaption(item)}
                           title="Edit caption"
-                          className="p-1 text-gray-400 hover:text-pink-600 hover:bg-pink-50 rounded transition-colors"
+                          className="p-1 text-gray-400 hover:text-pink-600 hover:bg-pink-50 rounded transition-colors cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -273,7 +352,7 @@ export default function MediaManager({
                           type="button"
                           onClick={() => setDeleteCandidate(item)}
                           title="Delete photo"
-                          className="p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                          className="p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -281,11 +360,13 @@ export default function MediaManager({
                     </div>
                   )}
 
-                  {/* Format & Dimensions tag */}
+                  {/* Format, Fit Status & Date */}
                   <div className="flex items-center justify-between text-[10px] text-gray-400 pt-1 border-t border-pink-50 font-mono">
                     <span>
-                      {item.format?.toUpperCase() || "PHOTO"}{" "}
-                      {item.width && item.height ? `• ${item.width}×${item.height}` : ""}
+                      {framePref.fit === "contain" ? "FULL" : "FILL"}
+                      {framePref.zoom > 1 ? ` ${Math.round(framePref.zoom * 100)}%` : ""}
+                      {" • "}
+                      {framePref.captionStyle === "overlay" ? "OVER" : "FRAME"}
                     </span>
                     {item.created_at && (
                       <span className="font-sans flex items-center gap-1">
@@ -303,6 +384,69 @@ export default function MediaManager({
           })}
         </AnimatePresence>
       </div>
+
+      {/* Live Frame Preview & Crop/Zoom Adjuster Modal (Creator Studio) */}
+      {adjustingItem && (
+        <AlbumFrameAdjusterModal
+          key={getPhotoKey(adjustingItem, adjustingIndex)}
+          photo={adjustingItem}
+          photoIndex={adjustingIndex}
+          initialPref={getPrefForPhoto(adjustingItem, adjustingIndex)}
+          material={material}
+          accentGradient={accentGradient}
+          isOpen={Boolean(adjustingItem)}
+          onClose={() => setAdjustingIndex(null)}
+          onSave={(nextPref) => handleSaveFramePref(adjustingIndex, nextPref)}
+        />
+      )}
+
+      {/* Full Interactive Album Preview Modal (Closed → Open → Flip → Close) */}
+      <AnimatePresence>
+        {showAlbumPreview && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowAlbumPreview(false)}
+              className="fixed inset-0 bg-black/65 backdrop-blur-lg"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              transition={{ duration: 0.3 }}
+              className={`relative z-10 w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-3xl bg-gradient-to-b ${themeConfig.bgGradient} border border-white/60 shadow-2xl`}
+            >
+              <div className="sticky top-0 z-30 flex items-center justify-between px-5 py-3.5 border-b border-pink-100/60 bg-white/80 backdrop-blur-md">
+                <div className="flex items-center gap-2 text-gray-800">
+                  <BookOpen className="w-4 h-4 text-pink-600" />
+                  <span className="font-serif text-sm font-semibold">
+                    Live Keepsake Album Preview · {recipientName}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAlbumPreview(false)}
+                  aria-label="Close album preview"
+                  className="p-1.5 rounded-full hover:bg-pink-100 text-gray-600 hover:text-gray-900 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <MemoryGallery
+                key={`preview-${slug}-${Object.keys(framePrefsMap).length}-${JSON.stringify(framePrefsMap)}`}
+                media={safeMediaList}
+                loading={false}
+                recipientName={recipientName}
+                themeConfig={themeConfig}
+                universeSlug={slug}
+              />
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Destructive Delete Confirmation Modal */}
       <AnimatePresence>
@@ -337,7 +481,7 @@ export default function MediaManager({
 
               {deleteCandidate.caption && (
                 <div className="p-2.5 rounded-xl bg-pink-50/70 text-xs italic text-pink-800 line-clamp-2">
-                  "{deleteCandidate.caption}"
+                  &ldquo;{deleteCandidate.caption}&rdquo;
                 </div>
               )}
 
@@ -346,7 +490,7 @@ export default function MediaManager({
                   type="button"
                   disabled={isDeleting}
                   onClick={() => setDeleteCandidate(null)}
-                  className="w-1/2 py-2.5 rounded-full text-xs font-medium text-gray-600 hover:bg-gray-100 transition-colors"
+                  className="w-1/2 py-2.5 rounded-full text-xs font-medium text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -354,7 +498,7 @@ export default function MediaManager({
                   type="button"
                   disabled={isDeleting}
                   onClick={confirmDelete}
-                  className="w-1/2 py-2.5 rounded-full text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-md transition-colors flex items-center justify-center gap-1.5"
+                  className="w-1/2 py-2.5 rounded-full text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {isDeleting ? (
                     <>

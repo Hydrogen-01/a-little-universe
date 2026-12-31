@@ -1068,6 +1068,8 @@ export default function CreationStudioPage() {
                   slug={editSession.slug}
                   editToken={editSession.token}
                   mediaList={mediaList}
+                  recipientName={formData.recipient_name || "Loved One"}
+                  themeId={formData.theme || "celestial-blush"}
                   onMediaUpdated={handleMediaUpdated}
                   onMediaDeleted={handleMediaDeleted}
                   onMediaReordered={handleMediaReordered}
@@ -1719,6 +1721,8 @@ export default function CreationStudioPage() {
                       slug={publishedUniverse.public_slug}
                       editToken={publishedUniverse.edit_token}
                       mediaList={mediaList}
+                      recipientName={publishedUniverse.recipient_name || "Loved One"}
+                      themeId={publishedUniverse.theme || "celestial-blush"}
                       onMediaUpdated={handleMediaUpdated}
                       onMediaDeleted={handleMediaDeleted}
                       onMediaReordered={handleMediaReordered}

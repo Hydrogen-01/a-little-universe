@@ -18,6 +18,7 @@ import {
   Check,
 } from "lucide-react";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
+import { unifiedAudioController } from "../services/unifiedAudioController";
 import {
   buildAlbumSpreads,
   getStackThickness,
@@ -65,55 +66,79 @@ class PageTurnAudio {
   }
 
   playFlip(direction = 1) {
+    // Respect global mute button across the whole birthday universe
+    if (unifiedAudioController.getState().isMuted) return;
     this.init();
     if (!this.ctx || !this.noiseBuffer) return;
     try {
-      const now = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
+      const now = this.ctx.currentTime + 0.01;
 
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.Q.setValueAtTime(1.15, now);
-      const startFreq = direction >= 0 ? 780 : 1250;
-      const midFreq = direction >= 0 ? 1850 : 920;
-      filter.frequency.setValueAtTime(startFreq, now);
-      filter.frequency.exponentialRampToValueAtTime(midFreq, now + 0.19);
-      filter.frequency.exponentialRampToValueAtTime(520, now + 0.42);
+      // Layer 1: Warm lifting paper body swoosh
+      const bodySrc = this.ctx.createBufferSource();
+      bodySrc.buffer = this.noiseBuffer;
 
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.075, now + 0.09);
-      gain.gain.exponentialRampToValueAtTime(0.032, now + 0.25);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+      const bodyFilter = this.ctx.createBiquadFilter();
+      bodyFilter.type = "bandpass";
+      bodyFilter.Q.setValueAtTime(1.05, now);
+      const startFreq = direction >= 0 ? 640 : 1280;
+      const midFreq = direction >= 0 ? 2250 : 880;
+      bodyFilter.frequency.setValueAtTime(startFreq, now);
+      bodyFilter.frequency.exponentialRampToValueAtTime(midFreq, now + 0.16);
+      bodyFilter.frequency.exponentialRampToValueAtTime(500, now + 0.42);
 
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.ctx.destination);
-      src.start(now);
-      src.stop(now + 0.46);
+      const bodyGain = this.ctx.createGain();
+      bodyGain.gain.setValueAtTime(0.0001, now);
+      bodyGain.gain.linearRampToValueAtTime(0.28, now + 0.07);
+      bodyGain.gain.exponentialRampToValueAtTime(0.11, now + 0.22);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+
+      bodySrc.connect(bodyFilter);
+      bodyFilter.connect(bodyGain);
+      bodyGain.connect(this.ctx.destination);
+      bodySrc.start(now);
+      bodySrc.stop(now + 0.46);
+
+      // Layer 2: Crisp matte paper edge flick & settle
+      const flickSrc = this.ctx.createBufferSource();
+      flickSrc.buffer = this.noiseBuffer;
+
+      const flickFilter = this.ctx.createBiquadFilter();
+      flickFilter.type = "highpass";
+      flickFilter.frequency.setValueAtTime(1650, now + 0.18);
+
+      const flickGain = this.ctx.createGain();
+      flickGain.gain.setValueAtTime(0.0001, now + 0.18);
+      flickGain.gain.linearRampToValueAtTime(0.14, now + 0.22);
+      flickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+
+      flickSrc.connect(flickFilter);
+      flickFilter.connect(flickGain);
+      flickGain.connect(this.ctx.destination);
+      flickSrc.start(now + 0.18);
+      flickSrc.stop(now + 0.36);
     } catch {
       // Ignore audio context restrictions
     }
   }
 
   playCover(isOpening = true) {
+    if (unifiedAudioController.getState().isMuted) return;
     this.init();
     if (!this.ctx || !this.noiseBuffer) return;
     try {
-      const now = this.ctx.currentTime;
-      // Soft cloth-cover rustle
+      const now = this.ctx.currentTime + 0.01;
+      // Rich linen cloth-cover swing rustle
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const filter = this.ctx.createBiquadFilter();
       filter.type = "bandpass";
-      filter.Q.setValueAtTime(0.85, now);
-      filter.frequency.setValueAtTime(isOpening ? 420 : 880, now);
-      filter.frequency.exponentialRampToValueAtTime(isOpening ? 1150 : 260, now + 0.36);
+      filter.Q.setValueAtTime(0.8, now);
+      filter.frequency.setValueAtTime(isOpening ? 420 : 980, now);
+      filter.frequency.exponentialRampToValueAtTime(isOpening ? 1450 : 280, now + 0.36);
 
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(isOpening ? 0.08 : 0.095, now + 0.08);
+      gain.gain.linearRampToValueAtTime(isOpening ? 0.26 : 0.28, now + 0.07);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
 
       src.connect(filter);
@@ -122,19 +147,19 @@ class PageTurnAudio {
       src.start(now);
       src.stop(now + 0.45);
 
-      // Gentle padded thud when closing hardcover
+      // Warm padded hardcover thud when closing the book
       if (!isOpening) {
         const osc = this.ctx.createOscillator();
         const thudGain = this.ctx.createGain();
         osc.type = "sine";
-        osc.frequency.setValueAtTime(115, now + 0.28);
-        osc.frequency.exponentialRampToValueAtTime(48, now + 0.42);
-        thudGain.gain.setValueAtTime(0.0001, now + 0.28);
-        thudGain.gain.linearRampToValueAtTime(0.11, now + 0.3);
+        osc.frequency.setValueAtTime(125, now + 0.26);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.42);
+        thudGain.gain.setValueAtTime(0.0001, now + 0.26);
+        thudGain.gain.linearRampToValueAtTime(0.24, now + 0.285);
         thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
         osc.connect(thudGain);
         thudGain.connect(this.ctx.destination);
-        osc.start(now + 0.28);
+        osc.start(now + 0.26);
         osc.stop(now + 0.48);
       }
     } catch {
