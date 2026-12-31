@@ -210,12 +210,7 @@ function AlbumPhotoFrame({
   swapEnabled = false,
   isSwapSource = false,
   isDropTarget = false,
-  onSwapDragStart,
-  onSwapDragEnter,
-  onSwapDragLeave,
-  onSwapDrop,
-  onSwapDragEnd,
-  onSwapSelect,
+  onSwapPointerDown,
   variant = "compact", // "hero" | "wide" | "compact" | "split"
   width = 900,
 }) {
@@ -355,30 +350,14 @@ function AlbumPhotoFrame({
 
   return (
     <div
-      onDragOver={(e) => {
-        if (!swapEnabled) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-        onSwapDragEnter?.(photoIndex);
-      }}
-      onDragLeave={() => {
-        if (swapEnabled) onSwapDragLeave?.(photoIndex);
-      }}
-      onDrop={(e) => {
-        if (!swapEnabled) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const rawIdx = e.dataTransfer?.getData("text/plain");
-        const fromIdx = rawIdx !== "" && rawIdx !== undefined ? parseInt(rawIdx, 10) : NaN;
-        onSwapDrop?.(fromIdx, photoIndex);
-      }}
-      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${
+      data-album-photo-index={photoIndex}
+      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border-2 ${
         isDropTarget
-          ? "border-amber-500 ring-2 ring-amber-400 scale-[1.015] border-dashed"
+          ? "border-amber-500 ring-2 ring-amber-400 scale-[1.02] border-dashed"
           : isSwapSource
-            ? "border-pink-500 ring-2 ring-pink-400/80"
-            : material.matBorder
-      } p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-all duration-200 overflow-hidden`}
+            ? "border-pink-500 ring-2 ring-pink-400/85 opacity-80"
+            : `${material.matBorder} border`
+      } p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-all duration-150 overflow-hidden`}
     >
       {/* Photo Viewport: Directly draggable + wheel-zoomable (page scroll locked!) */}
       {editable ? (
@@ -422,28 +401,17 @@ function AlbumPhotoFrame({
             {swapEnabled && (
               <button
                 type="button"
-                draggable
-                onPointerDown={(e) => e.stopPropagation()}
-                onDragStart={(e) => {
+                onPointerDown={(e) => {
+                  e.preventDefault();
                   e.stopPropagation();
-                  e.dataTransfer?.setData("text/plain", String(photoIndex));
-                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                  onSwapDragStart?.(photoIndex);
-                }}
-                onDragEnd={(e) => {
-                  e.stopPropagation();
-                  onSwapDragEnd?.();
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSwapSelect?.(photoIndex);
+                  onSwapPointerDown?.(e, photoIndex);
                 }}
                 title="Drag onto another frame (or click two frames) to swap photos"
-                aria-label={`Swap photo #${photoIndex + 1} with another frame`}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold shadow-sm cursor-grab active:cursor-grabbing transition-colors ${
+                aria-label={`Drag or click to swap photo #${photoIndex + 1} with another frame`}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold shadow-sm cursor-grab active:cursor-grabbing touch-none select-none transition-colors ${
                   isSwapSource
                     ? "bg-pink-600 text-white"
-                    : "bg-black/68 hover:bg-amber-600 text-white backdrop-blur-sm"
+                    : "bg-black/72 hover:bg-amber-600 text-white backdrop-blur-sm"
                 }`}
               >
                 <ArrowLeftRight className="w-2.5 h-2.5" />
@@ -673,12 +641,7 @@ function AlbumPageContent({
     swapEnabled: Boolean(swapProps.enabled),
     isSwapSource: swapProps.sourceIndex === entry.photoIndex,
     isDropTarget: swapProps.dropTargetIndex === entry.photoIndex,
-    onSwapDragStart: swapProps.onDragStart,
-    onSwapDragEnter: swapProps.onDragEnter,
-    onSwapDragLeave: swapProps.onDragLeave,
-    onSwapDrop: swapProps.onDrop,
-    onSwapDragEnd: swapProps.onDragEnd,
-    onSwapSelect: swapProps.onSelect,
+    onSwapPointerDown: swapProps.onPointerDown,
   });
 
   return (
@@ -1065,11 +1028,19 @@ export default function MemoryGallery({
   const touchStartXRef = useRef(null);
   const edgeDragRef = useRef(null);
 
-  // Swap / reorder state inside editable album preview
+  // Bulletproof pointer-event drag-and-swap inside editable album preview
+  // (works reliably in Safari, Chrome, Firefox, touch, AND inside preserve-3d!)
   const [swapSourceIndex, setSwapSourceIndex] = useState(null);
   const [dropTargetIndex, setDropTargetIndex] = useState(null);
+  const [dragGhost, setDragGhost] = useState(null); // { index, x, y }
   const [swapNotice, setSwapNotice] = useState(null);
   const swapNoticeTimerRef = useRef(null);
+  const swapDragRef = useRef(null);
+  const swapSourceRef = useRef(null);
+
+  useEffect(() => {
+    swapSourceRef.current = swapSourceIndex;
+  }, [swapSourceIndex]);
 
   useEffect(() => {
     return () => {
@@ -1101,39 +1072,82 @@ export default function MemoryGallery({
     [onSwapPhotos, photoList.length]
   );
 
+  // Start pointer drag from any frame's ⇄ #N handle
+  const handleSwapPointerDown = useCallback(
+    (e, fromIdx) => {
+      if (!editable || !onSwapPhotos) return;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      swapDragRef.current = { fromIdx, startX, startY, isDragging: false };
+
+      const findTargetIndex = (clientX, clientY) => {
+        const el = document.elementFromPoint(clientX, clientY);
+        const card = el?.closest?.("[data-album-photo-index]");
+        if (!card) return null;
+        const parsed = parseInt(card.getAttribute("data-album-photo-index"), 10);
+        return Number.isInteger(parsed) ? parsed : null;
+      };
+
+      const onMove = (moveEvt) => {
+        const state = swapDragRef.current;
+        if (!state) return;
+        const dist = Math.hypot(moveEvt.clientX - state.startX, moveEvt.clientY - state.startY);
+        if (!state.isDragging && dist > 6) {
+          state.isDragging = true;
+          setSwapSourceIndex(state.fromIdx);
+        }
+        if (state.isDragging) {
+          setDragGhost({ index: state.fromIdx, x: moveEvt.clientX, y: moveEvt.clientY });
+          const targetIdx = findTargetIndex(moveEvt.clientX, moveEvt.clientY);
+          setDropTargetIndex(targetIdx !== null && targetIdx !== state.fromIdx ? targetIdx : null);
+        }
+      };
+
+      const onUp = (upEvt) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        const state = swapDragRef.current;
+        swapDragRef.current = null;
+        setDragGhost(null);
+        setDropTargetIndex(null);
+
+        if (!state) return;
+        if (state.isDragging) {
+          const targetIdx = findTargetIndex(upEvt.clientX, upEvt.clientY);
+          if (targetIdx !== null && targetIdx !== state.fromIdx) {
+            performSwap(state.fromIdx, targetIdx);
+          } else {
+            setSwapSourceIndex(null);
+          }
+        } else {
+          // Quick tap/click without dragging → tap-to-swap fallback (works across spreads!)
+          const prev = swapSourceRef.current;
+          if (prev === null) {
+            setSwapSourceIndex(state.fromIdx);
+          } else if (prev === state.fromIdx) {
+            setSwapSourceIndex(null);
+          } else {
+            performSwap(prev, state.fromIdx);
+          }
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    },
+    [editable, onSwapPhotos, performSwap]
+  );
+
   const swapProps = useMemo(
     () => ({
       enabled: Boolean(editable && onSwapPhotos && photoList.length > 1),
       sourceIndex: swapSourceIndex,
       dropTargetIndex,
-      onDragStart: (idx) => setSwapSourceIndex(idx),
-      onDragEnter: (idx) => {
-        if (swapSourceIndex !== null && idx !== swapSourceIndex) {
-          setDropTargetIndex(idx);
-        }
-      },
-      onDragLeave: (idx) => {
-        setDropTargetIndex((curr) => (curr === idx ? null : curr));
-      },
-      onDrop: (fromIdx, toIdx) => {
-        const resolvedFrom = Number.isInteger(fromIdx) ? fromIdx : swapSourceIndex;
-        performSwap(resolvedFrom, toIdx);
-      },
-      onDragEnd: () => {
-        setSwapSourceIndex(null);
-        setDropTargetIndex(null);
-      },
-      onSelect: (idx) => {
-        if (swapSourceIndex === null) {
-          setSwapSourceIndex(idx);
-        } else if (swapSourceIndex === idx) {
-          setSwapSourceIndex(null);
-        } else {
-          performSwap(swapSourceIndex, idx);
-        }
-      },
+      onPointerDown: handleSwapPointerDown,
     }),
-    [editable, onSwapPhotos, photoList.length, swapSourceIndex, dropTargetIndex, performSwap]
+    [editable, onSwapPhotos, photoList.length, swapSourceIndex, dropTargetIndex, handleSwapPointerDown]
   );
 
   const themeId = themeConfig?.id || "celestial-blush";
@@ -2435,6 +2449,37 @@ export default function MemoryGallery({
               </div>
             )}
           </AnimatePresence>,
+          document.body
+        )}
+
+      {/* Floating Pointer Drag Ghost Card (follows cursor smoothly above all layers) */}
+      {typeof document !== "undefined" &&
+        dragGhost &&
+        photoList[dragGhost.index] &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            className="fixed z-[200] pointer-events-none rounded-lg bg-white border-2 border-amber-500 shadow-2xl p-1 w-24"
+            style={{
+              left: `${dragGhost.x}px`,
+              top: `${dragGhost.y}px`,
+              transform: "translate(-50%, -50%) rotate(-3deg)",
+            }}
+          >
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded bg-[#ede4d8]">
+              <img
+                src={getOptimizedCloudinaryUrl(
+                  photoList[dragGhost.index].secure_url || photoList[dragGhost.index].storage_path,
+                  { width: 240, quality: "auto" }
+                )}
+                alt=""
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <p className="text-[10px] font-semibold text-center text-gray-800 pt-0.5">
+              ⇄ #{dragGhost.index + 1}
+            </p>
+          </div>,
           document.body
         )}
 
