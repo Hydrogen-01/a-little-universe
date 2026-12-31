@@ -25,7 +25,7 @@ import {
   ArrowLeftRight,
 } from "lucide-react";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
-import { unifiedAudioController } from "../services/unifiedAudioController";
+import { albumSound } from "../utils/albumSound";
 import {
   buildAlbumSpreads,
   getStackThickness,
@@ -39,167 +39,7 @@ import {
 } from "../utils/albumLayout";
 import AlbumFrameAdjusterModal from "./AlbumFrameAdjusterModal";
 
-/**
- * Proven synchronous Web Audio synthesizer for crisp matte-paper page-turn
- * & vintage leather hardcover open/close SFX (mirrors InteractiveLoveLetter).
- * Strictly synchronous inside click/tap gestures so Safari, iOS & Chrome
- * NEVER block or drop playback.
- */
-class PageTurnAudio {
-  constructor() {
-    this.ctx = null;
-    this.noiseBuffer = null;
-  }
-
-  init() {
-    if (typeof window === "undefined") return;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) this.ctx = new AudioCtx();
-    }
-    if (this.ctx && this.ctx.state === "suspended") {
-      this.ctx.resume();
-    }
-    if (this.ctx && !this.noiseBuffer) {
-      // Pre-generate 1.5s of textured pink-ish noise for realistic paper fiber friction
-      const sampleRate = this.ctx.sampleRate;
-      const length = Math.floor(sampleRate * 1.5);
-      const buffer = this.ctx.createBuffer(1, length, sampleRate);
-      const data = buffer.getChannelData(0);
-      let b0 = 0;
-      let b1 = 0;
-      let b2 = 0;
-      for (let i = 0; i < length; i++) {
-        const white = Math.random() * 2 - 1;
-        b0 = 0.997 * b0 + white * 0.029;
-        b1 = 0.985 * b1 + white * 0.032;
-        b2 = 0.950 * b2 + white * 0.048;
-        data[i] = (b0 + b1 + b2) * 1.2 + white * 0.35;
-      }
-      this.noiseBuffer = buffer;
-    }
-  }
-
-  _playSweep({
-    startOffset = 0,
-    duration = 0.34,
-    freqStart = 1100,
-    freqEnd = 2600,
-    q = 1.2,
-    peakGain = 0.28,
-  }) {
-    if (!this.ctx || !this.noiseBuffer) return;
-    try {
-      const now = this.ctx.currentTime + startOffset;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.Q.setValueAtTime(q, now);
-      filter.frequency.setValueAtTime(freqStart, now);
-      filter.frequency.exponentialRampToValueAtTime(Math.max(120, freqEnd), now + duration);
-
-      const highCut = this.ctx.createBiquadFilter();
-      highCut.type = "lowpass";
-      highCut.frequency.setValueAtTime(5200, now);
-
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(peakGain, now + duration * 0.2);
-      gain.gain.exponentialRampToValueAtTime(peakGain * 0.52, now + duration * 0.65);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-      src.connect(filter);
-      filter.connect(highCut);
-      highCut.connect(gain);
-      gain.connect(this.ctx.destination);
-
-      const bufStart = Math.random() * 0.4;
-      src.start(now, bufStart, duration + 0.04);
-      src.stop(now + duration + 0.05);
-    } catch {
-      // Safe fallback when audio context cannot play
-    }
-  }
-
-  playFlip(direction = 1) {
-    if (unifiedAudioController.getState().isMuted) return;
-    this.init();
-    if (!this.ctx) return;
-    // Layer 1: Crisp paper lift & sweep
-    this._playSweep({
-      startOffset: 0,
-      duration: 0.26,
-      freqStart: direction >= 0 ? 900 : 1900,
-      freqEnd: direction >= 0 ? 2500 : 950,
-      q: 1.15,
-      peakGain: 0.28,
-    });
-    // Layer 2: Soft matte page settle
-    this._playSweep({
-      startOffset: 0.16,
-      duration: 0.22,
-      freqStart: 2200,
-      freqEnd: 1150,
-      q: 1.4,
-      peakGain: 0.2,
-    });
-  }
-
-  playCover(isOpening = true) {
-    if (unifiedAudioController.getState().isMuted) return;
-    this.init();
-    if (!this.ctx) return;
-    if (isOpening) {
-      this._playSweep({
-        startOffset: 0,
-        duration: 0.34,
-        freqStart: 750,
-        freqEnd: 2300,
-        q: 1.0,
-        peakGain: 0.26,
-      });
-      this._playSweep({
-        startOffset: 0.18,
-        duration: 0.3,
-        freqStart: 1500,
-        freqEnd: 2600,
-        q: 1.3,
-        peakGain: 0.22,
-      });
-    } else {
-      this._playSweep({
-        startOffset: 0,
-        duration: 0.34,
-        freqStart: 2100,
-        freqEnd: 700,
-        q: 1.0,
-        peakGain: 0.28,
-      });
-      // Soft padded hardcover close thump
-      try {
-        const now = this.ctx.currentTime + 0.24;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(140, now);
-        osc.frequency.exponentialRampToValueAtTime(48, now + 0.18);
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(0.32, now + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-        osc.connect(gain);
-        gain.connect(this.ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.24);
-      } catch {
-        // Ignore playback restrictions
-      }
-    }
-  }
-}
-
-const pageTurnAudio = new PageTurnAudio();
+const pageTurnAudio = albumSound;
 
 function formatMemoryDate(dateStr) {
   if (!dateStr) return "";
@@ -1037,7 +877,8 @@ export default function MemoryGallery({
   );
 
   const [viewMode, setViewMode] = useState("album"); // "album" | "grid"
-  const [isBookOpen, setIsBookOpen] = useState(false); // Starts CLOSED per user request!
+  const [bookStage, setBookStage] = useState("closed"); // "closed" | "opening" | "open" | "closing"
+  const isBookOpen = bookStage === "open" || bookStage === "opening";
   const [hasFinishedBook, setHasFinishedBook] = useState(false);
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [mobilePageIndex, setMobilePageIndex] = useState(0);
@@ -1221,23 +1062,41 @@ export default function MemoryGallery({
     setGlobalFit((prev) => (prev === "cover" ? "contain" : "cover"));
   };
 
-  // Open & close hardcover book with SFX
+  // Open & close hardcover book with real physical hinge swing + real WAV SFX
   const openAlbum = useCallback(() => {
+    if (bookStage !== "closed") return;
     if (soundEnabled) pageTurnAudio.playCover(true);
     setSpreadIndex(0);
     setMobilePageIndex(0);
-    setIsBookOpen(true);
-  }, [soundEnabled]);
+    if (shouldReduceMotion) {
+      setBookStage("open");
+    } else {
+      setBookStage("opening");
+    }
+  }, [bookStage, soundEnabled, shouldReduceMotion]);
 
   const closeAlbum = useCallback(
     (markFinished = false) => {
+      if (bookStage !== "open") return;
       setFlipState(null);
       if (soundEnabled) pageTurnAudio.playCover(false);
       if (markFinished) setHasFinishedBook(true);
-      setIsBookOpen(false);
+      if (shouldReduceMotion) {
+        setBookStage("closed");
+      } else {
+        setBookStage("closing");
+      }
     },
-    [soundEnabled]
+    [bookStage, soundEnabled, shouldReduceMotion]
   );
+
+  const handleCoverSwingComplete = useCallback(() => {
+    setBookStage((curr) => {
+      if (curr === "opening") return "open";
+      if (curr === "closing") return "closed";
+      return curr;
+    });
+  }, []);
 
   // Preload all album photos into cache so page flips never flash blank
   useEffect(() => {
@@ -1632,108 +1491,76 @@ export default function MemoryGallery({
 
       <AnimatePresence mode="wait">
         {viewMode === "album" ? (
-          !isBookOpen ? (
-            /* ================================================================
-             * CLOSED HARDCOVER ALBUM VIEW
-             * Opening: 0 -> 90° | Open enters: -90° -> 0°
-             * Closing: Open exits: 0° -> -90° | Closed enters: 90° -> 0°
-             * Continuous seamless rotation — EXACT reverse!
-             * ================================================================ */
-            <motion.div
-              key="album-closed"
-              onPointerDown={() => pageTurnAudio.init()}
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0.2, rotateY: 90, scale: 0.96, transformOrigin: "center center" }
-              }
-              animate={
-                shouldReduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "center center" }
-              }
-              exit={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0.2, rotateY: 90, scale: 0.96, transformOrigin: "center center" }
-              }
-              transition={{ duration: 0.34, ease: [0.45, 0, 0.55, 1] }}
-              style={{ transformPerspective: 2000, willChange: "transform, opacity" }}
-            >
-              <ClosedAlbumCover
-                photoCount={photoList.length}
-                spreadCount={spreads.length}
-                recipientName={recipientName}
-                material={material}
-                accentGradient={accentGradient}
-                onOpen={openAlbum}
-                isCompleted={hasFinishedBook}
+          <motion.div
+            key="physical-album-stage"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.25 }}
+            tabIndex={0}
+            onKeyDown={handleAlbumKeyDown}
+            aria-label={`Photo album for ${recipientName}. Use left and right arrow keys to turn pages.`}
+            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 rounded-3xl"
+          >
+            {/* ================================================================
+             * DESKTOP & TABLET: TRUE PHYSICAL HINGED HARDCOVER BOOK (md+)
+             * The ornate leather heart cover sits over the RIGHT half when closed
+             * (book shifted -25% to center), physically swings LEFT (0° -> -180°)
+             * around the center spine on OPEN while book glides to center (0%),
+             * and swings RIGHT (-180° -> 0°) over the pages on CLOSE!
+             * ================================================================ */}
+            <div className="hidden md:block relative py-4 overflow-x-clip">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background: isPageDark
+                    ? "radial-gradient(ellipse 68% 60% at 50% 50%, rgba(212,163,106,0.22), transparent 72%)"
+                    : "radial-gradient(ellipse 68% 60% at 50% 50%, rgba(94,36,56,0.16), transparent 72%)",
+                }}
               />
-            </motion.div>
-          ) : (
-            /* ================================================================
-             * OPEN LAY-FLAT PHYSICAL ALBUM VIEW
-             * Exact symmetrical hinge-fold companion to closed cover
-             * ================================================================ */
-            <motion.div
-              key="album-open"
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0.2, rotateY: -90, scale: 0.96, transformOrigin: "center center" }
-              }
-              animate={
-                shouldReduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "center center" }
-              }
-              exit={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0.2, rotateY: -90, scale: 0.96, transformOrigin: "center center" }
-              }
-              transition={{ duration: 0.34, ease: [0.45, 0, 0.55, 1] }}
-              style={{ transformPerspective: 2000, willChange: "transform, opacity" }}
-              tabIndex={0}
-              onKeyDown={handleAlbumKeyDown}
-              aria-label={`Open photo album for ${recipientName}. Use left and right arrow keys to turn pages.`}
-              className="focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/50 rounded-3xl"
-            >
-              {/* DESKTOP & TABLET: Crisp Undistorted Two-Page Lay-Flat Spread (md+) */}
-              <div className="hidden md:block relative py-3">
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 pointer-events-none"
-                  style={{
-                    background: material.isDark
-                      ? "radial-gradient(ellipse 68% 60% at 50% 50%, rgba(139,92,246,0.22), transparent 72%)"
-                      : "radial-gradient(ellipse 68% 60% at 50% 50%, rgba(224,122,153,0.18), transparent 72%)",
-                  }}
-                />
 
-                <div
-                  className="relative max-w-[960px] mx-auto px-8"
-                  style={{ perspective: "2000px" }}
-                  onTouchStart={handleTouchStart}
-                  onTouchEnd={(e) => handleTouchEnd(e, false)}
+              <div
+                className="relative max-w-[960px] mx-auto px-8"
+                style={{ perspective: "2200px" }}
+                onTouchStart={handleTouchStart}
+                onTouchEnd={(e) => handleTouchEnd(e, false)}
+              >
+                {/* Sliding Physical Book Chassis (centers cover when closed, centers spread when open) */}
+                <motion.div
+                  initial={false}
+                  animate={{
+                    x: bookStage === "closed" || bookStage === "closing" ? "-25%" : "0%",
+                  }}
+                  transition={{ duration: shouldReduceMotion ? 0 : 0.82, ease: [0.645, 0.045, 0.355, 1] }}
+                  className="relative w-full aspect-[16/10] max-h-[66vh]"
+                  style={{ transformStyle: "preserve-3d" }}
                 >
-                  <div
-                    className={`relative rounded-[14px] p-[10px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
+                  {/* Open Hardcover Back Board & Spine (fades gently in as cover lifts) */}
+                  <motion.div
+                    initial={false}
+                    animate={{ opacity: bookStage === "closed" ? 0 : 1 }}
+                    transition={{ duration: bookStage === "closed" ? 0.18 : 0.35 }}
+                    className={`relative w-full h-full rounded-[14px] p-[10px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
+                    style={{
+                      backgroundColor: "#4a1c2b",
+                      pointerEvents: bookStage === "open" ? "auto" : "none",
+                    }}
                   >
                     <div
                       aria-hidden="true"
-                      className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[50px] bg-gradient-to-r ${material.spineBand} opacity-95 pointer-events-none`}
+                      className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[50px] bg-gradient-to-r ${material.spineBand} opacity-95 pointer-events-none z-10`}
                     />
                     <div
                       aria-hidden="true"
-                      className="absolute top-[2px] left-1/2 -translate-x-1/2 w-[42px] h-[2px] bg-black/50 rounded-full pointer-events-none"
+                      className="absolute top-[2px] left-1/2 -translate-x-1/2 w-[42px] h-[2px] bg-black/50 rounded-full pointer-events-none z-10"
                     />
                     <div
                       aria-hidden="true"
-                      className="absolute bottom-[2px] left-1/2 -translate-x-1/2 w-[42px] h-[2px] bg-black/50 rounded-full pointer-events-none"
+                      className="absolute bottom-[2px] left-1/2 -translate-x-1/2 w-[42px] h-[2px] bg-black/50 rounded-full pointer-events-none z-10"
                     />
 
-                    <div className="relative flex items-stretch w-full aspect-[16/10] max-h-[66vh]">
+                    <div className="relative z-20 flex items-stretch w-full h-full">
                       {/* Left Stacked Page Edges */}
                       <div
                         aria-hidden="true"
@@ -2027,40 +1854,222 @@ export default function MemoryGallery({
                         }}
                       />
                     </div>
-                  </div>
+                  </motion.div>
 
-                  {/* Floating Side Arrows (Right turns into Finish/Close on last spread!) */}
-                  <button
-                    type="button"
-                    onClick={() => turnSpread(-1)}
-                    disabled={safeSpreadIndex === 0 || Boolean(flipState)}
-                    aria-label="Previous album spread"
-                    className={`absolute -left-2 lg:-left-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${material.chipBg}`}
+                  {/* TRUE PHYSICAL HINGED FRONT HARDCOVER (sits on RIGHT half, swings 0° ↔ -180° around center spine!) */}
+                  <motion.div
+                    initial={false}
+                    animate={{
+                      rotateY: bookStage === "closed" || bookStage === "closing" ? 0 : -180,
+                      opacity: bookStage === "open" ? 0 : 1,
+                    }}
+                    transition={{
+                      rotateY: { duration: shouldReduceMotion ? 0 : 0.82, ease: [0.645, 0.045, 0.355, 1] },
+                      opacity: { duration: 0.16, delay: bookStage === "opening" ? 0.68 : 0 },
+                    }}
+                    onAnimationComplete={() => {
+                      if (bookStage === "opening" || bookStage === "closing") {
+                        handleCoverSwingComplete();
+                      }
+                    }}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      bottom: 0,
+                      left: "50%",
+                      width: "50%",
+                      transformOrigin: "left center",
+                      transformStyle: "preserve-3d",
+                      zIndex: 50,
+                      pointerEvents: bookStage === "closed" ? "auto" : "none",
+                      willChange: "transform, opacity",
+                    }}
                   >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
+                    {/* Front Face: Ornate Embossed Leather Heart Cover */}
+                    <div
+                      role="button"
+                      tabIndex={bookStage === "closed" ? 0 : -1}
+                      onClick={openAlbum}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          openAlbum();
+                        }
+                      }}
+                      aria-label={`Open photo album for ${recipientName}`}
+                      className={`group absolute inset-0 rounded-r-[12px] rounded-l-[4px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-7 py-7 flex flex-col items-center justify-between cursor-pointer select-none ${material.surfaceShadow}`}
+                      style={{
+                        backgroundColor: "#4a1c2b",
+                        backfaceVisibility: "hidden",
+                        WebkitBackfaceVisibility: "hidden",
+                        transform: "translateZ(2px)",
+                      }}
+                    >
+                      {/* Brass Ring Binder Spine */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute left-0 inset-y-0 w-9 flex flex-col justify-between py-12 -translate-x-5 z-30 pointer-events-none"
+                      >
+                        {[0, 1, 2].map((ring) => (
+                          <div key={ring} className="relative flex items-center">
+                            <div
+                              className="w-8 h-3.5 rounded-full border-[3px] border-[#b59763] shadow-[0_3px_6px_rgba(0,0,0,0.48)]"
+                              style={{
+                                transform: "rotate(-16deg)",
+                                background:
+                                  "linear-gradient(180deg, rgba(242,222,182,0.28) 0%, rgba(70,50,26,0.4) 100%)",
+                              }}
+                            />
+                            <div className="absolute right-0 w-4 h-4 rounded-full bg-gradient-to-br from-[#e2cda2] via-[#a3834f] to-[#523d20] border border-[#3c2a12] shadow-inner flex items-center justify-center">
+                              <div className="w-1.5 h-1.5 rounded-full bg-[#24160d]" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
 
-                  <button
-                    type="button"
-                    onClick={() => turnSpread(1)}
-                    disabled={Boolean(flipState)}
-                    aria-label={isOnLastSpread ? "Finish and close album" : "Next album spread"}
-                    title={isOnLastSpread ? "Finish & close album" : "Next spread"}
-                    className={`absolute -right-2 lg:-right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${
-                      isOnLastSpread
-                        ? `bg-gradient-to-r ${accentGradient} text-white border-white/40`
-                        : material.chipBg
-                    }`}
-                  >
-                    {isOnLastSpread ? (
-                      <Check className="w-5 h-5" />
-                    ) : (
-                      <ChevronRight className="w-5 h-5" />
-                    )}
-                  </button>
-                </div>
+                      {/* Subtle leather sheen */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-[10px] pointer-events-none"
+                        style={{
+                          background:
+                            "radial-gradient(ellipse 75% 70% at 32% 24%, rgba(255,228,196,0.14) 0%, transparent 56%), radial-gradient(ellipse 85% 80% at 70% 82%, rgba(0,0,0,0.34) 0%, transparent 64%)",
+                        }}
+                      />
 
-                {/* Spread Progress & Finish Prompt */}
+                      <OrnateCorner position="tl" />
+                      <OrnateCorner position="tr" />
+                      <OrnateCorner position="bl" />
+                      <OrnateCorner position="br" />
+
+                      {/* Crisp Foil Title */}
+                      <div className="relative z-10 text-center space-y-1 px-4 py-2 rounded-xl bg-black/22 border border-[#f5dfa8]/25 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]">
+                        <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-[#fceac6]">
+                          Keepsake Scrapbook
+                        </p>
+                        <h3 className="text-xl lg:text-[26px] font-serif italic font-semibold tracking-wide text-[#fff9ec] leading-tight">
+                          For {recipientName}
+                        </h3>
+                      </div>
+
+                      {/* Center Embossed Filigree Heart */}
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 220 200"
+                        className="relative z-10 w-36 h-32 lg:w-44 lg:h-40 drop-shadow-[0_2px_3px_rgba(0,0,0,0.55)]"
+                      >
+                        <path
+                          d="M110,182 C110,182 22,126 22,64 C22,32 48,14 74,14 C91,14 104,24 110,36 C116,24 129,14 146,14 C172,14 198,32 198,64 C198,126 110,182 110,182 Z"
+                          fill="rgba(28,12,8,0.34)"
+                          stroke="#3b1d12"
+                          strokeWidth="3.5"
+                        />
+                        <path
+                          d="M110,173 C110,173 30,121 30,65 C30,38 52,22 74,22 C91,22 103,33 110,46 C117,33 129,22 146,22 C168,22 190,38 190,65 C190,121 110,173 110,173 Z"
+                          fill="none"
+                          stroke="#e7c694"
+                          strokeOpacity="0.52"
+                          strokeWidth="1.4"
+                        />
+                        <g fill="none" stroke="#e9cca0" strokeOpacity="0.5" strokeWidth="1.4" strokeLinecap="round">
+                          <path d="M110,56 C96,38 66,40 58,64 C52,82 72,96 86,88 C94,83 94,70 84,68" />
+                          <path d="M110,56 C124,38 154,40 162,64 C168,82 148,96 134,88 C126,83 126,70 136,68" />
+                          <path d="M110,72 C94,90 70,96 68,116 C66,132 90,136 102,122" />
+                          <path d="M110,72 C126,90 150,96 152,116 C154,132 130,136 118,122" />
+                          <path d="M110,56 L110,152" strokeOpacity="0.38" />
+                          <path d="M88,144 C98,136 104,140 110,154 C116,140 122,136 132,144" />
+                          <circle cx="110" cy="96" r="6" fill="rgba(233,204,160,0.22)" />
+                          <circle cx="76" cy="58" r="3" />
+                          <circle cx="144" cy="58" r="3" />
+                        </g>
+                      </svg>
+
+                      {/* Bottom Count & Open CTA */}
+                      <div className="relative z-10 text-center space-y-2 drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
+                        <p className="text-[11px] font-serif font-medium italic text-[#f7e2bc]">
+                          {hasFinishedBook
+                            ? `Closed · ${photoList.length} ${photoList.length === 1 ? "memory" : "memories"} inside`
+                            : `${photoList.length} ${photoList.length === 1 ? "memory" : "memories"} · ${spreads.length} ${spreads.length === 1 ? "spread" : "spreads"} inside`}
+                        </p>
+                        <span
+                          className={`inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold text-white bg-gradient-to-r ${accentGradient} shadow-lg shadow-black/40 border border-white/25 group-hover:scale-[1.03] transition-transform`}
+                        >
+                          <BookOpen className="w-3.5 h-3.5" />
+                          <span>{hasFinishedBook ? "Open Album Again" : "Open Album"}</span>
+                        </span>
+                      </div>
+
+                      {/* Right Stacked Thick Paper Edges Showing Closed Book Depth */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute top-[7px] bottom-[7px] -right-[14px] w-[14px] rounded-r-[4px]"
+                        style={{
+                          backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeColor} 0px, ${material.edgeColor} 1px, ${material.edgeHighlight} 1px, ${material.edgeHighlight} 2px)`,
+                          boxShadow: "inset 2px 0 5px rgba(0,0,0,0.28), 3px 0 8px rgba(0,0,0,0.25)",
+                        }}
+                      />
+                    </div>
+
+                    {/* Back Face: Warm Ivory Inside Endpaper Visible While Cover Swings Open/Shut */}
+                    <div
+                      aria-hidden="true"
+                      className={`absolute inset-0 rounded-l-[12px] rounded-r-[4px] bg-gradient-to-br ${material.pageSurface} border ${material.matBorder} flex flex-col items-center justify-center p-8 text-center shadow-inner`}
+                      style={{
+                        backfaceVisibility: "hidden",
+                        WebkitBackfaceVisibility: "hidden",
+                        transform: "rotateY(180deg) translateZ(1px)",
+                      }}
+                    >
+                      <div className="space-y-2 opacity-70">
+                        <p className={`text-[10px] uppercase tracking-[0.28em] font-sans font-semibold ${material.inkMuted}`}>
+                          Ex Libris
+                        </p>
+                        <p className={`text-lg font-serif italic font-semibold ${material.inkPrimary}`}>
+                          {recipientName}&apos;s Keepsake Album
+                        </p>
+                      </div>
+                      <div className="absolute inset-y-0 right-0 w-12 album-spine-gutter-left pointer-events-none" />
+                    </div>
+                  </motion.div>
+                </motion.div>
+
+                {/* Floating Side Arrows (only visible when book is fully open) */}
+                {bookStage === "open" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => turnSpread(-1)}
+                      disabled={safeSpreadIndex === 0 || Boolean(flipState)}
+                      aria-label="Previous album spread"
+                      className={`absolute -left-2 lg:-left-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${material.chipBg}`}
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => turnSpread(1)}
+                      disabled={Boolean(flipState)}
+                      aria-label={isOnLastSpread ? "Finish and close album" : "Next album spread"}
+                      title={isOnLastSpread ? "Finish & close album" : "Next spread"}
+                      className={`absolute -right-2 lg:-right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${
+                        isOnLastSpread
+                          ? `bg-gradient-to-r ${accentGradient} text-white border-white/40`
+                          : material.chipBg
+                      }`}
+                    >
+                      {isOnLastSpread ? (
+                        <Check className="w-5 h-5" />
+                      ) : (
+                        <ChevronRight className="w-5 h-5" />
+                      )}
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Spread Progress & Finish Prompt (only visible when book is open) */}
+              {bookStage === "open" && (
                 <div className="mt-8 flex flex-col items-center gap-3">
                   <div className="flex items-center gap-2">
                     {spreads.map((sp, i) => {
@@ -2074,9 +2083,9 @@ export default function MemoryGallery({
                           className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
                             isActive
                               ? `w-8 bg-gradient-to-r ${themeConfig?.accentGradient || "from-pink-500 to-purple-500"} shadow-sm`
-                              : material.isDark
-                                ? "w-2 bg-purple-300/35 hover:bg-purple-200/60"
-                                : "w-2 bg-pink-300/60 hover:bg-pink-400/80"
+                              : isPageDark
+                                ? "w-2 bg-purple-300/45 hover:bg-purple-200/75"
+                                : "w-2 bg-pink-300/70 hover:bg-pink-400/90"
                           }`}
                         />
                       );
@@ -2088,7 +2097,6 @@ export default function MemoryGallery({
                     {formatSpreadRange(activeSpread, photoList.length)}
                   </p>
 
-                  {/* Live Swap Guidance / Confirmation Toast */}
                   {editable && (swapNotice || swapSourceIndex !== null) && (
                     <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-amber-100 text-amber-900 border border-amber-300 shadow-sm">
                       <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -2120,11 +2128,24 @@ export default function MemoryGallery({
                     </button>
                   )}
                 </div>
-              </div>
+              )}
+            </div>
 
-              {/* MOBILE: Single-Page Physical Album Leaf (< md) */}
+            {/* MOBILE (< md): Closed Cover or Single-Page Physical Album Leaf */}
+            <div className="md:hidden">
+              {!isBookOpen ? (
+                <ClosedAlbumCover
+                  photoCount={photoList.length}
+                  spreadCount={spreads.length}
+                  recipientName={recipientName}
+                  material={material}
+                  accentGradient={accentGradient}
+                  onOpen={openAlbum}
+                  isCompleted={hasFinishedBook}
+                />
+              ) : (
               <div
-                className="md:hidden relative max-w-sm mx-auto pt-2"
+                className="relative max-w-sm mx-auto pt-2"
                 onTouchStart={handleTouchStart}
                 onTouchEnd={(e) => handleTouchEnd(e, true)}
               >
@@ -2268,8 +2289,9 @@ export default function MemoryGallery({
                   </button>
                 )}
               </div>
-            </motion.div>
-          )
+              )}
+            </div>
+          </motion.div>
         ) : (
           /* ================================================================
            * GRID OVERVIEW MODE

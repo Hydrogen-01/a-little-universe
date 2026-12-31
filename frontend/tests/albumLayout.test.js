@@ -9,6 +9,10 @@ import {
   normalizeFramePref,
   getFrameImageStyle,
 } from "../src/utils/albumLayout.js";
+import {
+  synthesizeAlbumSoundSamples,
+  encodeWavBytes,
+} from "../src/utils/albumSound.js";
 
 function makePhotos(count) {
   return Array.from({ length: count }, (_, i) => ({
@@ -149,5 +153,26 @@ describe("albumLayout utility", () => {
       transform: "scale(1.45)",
       transformOrigin: "25% 80%",
     });
+  });
+
+  it("synthesizes valid loud 16-bit PCM WAV buffers for all 4 album sound effects", () => {
+    for (const kind of ["flipForward", "flipBackward", "coverOpen", "coverClose"]) {
+      const samples = synthesizeAlbumSoundSamples(kind);
+      assert.ok(samples.length > 5000, `${kind} too short`);
+      let peak = 0;
+      for (let i = 0; i < samples.length; i++) {
+        assert.ok(Number.isFinite(samples[i]), `${kind} contains non-finite sample`);
+        const a = Math.abs(samples[i]);
+        if (a > peak) peak = a;
+      }
+      assert.ok(peak > 0.7 && peak <= 1.0, `${kind} peak amplitude out of range: ${peak}`);
+
+      const wav = encodeWavBytes(samples);
+      const header = String.fromCharCode(...wav.slice(0, 4));
+      const format = String.fromCharCode(...wav.slice(8, 12));
+      assert.equal(header, "RIFF");
+      assert.equal(format, "WAVE");
+      assert.equal(wav.length, 44 + samples.length * 2);
+    }
   });
 });
