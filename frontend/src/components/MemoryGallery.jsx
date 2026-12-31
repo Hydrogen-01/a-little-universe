@@ -17,6 +17,11 @@ import {
   Maximize,
   Minimize,
   Check,
+  Move,
+  Type,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
 import { unifiedAudioController } from "../services/unifiedAudioController";
@@ -190,6 +195,8 @@ function getPhotoKey(photo, fallbackIndex) {
 
 /**
  * Single archival matted photograph tile used inside album spreads & mobile pages.
+ * In `editable` mode (inside Creator Studio's Preview & Frame Album modal),
+ * users drag directly on this EXACT final frame to adjust & auto-save!
  */
 function AlbumPhotoFrame({
   entry,
@@ -197,7 +204,8 @@ function AlbumPhotoFrame({
   material,
   framePref,
   onSelect,
-  onAdjust,
+  onUpdatePref,
+  editable = false,
   variant = "compact", // "hero" | "wide" | "compact" | "split"
   width = 900,
 }) {
@@ -213,73 +221,262 @@ function AlbumPhotoFrame({
   const captionText = photo.caption || `Cherished memory #${photoIndex + 1}`;
   const altText = photo.caption || `Memory of ${recipientName} #${photoIndex + 1}`;
 
+  const viewportRef = useRef(null);
+  const dragRef = useRef(null);
+  const savedTimerRef = useRef(null);
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    };
+  }, []);
+
+  const flashSaved = () => {
+    setSavedFlash(true);
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = setTimeout(() => setSavedFlash(false), 1100);
+  };
+
+  const commitPref = (nextPref) => {
+    if (!onUpdatePref) return;
+    onUpdatePref(photoIndex, nextPref);
+    flashSaved();
+  };
+
+  const handlePointerDown = (e) => {
+    if (!editable || !onUpdatePref) return;
+    e.preventDefault();
+    e.stopPropagation();
+    viewportRef.current?.setPointerCapture?.(e.pointerId);
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origPosX: normalizedPref.posX,
+      origPosY: normalizedPref.posY,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragRef.current || !viewportRef.current || !onUpdatePref) return;
+    e.stopPropagation();
+    const rect = viewportRef.current.getBoundingClientRect();
+    const dxPct = ((e.clientX - dragRef.current.startX) / Math.max(rect.width, 1)) * 100;
+    const dyPct = ((e.clientY - dragRef.current.startY) / Math.max(rect.height, 1)) * 100;
+    if (Math.abs(dxPct) > 0.4 || Math.abs(dyPct) > 0.4) {
+      dragRef.current.moved = true;
+    }
+    const nextX = Math.max(0, Math.min(100, Math.round(dragRef.current.origPosX - dxPct)));
+    const nextY = Math.max(0, Math.min(100, Math.round(dragRef.current.origPosY - dyPct)));
+    onUpdatePref(photoIndex, { ...normalizedPref, posX: nextX, posY: nextY });
+  };
+
+  const handlePointerUp = (e) => {
+    if (!dragRef.current) return;
+    e.stopPropagation();
+    if (dragRef.current.moved) {
+      flashSaved();
+    }
+    dragRef.current = null;
+  };
+
+  const isCustom =
+    normalizedPref.fit !== DEFAULT_FRAME_PREF.fit ||
+    normalizedPref.zoom !== DEFAULT_FRAME_PREF.zoom ||
+    normalizedPref.posX !== DEFAULT_FRAME_PREF.posX ||
+    normalizedPref.posY !== DEFAULT_FRAME_PREF.posY ||
+    normalizedPref.captionStyle !== DEFAULT_FRAME_PREF.captionStyle;
+
   return (
     <div
-      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${material.matBorder} p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.08)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.16)] transition-all duration-300 overflow-hidden`}
+      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${material.matBorder} p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-shadow duration-300 overflow-hidden`}
     >
-      {/* Clickable Photo Viewport */}
-      <button
-        type="button"
-        onClick={() => onSelect(photoIndex)}
-        aria-label={`View memory ${photoIndex + 1}${photo.caption ? `: ${photo.caption}` : ""}`}
-        className={`relative block w-full flex-1 min-h-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/80 ${
-          material.isDark ? "bg-[#140f20]" : "bg-[#f3ece8]"
-        }`}
-      >
-        <img
-          src={imgUrl}
-          alt={altText}
-          loading="eager"
-          decoding="async"
-          draggable="false"
-          style={imgStyle}
-          className="absolute inset-0 w-full h-full transition-transform duration-300 ease-out"
-        />
+      {/* Photo Viewport: Directly draggable when editable, click-to-lightbox when viewing */}
+      {editable ? (
+        <div
+          ref={viewportRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          title="Drag inside this frame to adjust photo position (auto-saves)"
+          className="relative block w-full flex-1 min-h-0 overflow-hidden cursor-grab active:cursor-grabbing touch-none select-none bg-[#ede4d8]"
+        >
+          <img
+            src={imgUrl}
+            alt={altText}
+            loading="eager"
+            decoding="async"
+            draggable="false"
+            style={imgStyle}
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          />
 
-        {/* Overlay Caption Mode */}
-        {isOverlayCaption && (
-          <div className="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/78 via-black/42 to-transparent text-left pointer-events-none">
-            <p
-              className={`font-serif italic text-white drop-shadow-sm ${
-                variant === "hero"
-                  ? "text-sm sm:text-[15px] leading-snug line-clamp-2"
-                  : "text-[11px] sm:text-xs leading-tight line-clamp-2"
-              }`}
-            >
-              {captionText}
-            </p>
+          {/* Overlay Caption Mode */}
+          {isOverlayCaption && (
+            <div className="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/82 via-black/48 to-transparent text-left pointer-events-none">
+              <p
+                className={`font-serif font-medium italic text-white drop-shadow ${
+                  variant === "hero"
+                    ? "text-sm sm:text-[15px] leading-snug line-clamp-2"
+                    : "text-[11px] sm:text-xs leading-tight line-clamp-2"
+                }`}
+              >
+                {captionText}
+              </p>
+            </div>
+          )}
+
+          {/* Drag / Saved indicator pill */}
+          <div className="absolute top-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
+            {savedFlash ? (
+              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600/92 text-white text-[9px] font-semibold shadow-sm">
+                <Check className="w-2.5 h-2.5" />
+                Saved
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/55 text-white text-[9px] font-medium backdrop-blur-sm opacity-90">
+                <Move className="w-2.5 h-2.5" />
+                Drag
+              </span>
+            )}
           </div>
-        )}
 
-        {/* Subtle Zoom Indicator on Hover */}
-        <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-          <Maximize2 className="w-3.5 h-3.5" />
+          {/* Expand to Lightbox icon */}
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(photoIndex);
+            }}
+            aria-label={`Open full preview of memory ${photoIndex + 1}`}
+            title="View full photo"
+            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <Maximize2 className="w-3 h-3" />
+          </button>
+
+          {/* Compact inline auto-save micro-toolbar */}
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-1.5 right-1.5 z-20 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-black/68 text-white backdrop-blur-md shadow-md opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                commitPref({
+                  ...normalizedPref,
+                  fit: normalizedPref.fit === "cover" ? "contain" : "cover",
+                })
+              }
+              title={normalizedPref.fit === "cover" ? "Show Full Photo" : "Fill Frame"}
+              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+            >
+              {normalizedPref.fit === "cover" ? (
+                <Minimize className="w-2.5 h-2.5" />
+              ) : (
+                <Maximize className="w-2.5 h-2.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                commitPref({
+                  ...normalizedPref,
+                  zoom: Math.max(1, Math.round((normalizedPref.zoom - 0.15) * 100) / 100),
+                })
+              }
+              title="Zoom out"
+              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+            >
+              <ZoomOut className="w-2.5 h-2.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                commitPref({
+                  ...normalizedPref,
+                  zoom: Math.min(2.2, Math.round((normalizedPref.zoom + 0.15) * 100) / 100),
+                })
+              }
+              title="Zoom in"
+              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+            >
+              <ZoomIn className="w-2.5 h-2.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                commitPref({
+                  ...normalizedPref,
+                  captionStyle: isOverlayCaption ? "frame" : "overlay",
+                })
+              }
+              title={isOverlayCaption ? "Place caption on white frame" : "Place caption over photo"}
+              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+            >
+              <Type className="w-2.5 h-2.5" />
+            </button>
+            {isCustom && (
+              <button
+                type="button"
+                onClick={() => commitPref(DEFAULT_FRAME_PREF)}
+                title="Reset framing"
+                className="p-1 rounded-full hover:bg-white/20 cursor-pointer text-amber-200"
+              >
+                <RotateCcw className="w-2.5 h-2.5" />
+              </button>
+            )}
+          </div>
         </div>
-
-        {/* Tiny Index Stamp */}
-        <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/42 backdrop-blur-sm text-white/95 text-[9px] font-mono tracking-wider opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-          #{photoIndex + 1}
-        </div>
-      </button>
-
-      {/* Quick Adjust Frame Pill (top-right inside mat on hover) */}
-      {onAdjust && (
+      ) : (
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onAdjust(photoIndex);
-          }}
-          title="Preview & adjust photo framing"
-          aria-label={`Adjust framing for memory ${photoIndex + 1}`}
-          className="absolute bottom-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/58 hover:bg-black/80 text-white backdrop-blur-md text-[10px] font-medium opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shadow-sm"
+          onClick={() => onSelect(photoIndex)}
+          aria-label={`View memory ${photoIndex + 1}${photo.caption ? `: ${photo.caption}` : ""}`}
+          className="relative block w-full flex-1 min-h-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/80 bg-[#ede4d8]"
         >
-          <SlidersHorizontal className="w-2.5 h-2.5" />
-          <span className="hidden sm:inline">Frame</span>
+          <img
+            src={imgUrl}
+            alt={altText}
+            loading="eager"
+            decoding="async"
+            draggable="false"
+            style={imgStyle}
+            className="absolute inset-0 w-full h-full transition-transform duration-300 ease-out"
+          />
+
+          {/* Overlay Caption Mode */}
+          {isOverlayCaption && (
+            <div className="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/82 via-black/48 to-transparent text-left pointer-events-none">
+              <p
+                className={`font-serif font-medium italic text-white drop-shadow ${
+                  variant === "hero"
+                    ? "text-sm sm:text-[15px] leading-snug line-clamp-2"
+                    : "text-[11px] sm:text-xs leading-tight line-clamp-2"
+                }`}
+              >
+                {captionText}
+              </p>
+            </div>
+          )}
+
+          {/* Subtle Zoom Indicator on Hover */}
+          <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/52 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
+            <Maximize2 className="w-3.5 h-3.5" />
+          </div>
+
+          {/* Tiny Index Stamp */}
+          <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/52 text-white text-[9px] font-mono tracking-wider opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
+            #{photoIndex + 1}
+          </div>
         </button>
       )}
 
-      {/* Archival Caption Strip ON the frame */}
+      {/* High-Contrast Archival Caption Strip ON the frame */}
       {!isOverlayCaption && (
         <div
           className={`${
@@ -287,10 +484,10 @@ function AlbumPhotoFrame({
           } flex flex-col justify-center gap-0.5 shrink-0`}
         >
           <p
-            className={`font-serif italic ${material.inkPrimary} ${
+            className={`font-serif font-semibold italic ${material.inkPrimary} ${
               variant === "hero"
-                ? "text-sm sm:text-[15px] leading-snug line-clamp-2 pr-12"
-                : "text-[11px] sm:text-xs leading-tight line-clamp-1 pr-10"
+                ? "text-sm sm:text-base leading-snug line-clamp-2"
+                : "text-xs leading-tight line-clamp-1"
             }`}
           >
             {captionText}
@@ -318,7 +515,8 @@ function AlbumPageContent({
   material,
   getEffectivePref,
   onSelectPhoto,
-  onAdjustPhoto,
+  onUpdatePref,
+  editable = false,
   spreadNumber,
   totalSpreads,
 }) {
@@ -327,12 +525,12 @@ function AlbumPageContent({
 
   return (
     <div
-      className={`relative w-full h-full flex flex-col justify-between p-5 sm:p-7 lg:p-8 bg-gradient-to-br ${material.pageSurface} album-page-paper select-none`}
+      className={`relative w-full h-full flex flex-col justify-between p-4 sm:p-6 lg:p-7 bg-gradient-to-br ${material.pageSurface} album-page-paper select-none`}
     >
       {/* Page Content Area */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col">
         {page.layout === "collage-3" && (
-          <div className="h-full grid grid-rows-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3 sm:gap-3.5 min-h-0">
+          <div className="h-full grid grid-rows-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3 min-h-0">
             <div className="min-h-0 flex">
               <AlbumPhotoFrame
                 entry={page.items[0]}
@@ -340,13 +538,14 @@ function AlbumPageContent({
                 material={material}
                 framePref={getEffectivePref(page.items[0].photo, page.items[0].photoIndex)}
                 onSelect={onSelectPhoto}
-                onAdjust={onAdjustPhoto}
+                onUpdatePref={onUpdatePref}
+                editable={editable}
                 variant="wide"
                 width={900}
               />
             </div>
 
-            <div className="min-h-0 grid grid-cols-2 gap-3 sm:gap-3.5">
+            <div className="min-h-0 grid grid-cols-2 gap-3">
               {page.items.slice(1, 3).map((entry) => (
                 <div key={entry.photo.id ?? entry.photoIndex} className="min-h-0 flex">
                   <AlbumPhotoFrame
@@ -355,7 +554,8 @@ function AlbumPageContent({
                     material={material}
                     framePref={getEffectivePref(entry.photo, entry.photoIndex)}
                     onSelect={onSelectPhoto}
-                    onAdjust={onAdjustPhoto}
+                    onUpdatePref={onUpdatePref}
+                    editable={editable}
                     variant="compact"
                     width={650}
                   />
@@ -366,7 +566,7 @@ function AlbumPageContent({
         )}
 
         {page.layout === "split-2" && (
-          <div className="h-full grid grid-rows-2 gap-3.5 sm:gap-4 min-h-0">
+          <div className="h-full grid grid-rows-2 gap-3 min-h-0">
             {page.items.map((entry) => (
               <div key={entry.photo.id ?? entry.photoIndex} className="min-h-0 flex">
                 <AlbumPhotoFrame
@@ -375,7 +575,8 @@ function AlbumPageContent({
                   material={material}
                   framePref={getEffectivePref(entry.photo, entry.photoIndex)}
                   onSelect={onSelectPhoto}
-                  onAdjust={onAdjustPhoto}
+                  onUpdatePref={onUpdatePref}
+                  editable={editable}
                   variant="split"
                   width={900}
                 />
@@ -392,7 +593,8 @@ function AlbumPageContent({
               material={material}
               framePref={getEffectivePref(page.items[0].photo, page.items[0].photoIndex)}
               onSelect={onSelectPhoto}
-              onAdjust={onAdjustPhoto}
+              onUpdatePref={onUpdatePref}
+              editable={editable}
               variant="hero"
               width={1200}
             />
@@ -401,36 +603,36 @@ function AlbumPageContent({
 
         {(page.layout === "dedication" || page.layout === "closing") && (
           <div className="h-full flex flex-col items-center justify-center text-center px-4 sm:px-8 space-y-5">
-            <div className={`w-12 h-[1px] ${material.accentLine} rounded-full`} />
+            <div className={`w-12 h-[1.5px] ${material.accentLine} rounded-full`} />
             <div className="space-y-2.5">
-              <p className={`text-[10px] uppercase tracking-[0.28em] font-sans ${material.inkFaint}`}>
+              <p className={`text-[11px] font-semibold uppercase tracking-[0.26em] font-sans ${material.inkMuted}`}>
                 {page.layout === "dedication" ? "Keepsake Album" : "Always & Forever"}
               </p>
-              <h3 className={`text-2xl sm:text-3xl font-serif italic font-light ${material.inkPrimary}`}>
+              <h3 className={`text-2xl sm:text-3xl font-serif italic font-semibold ${material.inkPrimary}`}>
                 {page.layout === "dedication"
                   ? `Moments with ${recipientName}`
                   : "More Memories Ahead"}
               </h3>
-              <p className={`text-xs sm:text-sm font-serif ${material.inkMuted} leading-relaxed max-w-xs mx-auto`}>
+              <p className={`text-xs sm:text-sm font-serif font-medium ${material.inkMuted} leading-relaxed max-w-xs mx-auto`}>
                 {page.layout === "dedication"
                   ? "A single cherished frame held carefully in ink and light — may many more pages follow."
                   : "Every captured smile becomes a permanent constellation in this little universe."}
               </p>
             </div>
-            <Heart className={`w-4 h-4 ${material.accentText} opacity-75`} />
-            <div className={`w-12 h-[1px] ${material.accentLine} rounded-full`} />
+            <Heart className={`w-4 h-4 ${material.accentText} fill-current opacity-85`} />
+            <div className={`w-12 h-[1.5px] ${material.accentLine} rounded-full`} />
           </div>
         )}
       </div>
 
-      {/* Printed Folio Page Footer */}
+      {/* High-Contrast Printed Folio Page Footer */}
       <div
-        className={`relative z-10 pt-3 flex items-center ${
+        className={`relative z-10 pt-2.5 flex items-center ${
           side === "left" ? "justify-between" : "justify-between flex-row-reverse"
-        } text-[10px] font-serif tracking-widest ${material.inkFaint}`}
+        } text-[11px] font-serif font-semibold tracking-widest ${material.inkMuted}`}
       >
         <span>{String(pageNum).padStart(2, "0")}</span>
-        <span className="uppercase tracking-[0.22em] text-[9px] font-sans opacity-75">
+        <span className="uppercase tracking-[0.2em] text-[10px] font-sans font-medium">
           {side === "left" ? recipientName : `${spreadNumber}/${totalSpreads}`}
         </span>
       </div>
@@ -508,12 +710,12 @@ function ClosedAlbumCover({
               className="absolute inset-y-4 left-[29px] sm:left-[33px] w-[1px] bg-white/12 pointer-events-none"
             />
 
-            {/* Subtle Top Foil Monogram */}
-            <div className={`relative z-10 text-center space-y-1 border-b ${material.coverFoilBorder} pb-3.5`}>
-              <p className={`text-[9px] sm:text-[10px] uppercase tracking-[0.34em] font-sans ${material.coverFoilMuted}`}>
+            {/* Subtle Top Foil Monogram (high-contrast embossed gold) */}
+            <div className={`relative z-10 text-center space-y-1.5 border-b ${material.coverFoilBorder} pb-3.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]`}>
+              <p className={`text-[10px] font-semibold uppercase tracking-[0.3em] font-sans ${material.coverFoilMuted}`}>
                 A Little Universe · Keepsake Edition
               </p>
-              <h3 className={`text-2xl sm:text-[28px] font-serif italic font-light tracking-wide ${material.coverFoilText}`}>
+              <h3 className={`text-2xl sm:text-[30px] font-serif italic font-semibold tracking-wide ${material.coverFoilText}`}>
                 For {recipientName}
               </h3>
             </div>
@@ -549,7 +751,7 @@ function ClosedAlbumCover({
 
                   {normalizedPref.captionStyle === "frame" && (
                     <div className="pt-2.5 pb-1 px-1 text-center">
-                      <p className={`font-serif italic text-xs sm:text-[13px] line-clamp-2 leading-snug ${material.inkPrimary}`}>
+                      <p className={`font-serif font-semibold italic text-xs sm:text-sm line-clamp-2 leading-snug ${material.inkPrimary}`}>
                         {coverCaption}
                       </p>
                     </div>
@@ -626,6 +828,7 @@ export default function MemoryGallery({
   recipientName = "Loved One",
   themeConfig = null,
   universeSlug = "default",
+  editable = false,
 }) {
   const shouldReduceMotion = useReducedMotion();
   const photoList = useMemo(
@@ -649,11 +852,12 @@ export default function MemoryGallery({
   const touchStartXRef = useRef(null);
 
   const themeId = themeConfig?.id || "celestial-blush";
+  const isPageDark = themeId === "midnight-starlight";
   const material = useMemo(() => getAlbumMaterial(themeId), [themeId]);
   const accentGradient =
     themeConfig?.accentGradient || "from-pink-600 via-rose-500 to-purple-600";
-  const headingTextClass = material.isDark ? "text-[#f8f5ff]" : "text-gray-900";
-  const mutedTextClass = material.isDark ? "text-[#c2b9d6]" : "text-gray-500";
+  const headingTextClass = isPageDark ? "text-[#faf5ff]" : "text-gray-900";
+  const mutedTextClass = isPageDark ? "text-[#e5dbf7]" : "text-gray-600";
 
   const spreads = useMemo(() => buildAlbumSpreads(photoList), [photoList]);
   const safeSpreadIndex =
@@ -1108,7 +1312,7 @@ export default function MemoryGallery({
                 material={material}
                 accentGradient={accentGradient}
                 onOpen={openAlbum}
-                onAdjustCover={(idx) => setAdjustingPhotoIndex(idx)}
+                onAdjustCover={editable ? (idx) => setAdjustingPhotoIndex(idx) : undefined}
                 isCompleted={hasFinishedBook}
               />
             </motion.div>
@@ -1173,7 +1377,7 @@ export default function MemoryGallery({
                       className="absolute bottom-[2px] left-1/2 -translate-x-1/2 w-[42px] h-[2px] bg-black/50 rounded-full pointer-events-none"
                     />
 
-                    <div className="relative flex items-stretch h-[clamp(370px,56vh,500px)]">
+                    <div className="relative flex items-stretch w-full aspect-[16/10] max-h-[66vh]">
                       {/* Left Stacked Page Edges */}
                       <div
                         aria-hidden="true"
@@ -1201,7 +1405,8 @@ export default function MemoryGallery({
                             material={material}
                             getEffectivePref={getEffectivePref}
                             onSelectPhoto={setActivePhotoIndex}
-                            onAdjustPhoto={setAdjustingPhotoIndex}
+                            onUpdatePref={handleSaveFramePref}
+                            editable={editable}
                             spreadNumber={baseLeftSpread?.spreadNumber || 1}
                             totalSpreads={spreads.length}
                           />
@@ -1241,7 +1446,8 @@ export default function MemoryGallery({
                             material={material}
                             getEffectivePref={getEffectivePref}
                             onSelectPhoto={setActivePhotoIndex}
-                            onAdjustPhoto={setAdjustingPhotoIndex}
+                            onUpdatePref={handleSaveFramePref}
+                            editable={editable}
                             spreadNumber={baseRightSpread?.spreadNumber || 1}
                             totalSpreads={spreads.length}
                           />
@@ -1579,7 +1785,8 @@ export default function MemoryGallery({
                               material={material}
                               framePref={getEffectivePref(currentMobilePhoto, safeMobileIndex)}
                               onSelect={setActivePhotoIndex}
-                              onAdjust={setAdjustingPhotoIndex}
+                              onUpdatePref={handleSaveFramePref}
+                              editable={editable}
                               variant="hero"
                               width={900}
                             />
