@@ -160,6 +160,42 @@ export default function MediaManager({
     }
   };
 
+  // Swap two photos directly from inside Preview & Frame Album (persists to DB!)
+  const handleSwapPhotos = async (fromIndex, toIndex) => {
+    if (
+      !editToken ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= safeMediaList.length ||
+      toIndex >= safeMediaList.length
+    ) {
+      return;
+    }
+
+    const newList = [...safeMediaList];
+    const temp = newList[fromIndex];
+    newList[fromIndex] = newList[toIndex];
+    newList[toIndex] = temp;
+
+    const reorderPayload = newList.map((item, idx) => ({
+      id: item.id,
+      display_order: idx,
+    }));
+
+    // Update UI immediately via parent callback, then persist cleanly
+    if (onMediaReordered) onMediaReordered(newList.map((item, idx) => ({ ...item, display_order: idx })));
+
+    try {
+      const updated = await universeApi.reorderMedia(slug, reorderPayload, editToken);
+      if (onMediaReordered) onMediaReordered(updated);
+    } catch (err) {
+      setActionError(err.message || "Failed to save new photo order");
+      // Revert on failure
+      if (onMediaReordered) onMediaReordered(safeMediaList);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteCandidate || !editToken) return;
 
@@ -459,6 +495,7 @@ export default function MediaManager({
                       themeConfig={previewThemeConfig}
                       universeSlug={slug}
                       editable={true}
+                      onSwapPhotos={handleSwapPhotos}
                     />
                   </div>
                 </motion.div>

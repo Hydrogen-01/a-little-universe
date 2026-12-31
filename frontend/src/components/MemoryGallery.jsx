@@ -22,6 +22,7 @@ import {
   RotateCcw,
   ZoomIn,
   ZoomOut,
+  ArrowLeftRight,
 } from "lucide-react";
 import { getOptimizedCloudinaryUrl } from "../config/mediaConfig";
 import { unifiedAudioController } from "../services/unifiedAudioController";
@@ -206,6 +207,15 @@ function AlbumPhotoFrame({
   onSelect,
   onUpdatePref,
   editable = false,
+  swapEnabled = false,
+  isSwapSource = false,
+  isDropTarget = false,
+  onSwapDragStart,
+  onSwapDragEnter,
+  onSwapDragLeave,
+  onSwapDrop,
+  onSwapDragEnd,
+  onSwapSelect,
   variant = "compact", // "hero" | "wide" | "compact" | "split"
   width = 900,
 }) {
@@ -345,7 +355,30 @@ function AlbumPhotoFrame({
 
   return (
     <div
-      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${material.matBorder} p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-shadow duration-300 overflow-hidden`}
+      onDragOver={(e) => {
+        if (!swapEnabled) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        onSwapDragEnter?.(photoIndex);
+      }}
+      onDragLeave={() => {
+        if (swapEnabled) onSwapDragLeave?.(photoIndex);
+      }}
+      onDrop={(e) => {
+        if (!swapEnabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rawIdx = e.dataTransfer?.getData("text/plain");
+        const fromIdx = rawIdx !== "" && rawIdx !== undefined ? parseInt(rawIdx, 10) : NaN;
+        onSwapDrop?.(fromIdx, photoIndex);
+      }}
+      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${
+        isDropTarget
+          ? "border-amber-500 ring-2 ring-amber-400 scale-[1.015] border-dashed"
+          : isSwapSource
+            ? "border-pink-500 ring-2 ring-pink-400/80"
+            : material.matBorder
+      } p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-all duration-200 overflow-hidden`}
     >
       {/* Photo Viewport: Directly draggable + wheel-zoomable (page scroll locked!) */}
       {editable ? (
@@ -384,17 +417,49 @@ function AlbumPhotoFrame({
             </div>
           )}
 
-          {/* Drag / Zoom / Saved indicator pill */}
-          <div className="absolute top-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
+          {/* Top-left: Swap/Reorder handle (drag or click to swap between ANY frames!) + Saved indicator */}
+          <div className="absolute top-1.5 left-1.5 z-20 flex items-center gap-1">
+            {swapEnabled && (
+              <button
+                type="button"
+                draggable
+                onPointerDown={(e) => e.stopPropagation()}
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  e.dataTransfer?.setData("text/plain", String(photoIndex));
+                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                  onSwapDragStart?.(photoIndex);
+                }}
+                onDragEnd={(e) => {
+                  e.stopPropagation();
+                  onSwapDragEnd?.();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSwapSelect?.(photoIndex);
+                }}
+                title="Drag onto another frame (or click two frames) to swap photos"
+                aria-label={`Swap photo #${photoIndex + 1} with another frame`}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold shadow-sm cursor-grab active:cursor-grabbing transition-colors ${
+                  isSwapSource
+                    ? "bg-pink-600 text-white"
+                    : "bg-black/68 hover:bg-amber-600 text-white backdrop-blur-sm"
+                }`}
+              >
+                <ArrowLeftRight className="w-2.5 h-2.5" />
+                <span>#{photoIndex + 1}</span>
+              </button>
+            )}
+
             {savedFlash ? (
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600/95 text-white text-[9px] font-semibold shadow-sm">
+              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600/95 text-white text-[9px] font-semibold shadow-sm pointer-events-none">
                 <Check className="w-2.5 h-2.5" />
                 Saved · {Math.round(normalizedPref.zoom * 100)}%
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/62 text-white text-[9px] font-medium backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/58 text-white text-[9px] font-medium backdrop-blur-sm pointer-events-none">
                 <Move className="w-2.5 h-2.5" />
-                Drag · {Math.round(normalizedPref.zoom * 100)}%
+                {Math.round(normalizedPref.zoom * 100)}%
               </span>
             )}
           </div>
@@ -597,11 +662,24 @@ function AlbumPageContent({
   onSelectPhoto,
   onUpdatePref,
   editable = false,
+  swapProps = {},
   spreadNumber,
   totalSpreads,
 }) {
   const pageNum = side === "left" ? spreadNumber * 2 - 1 : spreadNumber * 2;
   if (!page) return null;
+
+  const getFrameSwapProps = (entry) => ({
+    swapEnabled: Boolean(swapProps.enabled),
+    isSwapSource: swapProps.sourceIndex === entry.photoIndex,
+    isDropTarget: swapProps.dropTargetIndex === entry.photoIndex,
+    onSwapDragStart: swapProps.onDragStart,
+    onSwapDragEnter: swapProps.onDragEnter,
+    onSwapDragLeave: swapProps.onDragLeave,
+    onSwapDrop: swapProps.onDrop,
+    onSwapDragEnd: swapProps.onDragEnd,
+    onSwapSelect: swapProps.onSelect,
+  });
 
   return (
     <div
@@ -620,6 +698,7 @@ function AlbumPageContent({
                 onSelect={onSelectPhoto}
                 onUpdatePref={onUpdatePref}
                 editable={editable}
+                {...getFrameSwapProps(page.items[0])}
                 variant="wide"
                 width={900}
               />
@@ -636,6 +715,7 @@ function AlbumPageContent({
                     onSelect={onSelectPhoto}
                     onUpdatePref={onUpdatePref}
                     editable={editable}
+                    {...getFrameSwapProps(entry)}
                     variant="compact"
                     width={650}
                   />
@@ -657,6 +737,7 @@ function AlbumPageContent({
                   onSelect={onSelectPhoto}
                   onUpdatePref={onUpdatePref}
                   editable={editable}
+                  {...getFrameSwapProps(entry)}
                   variant="split"
                   width={900}
                 />
@@ -675,6 +756,7 @@ function AlbumPageContent({
               onSelect={onSelectPhoto}
               onUpdatePref={onUpdatePref}
               editable={editable}
+              {...getFrameSwapProps(page.items[0])}
               variant="hero"
               width={1200}
             />
@@ -959,6 +1041,7 @@ export default function MemoryGallery({
   themeConfig = null,
   universeSlug = "default",
   editable = false,
+  onSwapPhotos = null,
 }) {
   const shouldReduceMotion = useReducedMotion();
   const photoList = useMemo(
@@ -980,6 +1063,78 @@ export default function MemoryGallery({
   // Active 3D page flip transition state (frame-synced via onAnimationComplete)
   const [flipState, setFlipState] = useState(null);
   const touchStartXRef = useRef(null);
+  const edgeDragRef = useRef(null);
+
+  // Swap / reorder state inside editable album preview
+  const [swapSourceIndex, setSwapSourceIndex] = useState(null);
+  const [dropTargetIndex, setDropTargetIndex] = useState(null);
+  const [swapNotice, setSwapNotice] = useState(null);
+  const swapNoticeTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (swapNoticeTimerRef.current) clearTimeout(swapNoticeTimerRef.current);
+    };
+  }, []);
+
+  const performSwap = useCallback(
+    (fromIdx, toIdx) => {
+      if (
+        !onSwapPhotos ||
+        !Number.isInteger(fromIdx) ||
+        !Number.isInteger(toIdx) ||
+        fromIdx === toIdx ||
+        fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= photoList.length ||
+        toIdx >= photoList.length
+      ) {
+        return;
+      }
+      onSwapPhotos(fromIdx, toIdx);
+      setSwapSourceIndex(null);
+      setDropTargetIndex(null);
+      setSwapNotice(`Swapped #${fromIdx + 1} ↔ #${toIdx + 1}`);
+      if (swapNoticeTimerRef.current) clearTimeout(swapNoticeTimerRef.current);
+      swapNoticeTimerRef.current = setTimeout(() => setSwapNotice(null), 2000);
+    },
+    [onSwapPhotos, photoList.length]
+  );
+
+  const swapProps = useMemo(
+    () => ({
+      enabled: Boolean(editable && onSwapPhotos && photoList.length > 1),
+      sourceIndex: swapSourceIndex,
+      dropTargetIndex,
+      onDragStart: (idx) => setSwapSourceIndex(idx),
+      onDragEnter: (idx) => {
+        if (swapSourceIndex !== null && idx !== swapSourceIndex) {
+          setDropTargetIndex(idx);
+        }
+      },
+      onDragLeave: (idx) => {
+        setDropTargetIndex((curr) => (curr === idx ? null : curr));
+      },
+      onDrop: (fromIdx, toIdx) => {
+        const resolvedFrom = Number.isInteger(fromIdx) ? fromIdx : swapSourceIndex;
+        performSwap(resolvedFrom, toIdx);
+      },
+      onDragEnd: () => {
+        setSwapSourceIndex(null);
+        setDropTargetIndex(null);
+      },
+      onSelect: (idx) => {
+        if (swapSourceIndex === null) {
+          setSwapSourceIndex(idx);
+        } else if (swapSourceIndex === idx) {
+          setSwapSourceIndex(null);
+        } else {
+          performSwap(swapSourceIndex, idx);
+        }
+      },
+    }),
+    [editable, onSwapPhotos, photoList.length, swapSourceIndex, dropTargetIndex, performSwap]
+  );
 
   const themeId = themeConfig?.id || "celestial-blush";
   const isPageDark = themeId === "midnight-starlight";
@@ -1190,6 +1345,36 @@ export default function MemoryGallery({
       turnMobilePage(dir);
     } else {
       turnSpread(dir);
+    }
+  };
+
+  // Drag-to-turn on the outer left/right edges of the open spread
+  const handleEdgePointerDown = (e, edge) => {
+    e.stopPropagation();
+    e.currentTarget?.setPointerCapture?.(e.pointerId);
+    edgeDragRef.current = { edge, startX: e.clientX, triggered: false };
+  };
+
+  const handleEdgePointerMove = (e) => {
+    if (!edgeDragRef.current || edgeDragRef.current.triggered) return;
+    const deltaX = e.clientX - edgeDragRef.current.startX;
+    // Left edge: drag inward (right) OR pull past 24px -> turn back;
+    // Right edge: drag inward (left) OR pull past 24px -> turn forward!
+    if (edgeDragRef.current.edge === "left" && Math.abs(deltaX) >= 24) {
+      edgeDragRef.current.triggered = true;
+      turnSpread(-1);
+    } else if (edgeDragRef.current.edge === "right" && Math.abs(deltaX) >= 24) {
+      edgeDragRef.current.triggered = true;
+      turnSpread(1);
+    }
+  };
+
+  const handleEdgePointerUp = () => {
+    if (!edgeDragRef.current) return;
+    const { edge, triggered } = edgeDragRef.current;
+    edgeDragRef.current = null;
+    if (!triggered) {
+      turnSpread(edge === "left" ? -1 : 1);
     }
   };
 
@@ -1535,33 +1720,40 @@ export default function MemoryGallery({
                             onSelectPhoto={setActivePhotoIndex}
                             onUpdatePref={handleSaveFramePref}
                             editable={editable}
+                            swapProps={swapProps}
                             spreadNumber={baseLeftSpread?.spreadNumber || 1}
                             totalSpreads={spreads.length}
                           />
                           <div aria-hidden="true" className="absolute inset-0 pointer-events-none album-page-curve-left" />
-                          <div
-                            aria-hidden="true"
-                            className={`absolute inset-y-0 right-0 w-16 pointer-events-none ${
-                              material.isDark ? "album-spine-gutter-left-dark" : "album-spine-gutter-left"
-                            }`}
-                          />
+                          <div aria-hidden="true" className="absolute inset-y-0 right-0 w-16 pointer-events-none album-spine-gutter-left" />
                           {safeSpreadIndex > 0 && !flipState && (
-                            <button
-                              type="button"
-                              onClick={() => turnSpread(-1)}
-                              aria-label="Turn to previous spread"
-                              title="Previous spread (ArrowLeft)"
-                              className="group/corner absolute bottom-0 left-0 w-12 h-12 z-20 cursor-pointer focus:outline-none"
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onPointerDown={(e) => handleEdgePointerDown(e, "left")}
+                              onPointerMove={handleEdgePointerMove}
+                              onPointerUp={handleEdgePointerUp}
+                              onPointerCancel={() => {
+                                edgeDragRef.current = null;
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  turnSpread(-1);
+                                }
+                              }}
+                              aria-label="Drag or click left edge to turn back"
+                              title="Drag or click edge to turn back"
+                              className="group/edge absolute inset-y-0 left-0 w-8 sm:w-10 z-20 cursor-grab active:cursor-grabbing flex items-end justify-start touch-none focus:outline-none hover:bg-gradient-to-r hover:from-black/10 hover:to-transparent transition-colors"
                             >
                               <span
-                                className="block w-full h-full opacity-0 group-hover/corner:opacity-100 transition-opacity duration-200"
+                                className="w-10 h-10 opacity-0 group-hover/edge:opacity-100 transition-opacity duration-200 pointer-events-none"
                                 style={{
-                                  background: material.isDark
-                                    ? "linear-gradient(45deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.05) 48%, transparent 50%)"
-                                    : "linear-gradient(45deg, rgba(0,0,0,0.08) 0%, rgba(255,255,255,0.85) 46%, transparent 50%)",
+                                  background:
+                                    "linear-gradient(45deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.9) 46%, transparent 50%)",
                                 }}
                               />
-                            </button>
+                            </div>
                           )}
                         </div>
 
@@ -1576,33 +1768,40 @@ export default function MemoryGallery({
                             onSelectPhoto={setActivePhotoIndex}
                             onUpdatePref={handleSaveFramePref}
                             editable={editable}
+                            swapProps={swapProps}
                             spreadNumber={baseRightSpread?.spreadNumber || 1}
                             totalSpreads={spreads.length}
                           />
                           <div aria-hidden="true" className="absolute inset-0 pointer-events-none album-page-curve-right" />
-                          <div
-                            aria-hidden="true"
-                            className={`absolute inset-y-0 left-0 w-16 pointer-events-none ${
-                              material.isDark ? "album-spine-gutter-right-dark" : "album-spine-gutter-right"
-                            }`}
-                          />
+                          <div aria-hidden="true" className="absolute inset-y-0 left-0 w-16 pointer-events-none album-spine-gutter-right" />
                           {!flipState && (
-                            <button
-                              type="button"
-                              onClick={() => turnSpread(1)}
-                              aria-label={isOnLastSpread ? "Finish and close album" : "Turn to next spread"}
-                              title={isOnLastSpread ? "Finish & close album" : "Next spread (ArrowRight)"}
-                              className="group/corner absolute bottom-0 right-0 w-12 h-12 z-20 cursor-pointer focus:outline-none"
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onPointerDown={(e) => handleEdgePointerDown(e, "right")}
+                              onPointerMove={handleEdgePointerMove}
+                              onPointerUp={handleEdgePointerUp}
+                              onPointerCancel={() => {
+                                edgeDragRef.current = null;
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  turnSpread(1);
+                                }
+                              }}
+                              aria-label={isOnLastSpread ? "Drag or click right edge to close album" : "Drag or click right edge to turn page"}
+                              title={isOnLastSpread ? "Drag or click edge to finish & close" : "Drag or click edge to turn page"}
+                              className="group/edge absolute inset-y-0 right-0 w-8 sm:w-10 z-20 cursor-grab active:cursor-grabbing flex items-end justify-end touch-none focus:outline-none hover:bg-gradient-to-l hover:from-black/10 hover:to-transparent transition-colors"
                             >
                               <span
-                                className="block w-full h-full opacity-0 group-hover/corner:opacity-100 transition-opacity duration-200"
+                                className="w-10 h-10 opacity-0 group-hover/edge:opacity-100 transition-opacity duration-200 pointer-events-none"
                                 style={{
-                                  background: material.isDark
-                                    ? "linear-gradient(315deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.05) 48%, transparent 50%)"
-                                    : "linear-gradient(315deg, rgba(0,0,0,0.08) 0%, rgba(255,255,255,0.85) 46%, transparent 50%)",
+                                  background:
+                                    "linear-gradient(315deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.9) 46%, transparent 50%)",
                                 }}
                               />
-                            </button>
+                            </div>
                           )}
                         </div>
 
@@ -1845,6 +2044,27 @@ export default function MemoryGallery({
                     Spread {safeSpreadIndex + 1} of {spreads.length} ·{" "}
                     {formatSpreadRange(activeSpread, photoList.length)}
                   </p>
+
+                  {/* Live Swap Guidance / Confirmation Toast */}
+                  {editable && (swapNotice || swapSourceIndex !== null) && (
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-amber-100 text-amber-900 border border-amber-300 shadow-sm">
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>
+                        {swapNotice
+                          ? swapNotice
+                          : `Selected photo #${swapSourceIndex + 1} — click another frame's ⇄ button to swap`}
+                      </span>
+                      {swapSourceIndex !== null && !swapNotice && (
+                        <button
+                          type="button"
+                          onClick={() => setSwapSourceIndex(null)}
+                          className="ml-1 underline cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {isOnLastSpread && (
                     <button
