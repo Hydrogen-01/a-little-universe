@@ -281,6 +281,30 @@ function AlbumPhotoFrame({
     dragRef.current = null;
   };
 
+  // Scroll-wheel / trackpad pinch zoom directly on the frame (auto-saves!)
+  const handleWheel = (e) => {
+    if (!editable || !onUpdatePref) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const delta = e.deltaY < 0 ? 0.08 : -0.08;
+    const nextZoom = Math.max(
+      1,
+      Math.min(2.2, Math.round((normalizedPref.zoom + delta) * 100) / 100)
+    );
+    if (nextZoom !== normalizedPref.zoom) {
+      commitPref({ ...normalizedPref, zoom: nextZoom });
+    }
+  };
+
+  // Double-click toggles quick 100% ↔ 150% zoom
+  const handleDoubleClick = (e) => {
+    if (!editable || !onUpdatePref) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const nextZoom = normalizedPref.zoom > 1.1 ? 1 : 1.5;
+    commitPref({ ...normalizedPref, zoom: nextZoom });
+  };
+
   const isCustom =
     normalizedPref.fit !== DEFAULT_FRAME_PREF.fit ||
     normalizedPref.zoom !== DEFAULT_FRAME_PREF.zoom ||
@@ -292,7 +316,7 @@ function AlbumPhotoFrame({
     <div
       className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border ${material.matBorder} p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-shadow duration-300 overflow-hidden`}
     >
-      {/* Photo Viewport: Directly draggable when editable, click-to-lightbox when viewing */}
+      {/* Photo Viewport: Directly draggable + zoomable when editable, click-to-lightbox when viewing */}
       {editable ? (
         <div
           ref={viewportRef}
@@ -300,7 +324,9 @@ function AlbumPhotoFrame({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          title="Drag inside this frame to adjust photo position (auto-saves)"
+          onWheel={handleWheel}
+          onDoubleClick={handleDoubleClick}
+          title="Drag to move • Scroll or use slider to zoom • Double-click for quick zoom (auto-saves)"
           className="relative block w-full flex-1 min-h-0 overflow-hidden cursor-grab active:cursor-grabbing touch-none select-none bg-[#ede4d8]"
         >
           <img
@@ -315,9 +341,9 @@ function AlbumPhotoFrame({
 
           {/* Overlay Caption Mode */}
           {isOverlayCaption && (
-            <div className="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/82 via-black/48 to-transparent text-left pointer-events-none">
+            <div className="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-8 bg-gradient-to-t from-black/88 via-black/58 to-transparent text-left pointer-events-none">
               <p
-                className={`font-serif font-medium italic text-white drop-shadow ${
+                className={`font-serif font-semibold italic text-white drop-shadow ${
                   variant === "hero"
                     ? "text-sm sm:text-[15px] leading-snug line-clamp-2"
                     : "text-[11px] sm:text-xs leading-tight line-clamp-2"
@@ -328,17 +354,17 @@ function AlbumPhotoFrame({
             </div>
           )}
 
-          {/* Drag / Saved indicator pill */}
+          {/* Drag / Zoom / Saved indicator pill */}
           <div className="absolute top-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
             {savedFlash ? (
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600/92 text-white text-[9px] font-semibold shadow-sm">
+              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-600/95 text-white text-[9px] font-semibold shadow-sm">
                 <Check className="w-2.5 h-2.5" />
-                Saved
+                Saved · {Math.round(normalizedPref.zoom * 100)}%
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/55 text-white text-[9px] font-medium backdrop-blur-sm opacity-90">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/62 text-white text-[9px] font-medium backdrop-blur-sm">
                 <Move className="w-2.5 h-2.5" />
-                Drag
+                Drag · {Math.round(normalizedPref.zoom * 100)}%
               </span>
             )}
           </div>
@@ -353,16 +379,16 @@ function AlbumPhotoFrame({
             }}
             aria-label={`Open full preview of memory ${photoIndex + 1}`}
             title="View full photo"
-            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <Maximize2 className="w-3 h-3" />
           </button>
 
-          {/* Compact inline auto-save micro-toolbar */}
+          {/* Always-visible compact Zoom + Frame controls bar */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-1.5 right-1.5 z-20 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-black/68 text-white backdrop-blur-md shadow-md opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+            className="absolute inset-x-1.5 bottom-1.5 z-20 flex items-center gap-1 px-2 py-1 rounded-full bg-black/74 text-white backdrop-blur-md shadow-md"
           >
             <button
               type="button"
@@ -373,14 +399,15 @@ function AlbumPhotoFrame({
                 })
               }
               title={normalizedPref.fit === "cover" ? "Show Full Photo" : "Fill Frame"}
-              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+              className="p-0.5 rounded-full hover:bg-white/20 cursor-pointer shrink-0"
             >
               {normalizedPref.fit === "cover" ? (
-                <Minimize className="w-2.5 h-2.5" />
+                <Minimize className="w-3 h-3" />
               ) : (
-                <Maximize className="w-2.5 h-2.5" />
+                <Maximize className="w-3 h-3" />
               )}
             </button>
+
             <button
               type="button"
               onClick={() =>
@@ -390,10 +417,30 @@ function AlbumPhotoFrame({
                 })
               }
               title="Zoom out"
-              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+              aria-label="Zoom out"
+              className="p-0.5 rounded-full hover:bg-white/20 cursor-pointer shrink-0"
             >
-              <ZoomOut className="w-2.5 h-2.5" />
+              <ZoomOut className="w-3 h-3" />
             </button>
+
+            <input
+              type="range"
+              min={1}
+              max={2.2}
+              step={0.02}
+              value={normalizedPref.zoom}
+              onChange={(e) =>
+                onUpdatePref?.(photoIndex, {
+                  ...normalizedPref,
+                  zoom: parseFloat(e.target.value),
+                })
+              }
+              onMouseUp={flashSaved}
+              onTouchEnd={flashSaved}
+              aria-label={`Zoom level for memory ${photoIndex + 1}`}
+              className="flex-1 min-w-[36px] h-1 accent-amber-300 cursor-pointer"
+            />
+
             <button
               type="button"
               onClick={() =>
@@ -403,10 +450,12 @@ function AlbumPhotoFrame({
                 })
               }
               title="Zoom in"
-              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+              aria-label="Zoom in"
+              className="p-0.5 rounded-full hover:bg-white/20 cursor-pointer shrink-0"
             >
-              <ZoomIn className="w-2.5 h-2.5" />
+              <ZoomIn className="w-3 h-3" />
             </button>
+
             <button
               type="button"
               onClick={() =>
@@ -416,18 +465,19 @@ function AlbumPhotoFrame({
                 })
               }
               title={isOverlayCaption ? "Place caption on white frame" : "Place caption over photo"}
-              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+              className="p-0.5 rounded-full hover:bg-white/20 cursor-pointer shrink-0"
             >
-              <Type className="w-2.5 h-2.5" />
+              <Type className="w-3 h-3" />
             </button>
+
             {isCustom && (
               <button
                 type="button"
                 onClick={() => commitPref(DEFAULT_FRAME_PREF)}
                 title="Reset framing"
-                className="p-1 rounded-full hover:bg-white/20 cursor-pointer text-amber-200"
+                className="p-0.5 rounded-full hover:bg-white/20 cursor-pointer text-amber-200 shrink-0"
               >
-                <RotateCcw className="w-2.5 h-2.5" />
+                <RotateCcw className="w-3 h-3" />
               </button>
             )}
           </div>
@@ -644,42 +694,85 @@ function AlbumPageContent({
  * Realistic closed hardcover keepsake photo album cover with recessed preview
  * cameo window showing the first photograph + caption directly on its frame.
  */
+/**
+ * Vintage antique filigree brass corner bracket for the ring-bound leather album cover.
+ */
+function OrnateCorner({ position = "tl" }) {
+  const rotateClass =
+    position === "tr"
+      ? "rotate-90"
+      : position === "br"
+        ? "rotate-180"
+        : position === "bl"
+          ? "-rotate-90"
+          : "";
+  const posClass =
+    position === "tl"
+      ? "top-0 left-0"
+      : position === "tr"
+        ? "top-0 right-0"
+        : position === "br"
+          ? "bottom-0 right-0"
+          : "bottom-0 left-0";
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 64 64"
+      className={`absolute ${posClass} ${rotateClass} w-11 h-11 sm:w-14 sm:h-14 pointer-events-none z-20 drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]`}
+    >
+      <defs>
+        <linearGradient id={`brass-${position}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#d9c6a3" />
+          <stop offset="48%" stopColor="#a68a5c" />
+          <stop offset="100%" stopColor="#695232" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M2,2 L52,2 C44,12 36,12 28,20 C20,28 20,36 10,44 L2,52 Z"
+        fill={`url(#brass-${position})`}
+        stroke="#4f3c22"
+        strokeWidth="1.2"
+      />
+      <path
+        d="M8,8 L36,8 M8,8 L8,36 M12,18 C18,16 20,14 22,10 M16,26 C22,22 24,18 28,14"
+        fill="none"
+        stroke="#f3e4c3"
+        strokeOpacity="0.65"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+      />
+      <circle cx="11" cy="11" r="2.2" fill="#f3e4c3" opacity="0.7" />
+    </svg>
+  );
+}
+
+/**
+ * Vintage leather ring-bound keepsake scrapbook cover (zero photos on cover —
+ * ALL photos live strictly inside the album pages!).
+ */
 function ClosedAlbumCover({
-  coverPhoto,
-  coverPref,
   photoCount,
   spreadCount,
   recipientName,
   material,
   accentGradient,
   onOpen,
-  onAdjustCover,
   isCompleted,
 }) {
-  const coverUrl = coverPhoto
-    ? getOptimizedCloudinaryUrl(coverPhoto.secure_url || coverPhoto.storage_path, {
-        width: 900,
-        quality: "auto",
-      })
-    : "";
-  const normalizedPref = normalizeFramePref(coverPref);
-  const coverStyle = getFrameImageStyle(normalizedPref);
-  const coverCaption = coverPhoto?.caption || `Memories of ${recipientName}`;
-
   return (
-    <div className="relative py-3 sm:py-5">
-      {/* Lightweight Radial Gradient Glow (fast GPU rendering, zero heavy blur lag) */}
+    <div className="relative py-4 sm:py-6">
+      {/* Lightweight ambient radial shadow glow */}
       <div
         aria-hidden="true"
         className="absolute inset-0 pointer-events-none"
         style={{
-          background: material.isDark
-            ? "radial-gradient(ellipse 46% 52% at 50% 50%, rgba(139,92,246,0.28), transparent 72%)"
-            : "radial-gradient(ellipse 46% 52% at 50% 50%, rgba(224,122,153,0.24), transparent 72%)",
+          background:
+            "radial-gradient(ellipse 46% 52% at 50% 52%, rgba(92,48,30,0.28), transparent 72%)",
         }}
       />
 
-      <div className="relative max-w-[360px] sm:max-w-[410px] mx-auto px-3" style={{ perspective: "1600px" }}>
+      <div className="relative max-w-[360px] sm:max-w-[420px] mx-auto pl-7 pr-4" style={{ perspective: "1800px" }}>
         <motion.div
           whileHover={{ y: -4 }}
           whileTap={{ scale: 0.99 }}
@@ -694,111 +787,117 @@ function ClosedAlbumCover({
             }
           }}
           aria-label={`Open photo album for ${recipientName}`}
-          className={`group relative flex items-stretch cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400 rounded-[16px] ${material.surfaceShadow}`}
+          className={`group relative flex items-stretch cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-[12px] ${material.surfaceShadow}`}
         >
-          {/* Main Linen Hardcover Front Board */}
+          {/* Three Antique Brass Binder Rings Protruding from Left Spine */}
           <div
-            className={`relative flex-1 rounded-l-[12px] rounded-r-[6px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover p-5 sm:p-6 pl-8 sm:pl-10 flex flex-col justify-between min-h-[410px] sm:min-h-[445px] overflow-hidden`}
+            aria-hidden="true"
+            className="absolute left-0 inset-y-0 w-9 flex flex-col justify-between py-14 sm:py-16 -translate-x-5 z-30 pointer-events-none"
           >
-            {/* Left Vertical Spine Ridge & Stitched Hinge Groove */}
+            {[0, 1, 2].map((ring) => (
+              <div key={ring} className="relative flex items-center">
+                {/* Curved antique metal binder ring */}
+                <div
+                  className="w-8 h-3.5 rounded-full border-[3px] border-[#b59763] bg-transparent shadow-[0_3px_6px_rgba(0,0,0,0.48)]"
+                  style={{
+                    transform: "rotate(-16deg)",
+                    background:
+                      "linear-gradient(180deg, rgba(242,222,182,0.28) 0%, rgba(70,50,26,0.4) 100%)",
+                  }}
+                />
+                {/* Brass grommet eyelet on cover */}
+                <div className="absolute right-0 w-4 h-4 rounded-full bg-gradient-to-br from-[#e2cda2] via-[#a3834f] to-[#523d20] border border-[#3c2a12] shadow-inner flex items-center justify-center">
+                  <div className="w-1.5 h-1.5 rounded-full bg-[#24160d]" />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Textured Vintage Leather Front Hardcover */}
+          <div
+            className={`relative flex-1 rounded-[10px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-7 py-8 sm:px-9 sm:py-10 flex flex-col items-center justify-between min-h-[420px] sm:min-h-[465px] overflow-hidden`}
+          >
+            {/* Subtle Leather Grain & Warm Vignette */}
             <div
               aria-hidden="true"
-              className={`absolute inset-y-0 left-0 w-7 sm:w-8 bg-gradient-to-r ${material.spineBand} border-r border-black/40`}
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-y-4 left-[29px] sm:left-[33px] w-[1px] bg-white/12 pointer-events-none"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  "radial-gradient(ellipse 75% 70% at 32% 24%, rgba(255,228,196,0.14) 0%, transparent 56%), radial-gradient(ellipse 85% 80% at 70% 82%, rgba(0,0,0,0.34) 0%, transparent 64%)",
+              }}
             />
 
-            {/* Subtle Top Foil Monogram (high-contrast embossed gold) */}
-            <div className={`relative z-10 text-center space-y-1.5 border-b ${material.coverFoilBorder} pb-3.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]`}>
-              <p className={`text-[10px] font-semibold uppercase tracking-[0.3em] font-sans ${material.coverFoilMuted}`}>
-                A Little Universe · Keepsake Edition
+            {/* Four Ornate Filigree Brass Corner Protectors */}
+            <OrnateCorner position="tl" />
+            <OrnateCorner position="tr" />
+            <OrnateCorner position="bl" />
+            <OrnateCorner position="br" />
+
+            {/* Top Foil Title (High-Contrast Embossed Gold) */}
+            <div className="relative z-10 text-center space-y-1.5 pt-2 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.32em] text-[#fce8c0]">
+                Keepsake Scrapbook
               </p>
-              <h3 className={`text-2xl sm:text-[30px] font-serif italic font-semibold tracking-wide ${material.coverFoilText}`}>
+              <h3 className="text-2xl sm:text-[32px] font-serif italic font-semibold tracking-wide text-[#fff7e6]">
                 For {recipientName}
               </h3>
             </div>
 
-            {/* Recessed Cameo Preview Frame (Photo + Caption on Frame) */}
-            {coverPhoto && (
-              <div className="relative z-10 my-5 sm:my-6">
-                <div
-                  className={`mx-auto max-w-[300px] sm:max-w-[330px] ${material.matBg} border ${material.matBorder} p-2.5 sm:p-3 shadow-[inset_0_2px_6px_rgba(0,0,0,0.18),0_12px_28px_rgba(0,0,0,0.38)]`}
-                >
-                  <div
-                    className={`relative aspect-[4/3] w-full overflow-hidden ${
-                      material.isDark ? "bg-[#140f20]" : "bg-[#f2eae5]"
-                    }`}
-                  >
-                    <img
-                      src={coverUrl}
-                      alt={coverCaption}
-                      loading="eager"
-                      decoding="async"
-                      draggable="false"
-                      style={coverStyle}
-                      className="absolute inset-0 w-full h-full transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                    />
-                    {normalizedPref.captionStyle === "overlay" && (
-                      <div className="absolute inset-x-0 bottom-0 px-2.5 pt-5 pb-2 bg-gradient-to-t from-black/78 via-black/40 to-transparent">
-                        <p className="font-serif italic text-xs text-white line-clamp-2 text-left">
-                          {coverCaption}
-                        </p>
-                      </div>
-                    )}
-                  </div>
+            {/* Center Deeply Embossed Ornamental Filigree Heart (no photo on cover!) */}
+            <div className="relative z-10 my-4 flex items-center justify-center">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 220 200"
+                className="w-40 h-36 sm:w-48 sm:h-44 drop-shadow-[0_2px_3px_rgba(0,0,0,0.55)]"
+              >
+                {/* Outer debossed filigree heart */}
+                <path
+                  d="M110,182 C110,182 22,126 22,64 C22,32 48,14 74,14 C91,14 104,24 110,36 C116,24 129,14 146,14 C172,14 198,32 198,64 C198,126 110,182 110,182 Z"
+                  fill="rgba(28,12,8,0.34)"
+                  stroke="#3b1d12"
+                  strokeWidth="3.5"
+                />
+                {/* Inner embossed metallic rim highlight */}
+                <path
+                  d="M110,173 C110,173 30,121 30,65 C30,38 52,22 74,22 C91,22 103,33 110,46 C117,33 129,22 146,22 C168,22 190,38 190,65 C190,121 110,173 110,173 Z"
+                  fill="none"
+                  stroke="#e7c694"
+                  strokeOpacity="0.48"
+                  strokeWidth="1.4"
+                />
+                {/* Ornamental filigree flourishes inside heart */}
+                <g fill="none" stroke="#e9cca0" strokeOpacity="0.46" strokeWidth="1.4" strokeLinecap="round">
+                  <path d="M110,56 C96,38 66,40 58,64 C52,82 72,96 86,88 C94,83 94,70 84,68" />
+                  <path d="M110,56 C124,38 154,40 162,64 C168,82 148,96 134,88 C126,83 126,70 136,68" />
+                  <path d="M110,72 C94,90 70,96 68,116 C66,132 90,136 102,122" />
+                  <path d="M110,72 C126,90 150,96 152,116 C154,132 130,136 118,122" />
+                  <path d="M110,56 L110,152" strokeOpacity="0.35" />
+                  <path d="M88,144 C98,136 104,140 110,154 C116,140 122,136 132,144" />
+                  <circle cx="110" cy="96" r="6" fill="rgba(233,204,160,0.2)" />
+                  <circle cx="76" cy="58" r="3" />
+                  <circle cx="144" cy="58" r="3" />
+                </g>
+              </svg>
+            </div>
 
-                  {normalizedPref.captionStyle === "frame" && (
-                    <div className="pt-2.5 pb-1 px-1 text-center">
-                      <p className={`font-serif font-semibold italic text-xs sm:text-sm line-clamp-2 leading-snug ${material.inkPrimary}`}>
-                        {coverCaption}
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Adjust Cover Preview Button */}
-                {onAdjustCover && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAdjustCover(0);
-                    }}
-                    className="mt-2.5 mx-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/12 hover:bg-white/22 border border-white/20 text-[10px] font-medium text-white/90 backdrop-blur-sm transition-colors cursor-pointer"
-                  >
-                    <SlidersHorizontal className="w-3 h-3" />
-                    <span>Adjust Cover Frame</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Cover Bottom Meta & Open CTA */}
-            <div className={`relative z-10 text-center space-y-3 border-t ${material.coverFoilBorder} pt-4`}>
-              <p className={`text-[11px] font-serif italic tracking-wide ${material.coverFoilMuted}`}>
+            {/* Bottom Meta & Open Button */}
+            <div className="relative z-10 text-center space-y-3 drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
+              <p className="text-xs font-serif font-medium italic tracking-wide text-[#f7e2bc]">
                 {isCompleted
-                  ? `Finished · ${photoCount} cherished ${photoCount === 1 ? "memory" : "memories"}`
-                  : `${photoCount} ${photoCount === 1 ? "memory" : "memories"} · ${spreadCount} ${spreadCount === 1 ? "spread" : "spreads"}`}
+                  ? `Closed · ${photoCount} cherished ${photoCount === 1 ? "memory" : "memories"} inside`
+                  : `${photoCount} ${photoCount === 1 ? "memory" : "memories"} · ${spreadCount} ${spreadCount === 1 ? "spread" : "spreads"} inside`}
               </p>
 
               <span
-                className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r ${accentGradient} shadow-lg shadow-black/30 group-hover:scale-[1.03] transition-transform`}
+                className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white bg-gradient-to-r ${accentGradient} shadow-lg shadow-black/40 border border-white/25 group-hover:scale-[1.03] transition-transform`}
               >
                 <BookOpen className="w-4 h-4" />
                 <span>{isCompleted ? "Open Album Again" : "Open Album"}</span>
               </span>
             </div>
-
-            {/* Subtle Diagonal Linen Sheen */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/[0.04] to-white/[0.09] pointer-events-none"
-            />
           </div>
 
-          {/* Right Stacked Thick Paper Edges Showing Physical Book Depth */}
+          {/* Right Stacked Thick Paper Edges Showing Physical Book Thickness */}
           <div
             aria-hidden="true"
             className="w-[14px] sm:w-[16px] shrink-0 rounded-r-[4px] my-[7px]"
@@ -812,7 +911,7 @@ function ClosedAlbumCover({
         {/* Bottom Hardcover Lip & Stacked Paper Edge */}
         <div
           aria-hidden="true"
-          className="mx-3 mr-6 h-[5px] rounded-b-[4px] opacity-85"
+          className="ml-3 mr-6 h-[5px] rounded-b-[4px] opacity-90"
           style={{
             backgroundImage: `repeating-linear-gradient(180deg, ${material.edgeColor} 0px, ${material.edgeColor} 1px, ${material.edgeHighlight} 1px, ${material.edgeHighlight} 2px)`,
           }}
@@ -1166,9 +1265,9 @@ export default function MemoryGallery({
           <Heart className="w-3 h-3 fill-current opacity-80" />
         </div>
 
-        <h2 className={`text-3xl sm:text-4xl md:text-5xl font-serif font-light tracking-tight ${headingTextClass}`}>
+        <h2 className={`text-3xl sm:text-4xl md:text-5xl font-serif font-semibold tracking-tight ${headingTextClass}`}>
           <span>Moments Bound In </span>
-          <span className={`italic font-normal text-transparent bg-clip-text bg-gradient-to-r ${accentGradient}`}>
+          <span className={isPageDark ? "italic font-semibold text-[#fde6b8]" : "italic font-semibold text-[#7a2845]"}>
             Time
           </span>
         </h2>
@@ -1288,31 +1387,28 @@ export default function MemoryGallery({
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.94, rotateY: -20 }
+                  : { opacity: 0, rotateY: -78, scale: 0.96, transformOrigin: "left center" }
               }
               animate={
                 shouldReduceMotion
                   ? { opacity: 1 }
-                  : { opacity: 1, scale: 1, rotateY: 0 }
+                  : { opacity: 1, rotateY: 0, scale: 1, transformOrigin: "left center" }
               }
               exit={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.96, rotateY: -32, transformOrigin: "left center" }
+                  : { opacity: 0, rotateY: -105, scale: 0.96, transformOrigin: "left center" }
               }
-              transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
-              style={{ transformPerspective: 1800 }}
+              transition={{ duration: 0.68, ease: [0.645, 0.045, 0.355, 1] }}
+              style={{ transformPerspective: 1800, willChange: "transform, opacity" }}
             >
               <ClosedAlbumCover
-                coverPhoto={photoList[0]}
-                coverPref={getEffectivePref(photoList[0], 0)}
                 photoCount={photoList.length}
                 spreadCount={spreads.length}
                 recipientName={recipientName}
                 material={material}
                 accentGradient={accentGradient}
                 onOpen={openAlbum}
-                onAdjustCover={editable ? (idx) => setAdjustingPhotoIndex(idx) : undefined}
                 isCompleted={hasFinishedBook}
               />
             </motion.div>
@@ -1325,19 +1421,20 @@ export default function MemoryGallery({
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.95, rotateX: 8 }
+                  : { opacity: 0, scale: 0.94, rotateY: 14, transformOrigin: "left center" }
               }
               animate={
                 shouldReduceMotion
                   ? { opacity: 1 }
-                  : { opacity: 1, scale: 1, rotateX: 0 }
+                  : { opacity: 1, scale: 1, rotateY: 0, transformOrigin: "left center" }
               }
               exit={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.93, rotateY: 22 }
+                  : { opacity: 0, scale: 0.88, rotateY: -45, transformOrigin: "left center" }
               }
-              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.62, ease: [0.645, 0.045, 0.355, 1] }}
+              style={{ transformPerspective: 2000, willChange: "transform, opacity" }}
               tabIndex={0}
               onKeyDown={handleAlbumKeyDown}
               aria-label={`Open photo album for ${recipientName}. Use left and right arrow keys to turn pages.`}
