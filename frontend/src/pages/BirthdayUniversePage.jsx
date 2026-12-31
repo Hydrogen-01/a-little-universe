@@ -402,6 +402,7 @@ export default function BirthdayUniversePage() {
         loading={loadingMedia}
         recipientName={universe.recipient_name}
         themeConfig={themeConfig}
+        universeSlug={slug}
       />
 
       {/* Community Birthday Wishes Wall */}

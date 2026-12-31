@@ -1,9 +1,87 @@
 /**
- * Pure editorial layout helpers for the physical lay-flat photo album.
+ * Pure editorial layout & frame-adjustment helpers for the physical lay-flat photo album.
  * Groups an ordered list of photos into realistic two-page spreads
  * (e.g., 3-photo collage facing a full featured hero photo, alternating sides)
  * while guaranteeing every photo appears exactly once in its original order.
  */
+
+export const DEFAULT_FRAME_PREF = Object.freeze({
+  fit: "cover", // "cover" (fill frame) | "contain" (show full uncropped photo)
+  zoom: 1, // 1.0 .. 2.2
+  posX: 50, // 0 .. 100 (% horizontal focal point)
+  posY: 50, // 0 .. 100 (% vertical focal point)
+  captionStyle: "frame", // "frame" (caption on white mat border) | "overlay" (subtle dark bar over photo)
+});
+
+function clampNumber(value, min, max, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+/**
+ * Safely normalize a photo frame preference object into bounded values.
+ */
+export function normalizeFramePref(pref = {}) {
+  const src = pref && typeof pref === "object" ? pref : {};
+  return {
+    fit: src.fit === "contain" ? "contain" : "cover",
+    zoom: Math.round(clampNumber(src.zoom, 1, 2.2, DEFAULT_FRAME_PREF.zoom) * 100) / 100,
+    posX: Math.round(clampNumber(src.posX, 0, 100, DEFAULT_FRAME_PREF.posX)),
+    posY: Math.round(clampNumber(src.posY, 0, 100, DEFAULT_FRAME_PREF.posY)),
+    captionStyle: src.captionStyle === "overlay" ? "overlay" : "frame",
+  };
+}
+
+/**
+ * Compute inline image styling for a photo inside an album frame so that
+ * live preview, album pages, and mobile cards all match identically.
+ */
+export function getFrameImageStyle(pref) {
+  const normalized = normalizeFramePref(pref);
+  return {
+    objectFit: normalized.fit,
+    objectPosition: `${normalized.posX}% ${normalized.posY}%`,
+    transform: normalized.zoom > 1 ? `scale(${normalized.zoom})` : undefined,
+    transformOrigin: `${normalized.posX}% ${normalized.posY}%`,
+  };
+}
+
+function getStorageKey(slug) {
+  return `alu_album_frame_prefs_v1:${slug || "default"}`;
+}
+
+/**
+ * Load saved per-photo frame adjustments from localStorage safely.
+ */
+export function loadFramePrefs(slug) {
+  if (typeof window === "undefined" || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(getStorageKey(slug));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const out = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      out[key] = normalizeFramePref(val);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Persist per-photo frame adjustments to localStorage safely.
+ */
+export function saveFramePrefs(slug, prefsMap) {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(getStorageKey(slug), JSON.stringify(prefsMap || {}));
+  } catch {
+    // Ignore storage quota or private browsing restrictions
+  }
+}
 
 /**
  * Normalize an item list into annotated entries that preserve original indices
@@ -18,15 +96,6 @@ function annotatePhotos(photos = []) {
 
 /**
  * Split a flat array of annotated photos into balanced two-page spreads.
- *
- * Layout patterns:
- * - "collage-3": 1 wide landscape photo on top + 2 side-by-side photos below
- * - "split-2":   2 stacked editorial photos with generous caption breathing room
- * - "hero-1":    1 full featured plate photo with larger editorial caption
- * - "dedication": Keepsake title / dedication plate when there's only 1 photo
- *
- * @param {Array} photos - Ordered list of photo media objects
- * @returns {Array<{id: string, spreadNumber: number, startPhoto: number, endPhoto: number, left: {layout: string, items: Array}, right: {layout: string, items: Array}}>}
  */
 export function buildAlbumSpreads(photos = []) {
   const entries = annotatePhotos(photos);
@@ -58,7 +127,6 @@ export function buildAlbumSpreads(photos = []) {
     let right;
 
     if (remaining >= 4) {
-      // Classic reference-book rhythm: 3-photo collage facing 1 full hero photo
       const collageItems = isEvenSpread
         ? entries.slice(cursor, cursor + 3)
         : entries.slice(cursor + 1, cursor + 4);
@@ -72,7 +140,6 @@ export function buildAlbumSpreads(photos = []) {
         : { layout: "collage-3", items: collageItems };
       cursor += 4;
     } else if (remaining === 3) {
-      // Balanced 3-photo finale: 2 stacked photos facing 1 hero photo
       const pairItems = isEvenSpread
         ? entries.slice(cursor, cursor + 2)
         : entries.slice(cursor + 1, cursor + 3);
@@ -86,12 +153,10 @@ export function buildAlbumSpreads(photos = []) {
         : { layout: "split-2", items: pairItems };
       cursor += 3;
     } else if (remaining === 2) {
-      // Twin hero spread: 1 full photo on each side
       left = { layout: "hero-1", items: [entries[cursor]] };
       right = { layout: "hero-1", items: [entries[cursor + 1]] };
       cursor += 2;
     } else {
-      // Single trailing photo: dedication / closing keepsake plate + hero photo
       left = { layout: "closing", items: [] };
       right = { layout: "hero-1", items: [entries[cursor]] };
       cursor += 1;
@@ -148,6 +213,9 @@ const ALBUM_MATERIALS = {
   "celestial-blush": {
     coverOuter: "from-[#2d262b] via-[#3a2f36] to-[#231d21]",
     coverTrim: "border-[#56454f]/70",
+    coverFoilBorder: "border-rose-200/35",
+    coverFoilText: "text-rose-100",
+    coverFoilMuted: "text-rose-200/70",
     spineBand: "from-[#1e181c] via-[#4a3b44] to-[#1e181c]",
     pageBg: "bg-[#fcfaf8]",
     pageSurface: "from-[#fefdfc] via-[#fcfaf7] to-[#f4eee9]",
@@ -168,6 +236,9 @@ const ALBUM_MATERIALS = {
   "lavender-dream": {
     coverOuter: "from-[#272336] via-[#342e47] to-[#1f1b2c]",
     coverTrim: "border-[#4f4769]/70",
+    coverFoilBorder: "border-purple-200/35",
+    coverFoilText: "text-purple-100",
+    coverFoilMuted: "text-purple-200/70",
     spineBand: "from-[#191624] via-[#443b5e] to-[#191624]",
     pageBg: "bg-[#fbfaff]",
     pageSurface: "from-[#fdfcff] via-[#f9f7fe] to-[#efebf7]",
@@ -188,6 +259,9 @@ const ALBUM_MATERIALS = {
   "rose-quartz": {
     coverOuter: "from-[#301e24] via-[#412830] to-[#24151a]",
     coverTrim: "border-[#633c48]/70",
+    coverFoilBorder: "border-rose-200/35",
+    coverFoilText: "text-rose-100",
+    coverFoilMuted: "text-rose-200/70",
     spineBand: "from-[#1f1216] via-[#53333d] to-[#1f1216]",
     pageBg: "bg-[#fdfafa]",
     pageSurface: "from-[#fffdfd] via-[#fbf6f6] to-[#f2e8e9]",
@@ -208,6 +282,9 @@ const ALBUM_MATERIALS = {
   "midnight-starlight": {
     coverOuter: "from-[#0c0814] via-[#171126] to-[#0a0711]",
     coverTrim: "border-purple-400/25",
+    coverFoilBorder: "border-amber-200/35",
+    coverFoilText: "text-amber-100",
+    coverFoilMuted: "text-purple-200/70",
     spineBand: "from-[#06040b] via-[#2b2042] to-[#06040b]",
     pageBg: "bg-[#1a1428]",
     pageSurface: "from-[#211a33] via-[#1b152a] to-[#140f20]",

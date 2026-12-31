@@ -5,6 +5,9 @@ import {
   getStackThickness,
   formatSpreadRange,
   getAlbumMaterial,
+  DEFAULT_FRAME_PREF,
+  normalizeFramePref,
+  getFrameImageStyle,
 } from "../src/utils/albumLayout.js";
 
 function makePhotos(count) {
@@ -112,5 +115,32 @@ describe("albumLayout utility", () => {
     assert.equal(getAlbumMaterial("midnight-starlight").isDark, true);
     assert.equal(getAlbumMaterial("celestial-blush").isDark, false);
     assert.deepEqual(getAlbumMaterial("unknown-theme"), getAlbumMaterial("celestial-blush"));
+  });
+
+  it("normalizes and bounds photo frame adjustments safely", () => {
+    assert.deepEqual(normalizeFramePref(), DEFAULT_FRAME_PREF);
+    assert.deepEqual(
+      normalizeFramePref({ fit: "contain", zoom: 5, posX: -20, posY: 140, captionStyle: "overlay" }),
+      { fit: "contain", zoom: 2.2, posX: 0, posY: 100, captionStyle: "overlay" }
+    );
+    assert.deepEqual(
+      normalizeFramePref({ fit: "invalid", zoom: "abc", posX: NaN, posY: 32.6, captionStyle: "bogus" }),
+      { fit: "cover", zoom: 1, posX: 50, posY: 33, captionStyle: "frame" }
+    );
+  });
+
+  it("computes accurate CSS image styles for preview & album frames", () => {
+    assert.deepEqual(getFrameImageStyle({ fit: "cover", zoom: 1, posX: 50, posY: 50 }), {
+      objectFit: "cover",
+      objectPosition: "50% 50%",
+      transform: undefined,
+      transformOrigin: "50% 50%",
+    });
+    assert.deepEqual(getFrameImageStyle({ fit: "contain", zoom: 1.45, posX: 25, posY: 80 }), {
+      objectFit: "contain",
+      objectPosition: "25% 80%",
+      transform: "scale(1.45)",
+      transformOrigin: "25% 80%",
+    });
   });
 });
