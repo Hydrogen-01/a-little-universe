@@ -27,7 +27,7 @@ export default function HeroSection() {
   };
 
   return (
-    <section className="relative pt-32 pb-20 sm:pt-40 sm:pb-28 overflow-hidden depth-halo">
+    <section className="relative pt-24 pb-14 sm:pt-40 sm:pb-28 overflow-hidden depth-halo">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
         <motion.div
           variants={containerVariants}

@@ -97,11 +97,11 @@ export default function ExperiencePreview() {
               <span className="w-3 h-3 rounded-full bg-amber-200 inline-block" />
               <span className="w-3 h-3 rounded-full bg-emerald-200 inline-block" />
             </div>
-            <div className="flex items-center gap-1.5 px-4 py-1 rounded-full bg-pink-50/80 border border-pink-100 text-[11px] text-pink-700/80 font-mono">
-              <Lock className="w-3 h-3 text-pink-500" />
-              <span>alittleuniverse.com/b/your-unique-slug</span>
+            <div className="flex items-center gap-1.5 px-3 sm:px-4 py-1 rounded-full bg-pink-50/80 border border-pink-100 text-[10px] sm:text-[11px] text-pink-700/80 font-mono min-w-0 max-w-[180px] sm:max-w-none">
+              <Lock className="w-3 h-3 text-pink-500 shrink-0" />
+              <span className="truncate">alittleuniverse.com/b/your-unique-slug</span>
             </div>
-            <div className="w-12 text-right">
+            <div className="hidden sm:block w-12 text-right">
               <span className="text-[10px] text-pink-600 font-semibold uppercase tracking-wider">Public</span>
             </div>
           </div>

@@ -240,7 +240,7 @@ const BirthdayAudioPlayer = forwardRef(function BirthdayAudioPlayer(
   return (
     <div
       aria-label="Birthday Soundtrack Player"
-      className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 max-w-[calc(100vw-2rem)] ${className}`}
+      className={`fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-40 max-w-[calc(100vw-1.5rem)] ${className}`}
     >
       <AnimatePresence mode="wait">
         {isMinimized ? (
@@ -277,7 +277,7 @@ const BirthdayAudioPlayer = forwardRef(function BirthdayAudioPlayer(
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.86, y: 20 }}
             transition={{ type: "spring", stiffness: 320, damping: 26 }}
-            className={`relative w-[300px] sm:w-[340px] rounded-[24px] p-3.5 backdrop-blur-2xl border overflow-hidden shadow-[0_22px_52px_-12px_rgba(45,18,35,0.3),0_0_0_1px_rgba(255,255,255,0.28)_inset] ${
+            className={`relative w-[min(calc(100vw-1.5rem),320px)] sm:w-[340px] rounded-[22px] sm:rounded-[24px] p-3 sm:p-3.5 backdrop-blur-2xl border overflow-hidden shadow-[0_22px_52px_-12px_rgba(45,18,35,0.3),0_0_0_1px_rgba(255,255,255,0.28)_inset] ${
               isDark
                 ? "bg-[#1a1230]/88 border-purple-400/35 text-purple-50"
                 : "bg-white/84 border-white/90 text-gray-900"

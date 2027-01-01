@@ -265,33 +265,42 @@ export default function BirthdayUniversePage() {
       <FloatingParticles themeId={universe?.theme} />
 
       {/* Floating Top Controls Header */}
-      <header className="relative z-20 w-full py-4 px-4 sm:px-8 flex items-center justify-between">
+      <header className="relative z-20 w-full py-3 sm:py-4 px-3 sm:px-8 flex items-center justify-between gap-2">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/70 backdrop-blur-md border border-white/80 text-xs font-medium shadow-sm hover:text-pink-600 transition-colors"
+          className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full backdrop-blur-md border text-xs font-medium shadow-sm transition-colors shrink-0 ${
+            universe.theme === "midnight-starlight"
+              ? "bg-[#1f1733]/85 border-purple-400/30 text-purple-100 hover:text-amber-200"
+              : "bg-white/75 border-white/80 text-gray-800 hover:text-pink-600"
+          }`}
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>A Little Universe</span>
+          <span className="hidden xs:inline sm:inline">A Little Universe</span>
+          <span className="xs:hidden sm:hidden">Home</span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Audio Chime Button (active when custom soundtrack is not configured) */}
           {(!soundtrack || !soundtrack.is_enabled || !soundtrack.audio_url) && (
             <button
               type="button"
               onClick={toggleMusic}
               title={isMusicPlaying ? "Mute ambient melody" : "Play ambient melody"}
-              className="p-2 rounded-full bg-white/70 backdrop-blur-md border border-white/80 text-xs shadow-sm hover:bg-white transition-all flex items-center gap-1.5 cursor-pointer"
+              className={`p-2 rounded-full backdrop-blur-md border text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer ${
+                universe.theme === "midnight-starlight"
+                  ? "bg-[#1f1733]/85 border-purple-400/30 text-purple-100 hover:bg-[#2a2042]"
+                  : "bg-white/75 border-white/80 hover:bg-white"
+              }`}
             >
               {isMusicPlaying ? (
                 <>
-                  <Volume2 className="w-4 h-4 text-pink-600 animate-pulse" />
-                  <span className="hidden sm:inline text-[11px] font-medium text-pink-700">Melody Playing</span>
+                  <Volume2 className="w-4 h-4 text-pink-500 animate-pulse" />
+                  <span className="hidden sm:inline text-[11px] font-medium text-pink-600">Melody Playing</span>
                 </>
               ) : (
                 <>
-                  <VolumeX className="w-4 h-4 text-gray-500" />
-                  <span className="hidden sm:inline text-[11px] font-medium text-gray-600">Play Melody</span>
+                  <VolumeX className="w-4 h-4 opacity-70" />
+                  <span className="hidden sm:inline text-[11px] font-medium opacity-80">Play Melody</span>
                 </>
               )}
             </button>
@@ -303,27 +312,36 @@ export default function BirthdayUniversePage() {
             onClick={() => setShowEntrance(true)}
             title="Replay Cupid entrance"
             aria-label="Replay Cupid entrance animation"
-            className="p-2 rounded-full bg-white/70 backdrop-blur-md border border-white/80 text-xs shadow-sm hover:bg-white transition-all flex items-center gap-1.5 cursor-pointer"
+            className={`p-2 rounded-full backdrop-blur-md border text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer ${
+              universe.theme === "midnight-starlight"
+                ? "bg-[#1f1733]/85 border-purple-400/30 text-purple-100 hover:bg-[#2a2042]"
+                : "bg-white/75 border-white/80 text-gray-700 hover:bg-white"
+            }`}
           >
             <Heart className="w-4 h-4 text-rose-500 fill-rose-400/70" />
-            <span className="hidden sm:inline text-[11px] font-medium text-gray-600">Replay</span>
+            <span className="hidden sm:inline text-[11px] font-medium">Replay</span>
           </button>
 
           {/* Share Link Button */}
           <button
             type="button"
             onClick={handleCopyLink}
-            className="p-2 rounded-full bg-white/70 backdrop-blur-md border border-white/80 text-xs shadow-sm hover:bg-white transition-all flex items-center gap-1.5 cursor-pointer"
+            aria-label="Copy share link"
+            className={`p-2 rounded-full backdrop-blur-md border text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer ${
+              universe.theme === "midnight-starlight"
+                ? "bg-[#1f1733]/85 border-purple-400/30 text-purple-100 hover:bg-[#2a2042]"
+                : "bg-white/75 border-white/80 text-gray-700 hover:bg-white"
+            }`}
           >
             {copied ? (
               <>
-                <Check className="w-4 h-4 text-emerald-600" />
-                <span className="hidden sm:inline text-[11px] font-medium text-emerald-700">Link Copied!</span>
+                <Check className="w-4 h-4 text-emerald-500" />
+                <span className="hidden sm:inline text-[11px] font-medium text-emerald-600">Link Copied!</span>
               </>
             ) : (
               <>
-                <Share2 className="w-4 h-4 text-gray-600" />
-                <span className="hidden sm:inline text-[11px] font-medium text-gray-600">Share</span>
+                <Share2 className="w-4 h-4" />
+                <span className="hidden sm:inline text-[11px] font-medium">Share</span>
               </>
             )}
           </button>
@@ -331,7 +349,7 @@ export default function BirthdayUniversePage() {
       </header>
 
       {/* Main Full-Screen Recipient Hero Section */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 sm:py-20 text-center max-w-4xl mx-auto w-full">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-6 sm:py-16 text-center max-w-4xl mx-auto w-full">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}

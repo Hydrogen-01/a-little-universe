@@ -215,13 +215,12 @@ function AlbumPhotoFrame({
   return (
     <div
       data-album-photo-index={photoIndex}
-      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border-2 ${
-        isDropTarget
+      className={`group relative w-full h-full flex flex-col text-left ${material.matBg} border-2 ${isDropTarget
           ? "border-amber-500 ring-2 ring-amber-400 scale-[1.02] border-dashed"
           : isSwapSource
             ? "border-pink-500 ring-2 ring-pink-400/85 opacity-80"
             : `${material.matBorder} border`
-      } p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-all duration-150 overflow-hidden`}
+        } p-2 sm:p-2.5 shadow-[0_3px_12px_rgba(32,18,26,0.12)] hover:shadow-[0_10px_24px_rgba(32,18,26,0.18)] transition-all duration-150 overflow-hidden`}
     >
       {/* Photo Viewport: Directly draggable + wheel-zoomable (page scroll locked!) */}
       {editable ? (
@@ -249,11 +248,10 @@ function AlbumPhotoFrame({
           {isOverlayCaption && (
             <div className="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-8 bg-gradient-to-t from-black/88 via-black/58 to-transparent text-left pointer-events-none">
               <p
-                className={`font-serif font-semibold italic text-white drop-shadow ${
-                  variant === "hero"
+                className={`font-serif font-semibold italic text-white drop-shadow ${variant === "hero"
                     ? "text-sm sm:text-[15px] leading-snug line-clamp-2"
                     : "text-[11px] sm:text-xs leading-tight line-clamp-2"
-                }`}
+                  }`}
               >
                 {captionText}
               </p>
@@ -272,11 +270,10 @@ function AlbumPhotoFrame({
                 }}
                 title="Drag onto another frame (or click two frames) to swap photos"
                 aria-label={`Drag or click to swap photo #${photoIndex + 1} with another frame`}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold shadow-sm cursor-grab active:cursor-grabbing touch-none select-none transition-colors ${
-                  isSwapSource
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold shadow-sm cursor-grab active:cursor-grabbing touch-none select-none transition-colors ${isSwapSource
                     ? "bg-pink-600 text-white"
                     : "bg-black/72 hover:bg-amber-600 text-white backdrop-blur-sm"
-                }`}
+                  }`}
               >
                 <ArrowLeftRight className="w-2.5 h-2.5" />
                 <span>#{photoIndex + 1}</span>
@@ -430,11 +427,10 @@ function AlbumPhotoFrame({
           {isOverlayCaption && (
             <div className="absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/82 via-black/48 to-transparent text-left pointer-events-none">
               <p
-                className={`font-serif font-medium italic text-white drop-shadow ${
-                  variant === "hero"
+                className={`font-serif font-medium italic text-white drop-shadow ${variant === "hero"
                     ? "text-sm sm:text-[15px] leading-snug line-clamp-2"
                     : "text-[11px] sm:text-xs leading-tight line-clamp-2"
-                }`}
+                  }`}
               >
                 {captionText}
               </p>
@@ -456,16 +452,14 @@ function AlbumPhotoFrame({
       {/* High-Contrast Archival Caption Strip ON the frame */}
       {!isOverlayCaption && (
         <div
-          className={`${
-            variant === "hero" ? "pt-2.5 pb-1 px-1" : "pt-1.5 pb-0.5 px-0.5"
-          } flex flex-col justify-center gap-0.5 shrink-0`}
+          className={`${variant === "hero" ? "pt-2.5 pb-1 px-1" : "pt-1.5 pb-0.5 px-0.5"
+            } flex flex-col justify-center gap-0.5 shrink-0`}
         >
           <p
-            className={`font-serif font-semibold italic ${material.inkPrimary} ${
-              variant === "hero"
+            className={`font-serif font-semibold italic ${material.inkPrimary} ${variant === "hero"
                 ? "text-sm sm:text-base leading-snug line-clamp-2"
                 : "text-xs leading-tight line-clamp-1"
-            }`}
+              }`}
           >
             {captionText}
           </p>
@@ -616,9 +610,8 @@ function AlbumPageContent({
 
       {/* High-Contrast Printed Folio Page Footer */}
       <div
-        className={`relative z-10 pt-2.5 flex items-center ${
-          side === "left" ? "justify-between" : "justify-between flex-row-reverse"
-        } text-[11px] font-serif font-semibold tracking-widest ${material.inkMuted}`}
+        className={`relative z-10 pt-2.5 flex items-center ${side === "left" ? "justify-between" : "justify-between flex-row-reverse"
+          } text-[11px] font-serif font-semibold tracking-widest ${material.inkMuted}`}
       >
         <span>{String(pageNum).padStart(2, "0")}</span>
         <span className="uppercase tracking-[0.2em] text-[10px] font-sans font-medium">
@@ -700,7 +693,7 @@ function ClosedAlbumCover({
   isCompleted,
 }) {
   return (
-    <div className="relative py-4 sm:py-6">
+    <div className="relative py-3 sm:py-5">
       {/* Lightweight ambient radial shadow glow */}
       <div
         aria-hidden="true"
@@ -711,7 +704,7 @@ function ClosedAlbumCover({
         }}
       />
 
-      <div className="relative max-w-[360px] sm:max-w-[420px] mx-auto pl-7 pr-4" style={{ perspective: "1800px" }}>
+      <div className="relative w-full max-w-[340px] sm:max-w-[390px] mx-auto pl-6 pr-3" style={{ perspective: "1800px" }}>
         <motion.div
           whileHover={{ y: -4 }}
           whileTap={{ scale: 0.99 }}
@@ -731,30 +724,28 @@ function ClosedAlbumCover({
           {/* Three Antique Brass Binder Rings Protruding from Left Spine */}
           <div
             aria-hidden="true"
-            className="absolute left-0 inset-y-0 w-9 flex flex-col justify-between py-14 sm:py-16 -translate-x-5 z-30 pointer-events-none"
+            className="absolute left-0 inset-y-0 w-8 flex flex-col justify-between py-12 -translate-x-4 z-30 pointer-events-none"
           >
             {[0, 1, 2].map((ring) => (
               <div key={ring} className="relative flex items-center">
-                {/* Curved antique metal binder ring */}
                 <div
-                  className="w-8 h-3.5 rounded-full border-[3px] border-[#b59763] bg-transparent shadow-[0_3px_6px_rgba(0,0,0,0.48)]"
+                  className="w-7 h-3 rounded-full border-[3px] border-[#b59763] bg-transparent shadow-[0_3px_6px_rgba(0,0,0,0.48)]"
                   style={{
                     transform: "rotate(-16deg)",
                     background:
                       "linear-gradient(180deg, rgba(242,222,182,0.28) 0%, rgba(70,50,26,0.4) 100%)",
                   }}
                 />
-                {/* Brass grommet eyelet on cover */}
-                <div className="absolute right-0 w-4 h-4 rounded-full bg-gradient-to-br from-[#e2cda2] via-[#a3834f] to-[#523d20] border border-[#3c2a12] shadow-inner flex items-center justify-center">
+                <div className="absolute right-0 w-3.5 h-3.5 rounded-full bg-gradient-to-br from-[#e2cda2] via-[#a3834f] to-[#523d20] border border-[#3c2a12] shadow-inner flex items-center justify-center">
                   <div className="w-1.5 h-1.5 rounded-full bg-[#24160d]" />
                 </div>
               </div>
             ))}
           </div>
 
-          {/* Textured Vintage Leather Front Hardcover (guaranteed rich dark base + linen texture overlay) */}
+          {/* Textured Vintage Leather Front Hardcover — locked to exact 4:5 aspect ratio matching pages! */}
           <div
-            className={`relative flex-1 rounded-[10px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-7 py-8 sm:px-9 sm:py-10 flex flex-col items-center justify-between min-h-[420px] sm:min-h-[465px] overflow-hidden`}
+            className={`relative flex-1 aspect-[4/5] rounded-[10px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-6 py-7 flex flex-col items-center justify-between overflow-hidden`}
             style={{ backgroundColor: "#4a1c2b" }}
           >
             {/* Subtle Leather Grain & Warm Vignette */}
@@ -1360,7 +1351,7 @@ export default function MemoryGallery({
   return (
     <section
       id="memories"
-      className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-20 text-center relative z-10"
+      className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-10 sm:py-18 text-center relative z-10"
     >
       {/* Section Header */}
       <motion.div
@@ -1368,10 +1359,10 @@ export default function MemoryGallery({
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.6 }}
-        className="space-y-3 mb-8 sm:mb-10"
+        className="space-y-2.5 sm:space-y-3 mb-6 sm:mb-10"
       >
         <div
-          className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full backdrop-blur-md border text-xs font-semibold uppercase tracking-wider shadow-sm ${material.chipBg}`}
+          className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full backdrop-blur-md border text-[11px] sm:text-xs font-semibold uppercase tracking-wider shadow-sm ${material.chipBg}`}
         >
           <BookOpen className="w-3.5 h-3.5" />
           <span>Keepsake Photo Album</span>
@@ -1384,14 +1375,14 @@ export default function MemoryGallery({
             Time
           </span>
         </h2>
-        <p className={`text-xs sm:text-sm font-light max-w-lg mx-auto ${mutedTextClass}`}>
+        <p className={`text-xs sm:text-sm font-light max-w-lg mx-auto px-2 ${mutedTextClass}`}>
           {isBookOpen
-            ? `Adjust how much of each photo is framed, hover any frame to fine-tune its crop & caption, and close the album when finished.`
-            : `Tap the hardcover keepsake below to open ${recipientName}'s album, preview every photo with captions, and close it when you finish.`}
+            ? `Adjust how much of each photo is framed, drag or swipe pages to turn, and close the album when finished.`
+            : `Tap the hardcover keepsake below to open ${recipientName}'s album, view every photo with captions, and close it when you finish.`}
         </p>
 
         {/* Controls Toolbar */}
-        <div className="pt-2 flex items-center justify-center gap-2 sm:gap-2.5 flex-wrap">
+        <div className="pt-1.5 flex items-center justify-center gap-1.5 sm:gap-2.5 flex-wrap">
           <div
             role="tablist"
             aria-label="Gallery view mode"
@@ -1402,11 +1393,10 @@ export default function MemoryGallery({
               role="tab"
               aria-selected={viewMode === "album"}
               onClick={() => setViewMode("album")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                viewMode === "album"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${viewMode === "album"
                   ? `bg-gradient-to-r ${themeConfig?.accentGradient || "from-pink-500 to-rose-500"} text-white shadow-sm`
                   : "opacity-75 hover:opacity-100"
-              }`}
+                }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span>Album</span>
@@ -1417,11 +1407,10 @@ export default function MemoryGallery({
               role="tab"
               aria-selected={viewMode === "grid"}
               onClick={() => setViewMode("grid")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                viewMode === "grid"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${viewMode === "grid"
                   ? `bg-gradient-to-r ${themeConfig?.accentGradient || "from-pink-500 to-rose-500"} text-white shadow-sm`
                   : "opacity-75 hover:opacity-100"
-              }`}
+                }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
               <span>Grid ({photoList.length})</span>
@@ -1521,27 +1510,27 @@ export default function MemoryGallery({
               />
 
               <div
-                className="relative max-w-[960px] mx-auto px-8"
+                className="relative max-w-[920px] mx-auto px-8"
                 style={{ perspective: "2200px" }}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={(e) => handleTouchEnd(e, false)}
               >
-                {/* Sliding Physical Book Chassis (centers cover when closed, centers spread when open) */}
+                {/* Sliding Physical Book Chassis: locked 16:10 (each half = exact 4:5 cover & page!) */}
                 <motion.div
                   initial={false}
                   animate={{
                     x: bookStage === "closed" || bookStage === "closing" ? "-25%" : "0%",
                   }}
                   transition={{ duration: shouldReduceMotion ? 0 : 0.82, ease: [0.645, 0.045, 0.355, 1] }}
-                  className="relative w-full aspect-[16/10] max-h-[66vh]"
+                  className="relative w-full aspect-[16/10]"
                   style={{ transformStyle: "preserve-3d" }}
                 >
-                  {/* Open Hardcover Back Board & Spine (fades gently in as cover lifts) */}
+                  {/* Open Hardcover Back Board & Spine (pinned absolute inset-0 so it NEVER outgrows cover!) */}
                   <motion.div
                     initial={false}
                     animate={{ opacity: bookStage === "closed" ? 0 : 1 }}
                     transition={{ duration: bookStage === "closed" ? 0.18 : 0.35 }}
-                    className={`relative w-full h-full rounded-[14px] p-[10px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
+                    className={`absolute inset-0 rounded-[14px] p-[10px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover overflow-hidden ${material.surfaceShadow}`}
                     style={{
                       backgroundColor: "#4a1c2b",
                       pointerEvents: bookStage === "open" ? "auto" : "none",
@@ -1678,9 +1667,8 @@ export default function MemoryGallery({
                         {/* Center Spine Crease */}
                         <div
                           aria-hidden="true"
-                          className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] pointer-events-none z-20 ${
-                            material.isDark ? "bg-black/75" : "bg-[#2a1921]/28"
-                          }`}
+                          className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] pointer-events-none z-20 ${material.isDark ? "bg-black/75" : "bg-[#2a1921]/28"
+                            }`}
                         />
 
                         {/* 3D Turning Sheet (Forward: Right -> Left, frame-synced with onAnimationComplete) */}
@@ -1719,7 +1707,7 @@ export default function MemoryGallery({
                                 recipientName={recipientName}
                                 material={material}
                                 getEffectivePref={getEffectivePref}
-                                onSelectPhoto={() => {}}
+                                onSelectPhoto={() => { }}
                                 spreadNumber={spreads[flipState.fromIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
@@ -1747,7 +1735,7 @@ export default function MemoryGallery({
                                 recipientName={recipientName}
                                 material={material}
                                 getEffectivePref={getEffectivePref}
-                                onSelectPhoto={() => {}}
+                                onSelectPhoto={() => { }}
                                 spreadNumber={spreads[flipState.toIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
@@ -1798,7 +1786,7 @@ export default function MemoryGallery({
                                 recipientName={recipientName}
                                 material={material}
                                 getEffectivePref={getEffectivePref}
-                                onSelectPhoto={() => {}}
+                                onSelectPhoto={() => { }}
                                 spreadNumber={spreads[flipState.fromIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
@@ -1825,7 +1813,7 @@ export default function MemoryGallery({
                                 recipientName={recipientName}
                                 material={material}
                                 getEffectivePref={getEffectivePref}
-                                onSelectPhoto={() => {}}
+                                onSelectPhoto={() => { }}
                                 spreadNumber={spreads[flipState.toIndex]?.spreadNumber || 1}
                                 totalSpreads={spreads.length}
                               />
@@ -1856,55 +1844,67 @@ export default function MemoryGallery({
                     </div>
                   </motion.div>
 
-                  {/* TRUE PHYSICAL HINGED FRONT HARDCOVER (sits on RIGHT half, swings 0° ↔ -180° around center spine!) */}
-                  <motion.div
-                    initial={false}
-                    animate={{
-                      rotateY: bookStage === "closed" || bookStage === "closing" ? 0 : -180,
-                      opacity: bookStage === "open" ? 0 : 1,
-                    }}
-                    transition={{
-                      rotateY: { duration: shouldReduceMotion ? 0 : 0.82, ease: [0.645, 0.045, 0.355, 1] },
-                      opacity: { duration: 0.16, delay: bookStage === "opening" ? 0.68 : 0 },
-                    }}
-                    onAnimationComplete={() => {
-                      if (bookStage === "opening" || bookStage === "closing") {
-                        handleCoverSwingComplete();
-                      }
-                    }}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      bottom: 0,
-                      left: "50%",
-                      width: "50%",
-                      transformOrigin: "left center",
-                      transformStyle: "preserve-3d",
-                      zIndex: 50,
-                      pointerEvents: bookStage === "closed" ? "auto" : "none",
-                      willChange: "transform, opacity",
-                    }}
-                  >
-                    {/* Front Face: Ornate Embossed Leather Heart Cover */}
-                    <div
-                      role="button"
-                      tabIndex={bookStage === "closed" ? 0 : -1}
-                      onClick={openAlbum}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          openAlbum();
+                  {/* TRUE PHYSICAL HINGED FRONT HARDCOVER (unmounted when fully open so Safari NEVER bleeds/mirrors!) */}
+                  {bookStage !== "open" && (
+                    <motion.div
+                      initial={false}
+                      animate={{
+                        rotateY: bookStage === "closed" || bookStage === "closing" ? 0 : -180,
+                      }}
+                      transition={{
+                        rotateY: { duration: shouldReduceMotion ? 0 : 0.78, ease: [0.645, 0.045, 0.355, 1] },
+                      }}
+                      onAnimationComplete={() => {
+                        if (bookStage === "opening" || bookStage === "closing") {
+                          handleCoverSwingComplete();
                         }
                       }}
-                      aria-label={`Open photo album for ${recipientName}`}
-                      className={`group absolute inset-0 rounded-r-[12px] rounded-l-[4px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-7 py-7 flex flex-col items-center justify-between cursor-pointer select-none ${material.surfaceShadow}`}
                       style={{
-                        backgroundColor: "#4a1c2b",
-                        backfaceVisibility: "hidden",
-                        WebkitBackfaceVisibility: "hidden",
-                        transform: "translateZ(2px)",
+                        position: "absolute",
+                        top: 0,
+                        bottom: 0,
+                        left: "50%",
+                        width: "50%",
+                        transformOrigin: "left center",
+                        transformStyle: "preserve-3d",
+                        zIndex: 50,
+                        pointerEvents: bookStage === "closed" ? "auto" : "none",
+                        willChange: "transform",
                       }}
                     >
+                      {/* Front Face: Ornate Embossed Leather Heart Cover (instant 90° midpoint cut) */}
+                      <motion.div
+                        role="button"
+                        tabIndex={bookStage === "closed" ? 0 : -1}
+                        onClick={openAlbum}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openAlbum();
+                          }
+                        }}
+                        initial={false}
+                        animate={
+                          bookStage === "opening"
+                            ? { opacity: [1, 1, 0, 0] }
+                            : bookStage === "closing"
+                              ? { opacity: [0, 0, 1, 1] }
+                              : { opacity: 1 }
+                        }
+                        transition={{
+                          duration: bookStage === "closed" ? 0 : 0.78,
+                          times: [0, 0.49, 0.5, 1],
+                        }}
+                        aria-label={`Open photo album for ${recipientName}`}
+                        className={`group absolute inset-0 rounded-r-[12px] rounded-l-[4px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-7 py-9 flex flex-col items-center justify-between cursor-pointer select-none ${material.surfaceShadow}`}
+                        style={{
+                          backgroundColor: "#4a1c2b",
+                          backfaceVisibility: "hidden",
+                          WebkitBackfaceVisibility: "hidden",
+                          transform: "translateZ(3px)",
+                          isolation: "isolate",
+                        }}
+                      >
                       {/* Brass Ring Binder Spine */}
                       <div
                         aria-hidden="true"
@@ -2008,19 +2008,33 @@ export default function MemoryGallery({
                           boxShadow: "inset 2px 0 5px rgba(0,0,0,0.28), 3px 0 8px rgba(0,0,0,0.25)",
                         }}
                       />
-                    </div>
+                    </motion.div>
 
-                    {/* Back Face: Warm Ivory Inside Endpaper Visible While Cover Swings Open/Shut */}
-                    <div
+                    {/* Back Face: Warm Ivory Inside Endpaper (instant 90° midpoint cut so zero mirrored bleed!) */}
+                    <motion.div
                       aria-hidden="true"
+                      initial={false}
+                      animate={
+                        bookStage === "opening"
+                          ? { opacity: [0, 0, 1, 1] }
+                          : bookStage === "closing"
+                            ? { opacity: [1, 1, 0, 0] }
+                            : { opacity: 0 }
+                      }
+                      transition={{
+                        duration: bookStage === "closed" ? 0 : 0.78,
+                        times: [0, 0.49, 0.5, 1],
+                      }}
                       className={`absolute inset-0 rounded-l-[12px] rounded-r-[4px] bg-gradient-to-br ${material.pageSurface} border ${material.matBorder} flex flex-col items-center justify-center p-8 text-center shadow-inner`}
                       style={{
+                        backgroundColor: "#faf4ea",
                         backfaceVisibility: "hidden",
                         WebkitBackfaceVisibility: "hidden",
-                        transform: "rotateY(180deg) translateZ(1px)",
+                        transform: "rotateY(180deg) translateZ(3px)",
+                        isolation: "isolate",
                       }}
                     >
-                      <div className="space-y-2 opacity-70">
+                      <div className="space-y-2">
                         <p className={`text-[10px] uppercase tracking-[0.28em] font-sans font-semibold ${material.inkMuted}`}>
                           Ex Libris
                         </p>
@@ -2029,8 +2043,9 @@ export default function MemoryGallery({
                         </p>
                       </div>
                       <div className="absolute inset-y-0 right-0 w-12 album-spine-gutter-left pointer-events-none" />
-                    </div>
+                    </motion.div>
                   </motion.div>
+                  )}
                 </motion.div>
 
                 {/* Floating Side Arrows (only visible when book is fully open) */}
@@ -2052,11 +2067,10 @@ export default function MemoryGallery({
                       disabled={Boolean(flipState)}
                       aria-label={isOnLastSpread ? "Finish and close album" : "Next album spread"}
                       title={isOnLastSpread ? "Finish & close album" : "Next spread"}
-                      className={`absolute -right-2 lg:-right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${
-                        isOnLastSpread
+                      className={`absolute -right-2 lg:-right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition-all cursor-pointer z-40 disabled:opacity-30 disabled:cursor-not-allowed hover:scale-105 ${isOnLastSpread
                           ? `bg-gradient-to-r ${accentGradient} text-white border-white/40`
                           : material.chipBg
-                      }`}
+                        }`}
                     >
                       {isOnLastSpread ? (
                         <Check className="w-5 h-5" />
@@ -2080,13 +2094,12 @@ export default function MemoryGallery({
                           type="button"
                           onClick={() => jumpToSpread(i)}
                           aria-label={`Go to spread ${i + 1} (${formatSpreadRange(sp, photoList.length)})`}
-                          className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
-                            isActive
+                          className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${isActive
                               ? `w-8 bg-gradient-to-r ${themeConfig?.accentGradient || "from-pink-500 to-purple-500"} shadow-sm`
                               : isPageDark
                                 ? "w-2 bg-purple-300/45 hover:bg-purple-200/75"
                                 : "w-2 bg-pink-300/70 hover:bg-pink-400/90"
-                          }`}
+                            }`}
                         />
                       );
                     })}
@@ -2131,165 +2144,170 @@ export default function MemoryGallery({
               )}
             </div>
 
-            {/* MOBILE (< md): Closed Cover or Single-Page Physical Album Leaf */}
-            <div className="md:hidden">
-              {!isBookOpen ? (
-                <ClosedAlbumCover
-                  photoCount={photoList.length}
-                  spreadCount={spreads.length}
-                  recipientName={recipientName}
-                  material={material}
-                  accentGradient={accentGradient}
-                  onOpen={openAlbum}
-                  isCompleted={hasFinishedBook}
-                />
-              ) : (
-              <div
-                className="relative max-w-sm mx-auto pt-2"
-                onTouchStart={handleTouchStart}
-                onTouchEnd={(e) => handleTouchEnd(e, true)}
-              >
-                <div
-                  aria-hidden="true"
-                  className={`absolute inset-x-2 inset-y-4 rounded-3xl bg-gradient-to-tr ${material.stageGlow} blur-[42px] opacity-85 pointer-events-none`}
-                />
-
-                <div
-                  className={`relative rounded-[14px] p-[9px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
-                  style={{ perspective: "1200px" }}
-                >
-                  <div className="relative flex items-stretch">
-                    <div
-                      aria-hidden="true"
-                      className="shrink-0 rounded-l-[3px]"
-                      style={{
-                        width: `${mobileStack.left}px`,
-                        backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeHighlight} 0px, ${material.edgeHighlight} 1px, ${material.edgeColor} 1px, ${material.edgeColor} 2px)`,
-                      }}
+            {/* MOBILE (< md): Closed Cover or Single-Page Physical Album Leaf (identical 4:5 aspect ratio!) */}
+            <div className="md:hidden" style={{ perspective: "1600px" }}>
+              <AnimatePresence mode="wait">
+                {!isBookOpen ? (
+                  <motion.div
+                    key="mobile-closed"
+                    initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0.25, rotateY: 75, transformOrigin: "left center" }}
+                    animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, rotateY: 0, transformOrigin: "left center" }}
+                    exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0.25, rotateY: -75, transformOrigin: "left center" }}
+                    transition={{ duration: 0.34, ease: [0.45, 0, 0.55, 1] }}
+                  >
+                    <ClosedAlbumCover
+                      photoCount={photoList.length}
+                      spreadCount={spreads.length}
+                      recipientName={recipientName}
+                      material={material}
+                      accentGradient={accentGradient}
+                      onOpen={openAlbum}
+                      isCompleted={hasFinishedBook}
                     />
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="mobile-open"
+                    initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0.25, rotateY: -75, transformOrigin: "left center" }}
+                    animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, rotateY: 0, transformOrigin: "left center" }}
+                    exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0.25, rotateY: 75, transformOrigin: "left center" }}
+                    transition={{ duration: 0.34, ease: [0.45, 0, 0.55, 1] }}
+                    className="relative w-full max-w-[340px] mx-auto pt-2"
+                    onTouchStart={handleTouchStart}
+                    onTouchEnd={(e) => handleTouchEnd(e, true)}
+                  >
+                    <div
+                      className={`relative rounded-[14px] p-[8px] pb-[10px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
+                      style={{ backgroundColor: "#4a1c2b", perspective: "1200px" }}
+                    >
+                      <div className="relative flex items-stretch aspect-[4/5]">
+                        <div
+                          aria-hidden="true"
+                          className="shrink-0 rounded-l-[3px]"
+                          style={{
+                            width: `${mobileStack.left}px`,
+                            backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeHighlight} 0px, ${material.edgeHighlight} 1px, ${material.edgeColor} 1px, ${material.edgeColor} 2px)`,
+                          }}
+                        />
 
-                    <div className={`relative flex-1 overflow-hidden rounded-[2px] ${material.pageBg}`}>
-                      <AnimatePresence mode="wait">
-                        <motion.div
-                          key={currentMobilePhoto.id ?? safeMobileIndex}
-                          initial={
-                            shouldReduceMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0.4, rotateY: -22, transformOrigin: "left center" }
-                          }
-                          animate={
-                            shouldReduceMotion
-                              ? { opacity: 1 }
-                              : { opacity: 1, rotateY: 0, transformOrigin: "left center" }
-                          }
-                          exit={
-                            shouldReduceMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0.2, rotateY: 18, transformOrigin: "left center" }
-                          }
-                          transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                          className={`p-4 bg-gradient-to-br ${material.pageSurface} album-page-paper`}
-                        >
-                          <div className="h-[390px] flex">
-                            <AlbumPhotoFrame
-                              entry={{ photo: currentMobilePhoto, photoIndex: safeMobileIndex }}
-                              recipientName={recipientName}
-                              material={material}
-                              framePref={getEffectivePref(currentMobilePhoto, safeMobileIndex)}
-                              onSelect={setActivePhotoIndex}
-                              onUpdatePref={handleSaveFramePref}
-                              editable={editable}
-                              variant="hero"
-                              width={900}
-                            />
-                          </div>
+                        <div className={`relative flex-1 overflow-hidden rounded-[2px] ${material.pageBg}`}>
+                          <AnimatePresence mode="wait">
+                            <motion.div
+                              key={currentMobilePhoto.id ?? safeMobileIndex}
+                              initial={
+                                shouldReduceMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0.4, rotateY: -22, transformOrigin: "left center" }
+                              }
+                              animate={
+                                shouldReduceMotion
+                                  ? { opacity: 1 }
+                                  : { opacity: 1, rotateY: 0, transformOrigin: "left center" }
+                              }
+                              exit={
+                                shouldReduceMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0.2, rotateY: 18, transformOrigin: "left center" }
+                              }
+                              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                              className={`h-full flex flex-col justify-between p-3.5 bg-gradient-to-br ${material.pageSurface} album-page-paper`}
+                            >
+                              <div className="flex-1 min-h-0 flex">
+                                <AlbumPhotoFrame
+                                  entry={{ photo: currentMobilePhoto, photoIndex: safeMobileIndex }}
+                                  recipientName={recipientName}
+                                  material={material}
+                                  framePref={getEffectivePref(currentMobilePhoto, safeMobileIndex)}
+                                  onSelect={setActivePhotoIndex}
+                                  onUpdatePref={handleSaveFramePref}
+                                  editable={editable}
+                                  swapEnabled={Boolean(editable && onSwapPhotos && photoList.length > 1)}
+                                  isSwapSource={swapSourceIndex === safeMobileIndex}
+                                  isDropTarget={dropTargetIndex === safeMobileIndex}
+                                  onSwapPointerDown={handleSwapPointerDown}
+                                  variant="hero"
+                                  width={900}
+                                />
+                              </div>
+
+                              <div
+                                className={`pt-2 flex items-center justify-between text-[10px] font-serif font-semibold tracking-widest ${material.inkMuted}`}
+                              >
+                                <span>
+                                  {String(safeMobileIndex + 1).padStart(2, "0")} /{" "}
+                                  {String(photoList.length).padStart(2, "0")}
+                                </span>
+                                <span className="uppercase tracking-[0.16em] text-[9px] font-sans">
+                                  {editable ? "Drag to frame" : "Swipe page"}
+                                </span>
+                              </div>
+                            </motion.div>
+                          </AnimatePresence>
 
                           <div
-                            className={`pt-2.5 flex items-center justify-between text-[10px] font-serif tracking-widest ${material.inkFaint}`}
-                          >
-                            <span>
-                              {String(safeMobileIndex + 1).padStart(2, "0")} /{" "}
-                              {String(photoList.length).padStart(2, "0")}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setAdjustingPhotoIndex(safeMobileIndex)}
-                              className="inline-flex items-center gap-1 uppercase tracking-[0.14em] text-[9px] font-sans opacity-85 hover:opacity-100 cursor-pointer"
-                            >
-                              <SlidersHorizontal className="w-2.5 h-2.5" />
-                              <span>Adjust Frame</span>
-                            </button>
-                          </div>
-                        </motion.div>
-                      </AnimatePresence>
+                            aria-hidden="true"
+                            className="absolute inset-y-0 left-0 w-7 pointer-events-none album-spine-gutter-right opacity-65"
+                          />
+                        </div>
 
-                      <div
-                        aria-hidden="true"
-                        className={`absolute inset-y-0 left-0 w-7 pointer-events-none ${
-                          material.isDark
-                            ? "album-spine-gutter-right-dark"
-                            : "album-spine-gutter-right"
-                        } opacity-65`}
-                      />
+                        <div
+                          aria-hidden="true"
+                          className="shrink-0 rounded-r-[3px] transition-all duration-300"
+                          style={{
+                            width: `${mobileStack.right}px`,
+                            backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeColor} 0px, ${material.edgeColor} 1px, ${material.edgeHighlight} 1px, ${material.edgeHighlight} 2px)`,
+                          }}
+                        />
+                      </div>
                     </div>
 
-                    <div
-                      aria-hidden="true"
-                      className="shrink-0 rounded-r-[3px] transition-all duration-300"
-                      style={{
-                        width: `${mobileStack.right}px`,
-                        backgroundImage: `repeating-linear-gradient(90deg, ${material.edgeColor} 0px, ${material.edgeColor} 1px, ${material.edgeHighlight} 1px, ${material.edgeHighlight} 2px)`,
-                      }}
-                    />
-                  </div>
-                </div>
+                    {/* Mobile Controls */}
+                    <div className="mt-5 flex items-center justify-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => turnMobilePage(-1)}
+                        disabled={safeMobileIndex === 0}
+                        aria-label="Previous photo page"
+                        className={`w-11 h-11 rounded-full border backdrop-blur-md shadow-sm flex items-center justify-center cursor-pointer disabled:opacity-30 ${material.chipBg}`}
+                      >
+                        <ChevronLeft className="w-5 h-5" />
+                      </button>
 
-                {/* Mobile Controls */}
-                <div className="mt-5 flex items-center justify-center gap-4">
-                  <button
-                    type="button"
-                    onClick={() => turnMobilePage(-1)}
-                    disabled={safeMobileIndex === 0}
-                    aria-label="Previous photo page"
-                    className={`w-10 h-10 rounded-full border backdrop-blur-md shadow-sm flex items-center justify-center cursor-pointer disabled:opacity-30 ${material.chipBg}`}
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
+                      <span className={`text-xs font-serif italic ${mutedTextClass}`}>
+                        Page {safeMobileIndex + 1} of {photoList.length}
+                      </span>
 
-                  <span className={`text-xs font-serif italic ${mutedTextClass}`}>
-                    Page {safeMobileIndex + 1} of {photoList.length}
-                  </span>
+                      <button
+                        type="button"
+                        onClick={() => turnMobilePage(1)}
+                        aria-label={isOnLastMobilePage ? "Finish and close album" : "Next photo page"}
+                        className={`w-11 h-11 rounded-full border backdrop-blur-md shadow-sm flex items-center justify-center cursor-pointer ${
+                          isOnLastMobilePage
+                            ? `bg-gradient-to-r ${accentGradient} text-white border-white/40`
+                            : material.chipBg
+                        }`}
+                      >
+                        {isOnLastMobilePage ? (
+                          <Check className="w-4 h-4" />
+                        ) : (
+                          <ChevronRight className="w-5 h-5" />
+                        )}
+                      </button>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => turnMobilePage(1)}
-                    aria-label={isOnLastMobilePage ? "Finish and close album" : "Next photo page"}
-                    className={`w-10 h-10 rounded-full border backdrop-blur-md shadow-sm flex items-center justify-center cursor-pointer ${
-                      isOnLastMobilePage
-                        ? `bg-gradient-to-r ${accentGradient} text-white border-white/40`
-                        : material.chipBg
-                    }`}
-                  >
-                    {isOnLastMobilePage ? (
-                      <Check className="w-4 h-4" />
-                    ) : (
-                      <ChevronRight className="w-5 h-5" />
+                    {isOnLastMobilePage && (
+                      <button
+                        type="button"
+                        onClick={() => closeAlbum(true)}
+                        className={`mt-3 inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-gradient-to-r ${accentGradient} shadow-md cursor-pointer`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Finish &amp; Close Album</span>
+                      </button>
                     )}
-                  </button>
-                </div>
-
-                {isOnLastMobilePage && (
-                  <button
-                    type="button"
-                    onClick={() => closeAlbum(true)}
-                    className={`mt-3 inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold text-white bg-gradient-to-r ${accentGradient} shadow-md cursor-pointer`}
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Finish &amp; Close Album</span>
-                  </button>
+                  </motion.div>
                 )}
-              </div>
-              )}
+              </AnimatePresence>
             </div>
           </motion.div>
         ) : (
@@ -2321,11 +2339,10 @@ export default function MemoryGallery({
                   transition={{ duration: 0.45, delay: Math.min(index * 0.05, 0.35) }}
                   whileHover={{ y: -6, scale: 1.015 }}
                   onClick={() => setActivePhotoIndex(index)}
-                  className={`group cursor-pointer rounded-3xl text-left ${
-                    material.isDark
+                  className={`group cursor-pointer rounded-3xl text-left ${material.isDark
                       ? "bg-[#1f1733]/75 border border-purple-400/25 shadow-[0_14px_38px_rgba(0,0,0,0.4)]"
                       : "glass-panel"
-                  } p-3.5 sm:p-4 transition-all flex flex-col justify-between`}
+                    } p-3.5 sm:p-4 transition-all flex flex-col justify-between`}
                 >
                   <div className={`relative aspect-[4/3] rounded-2xl overflow-hidden border ${material.matBorder} ${material.isDark ? "bg-[#140f20]" : "bg-[#f6eef2]"}`}>
                     <img
