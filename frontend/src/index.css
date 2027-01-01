@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-serif: 'Cormorant Garamond', Georgia, serif;
@@ -337,6 +338,121 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #e07a99;
+}
+
+/* ============================================================================
+ * Dark Mode (Obsidian Plum + Celestial Violet + High-Contrast Text)
+ * Applied cleanly via .dark on <html> while preserving physical album pages
+ * ============================================================================ */
+html.dark body {
+  background-color: #0d0917;
+  color: #f4eeff;
+}
+
+html.dark .glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(28, 20, 48, 0.84) 0%,
+    rgba(22, 16, 38, 0.78) 55%,
+    rgba(32, 21, 54, 0.82) 100%
+  );
+  border-color: rgba(196, 181, 253, 0.18);
+  box-shadow:
+    0 22px 50px -16px rgba(0, 0, 0, 0.65),
+    0 8px 24px -10px rgba(139, 92, 246, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html.dark .glass-panel-subtle {
+  background: linear-gradient(
+    145deg,
+    rgba(31, 22, 52, 0.72) 0%,
+    rgba(24, 17, 42, 0.62) 100%
+  );
+  border-color: rgba(196, 181, 253, 0.16);
+  box-shadow:
+    0 12px 32px -12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html.dark .glass-countdown-card {
+  background: linear-gradient(
+    160deg,
+    rgba(34, 24, 58, 0.84) 0%,
+    rgba(22, 16, 39, 0.74) 100%
+  );
+  border-color: rgba(196, 181, 253, 0.22);
+  box-shadow:
+    0 14px 34px -10px rgba(0, 0, 0, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.08);
+}
+
+html.dark .glass-depth-nav {
+  background: linear-gradient(
+    180deg,
+    rgba(18, 12, 32, 0.88) 0%,
+    rgba(22, 15, 38, 0.8) 100%
+  );
+  border-bottom-color: rgba(196, 181, 253, 0.18);
+  box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.7);
+}
+
+/* Platform Shell high-contrast semantic mapping in Dark Mode */
+html.dark .alu-platform-shell {
+  background: linear-gradient(180deg, #0d0917 0%, #150f26 52%, #110b1f 100%);
+  color: #f4eeff;
+}
+
+html.dark .alu-platform-shell :is(h1, h2, h3, h4, .text-gray-900, .text-gray-800):not(.album-page-paper *):not(.album-linen-cover *) {
+  color: #faf6ff;
+}
+
+html.dark .alu-platform-shell :is(.text-gray-700, .text-gray-600):not(.album-page-paper *):not(.album-linen-cover *) {
+  color: #d7cde9;
+}
+
+html.dark .alu-platform-shell :is(.text-gray-500, .text-gray-400):not(.album-page-paper *):not(.album-linen-cover *) {
+  color: #b5a9ce;
+}
+
+html.dark .alu-platform-shell :is(.text-pink-800, .text-pink-700, .text-pink-900):not(.album-page-paper *):not(.album-linen-cover *) {
+  color: #f9a8d4;
+}
+
+html.dark .alu-platform-shell :is(input, textarea, select):not([type="range"]):not([type="checkbox"]):not([type="radio"]) {
+  background-color: rgba(20, 14, 36, 0.88);
+  color: #faf6ff;
+  border-color: rgba(196, 181, 253, 0.25);
+}
+
+html.dark .alu-platform-shell :is(input, textarea)::placeholder {
+  color: #9e90bc;
+}
+
+html.dark .alu-platform-shell .bg-white\/95,
+html.dark .alu-platform-shell .bg-white\/90,
+html.dark .alu-platform-shell .bg-white\/80,
+html.dark .alu-platform-shell .bg-white\/70 {
+  background-color: rgba(26, 19, 46, 0.86);
+  border-color: rgba(196, 181, 253, 0.2);
+}
+
+html.dark .alu-platform-shell .bg-pink-50,
+html.dark .alu-platform-shell .bg-pink-50\/80,
+html.dark .alu-platform-shell .bg-pink-100\/70,
+html.dark .alu-platform-shell .bg-pink-100\/80 {
+  background-color: rgba(190, 24, 93, 0.2);
+  border-color: rgba(244, 114, 182, 0.28);
+}
+
+html.dark ::-webkit-scrollbar-track {
+  background: #120c20;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #5b3d82;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #a855f7;
 }
 
 @media (prefers-reduced-motion: reduce) {

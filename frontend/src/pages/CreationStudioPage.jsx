@@ -22,7 +22,11 @@ import {
   Globe,
   MessageSquareHeart,
   Download,
+  Sun,
+  Moon,
+  Monitor,
 } from "lucide-react";
+import { useColorMode } from "../context/ThemeContext";
 import FloatingParticles from "../components/FloatingParticles";
 import MediaUploader from "../components/MediaUploader";
 import MediaManager from "../components/MediaManager";
@@ -542,32 +546,49 @@ export default function CreationStudioPage() {
   };
 
   const selectedThemeConfig = getTheme(formData.theme);
+  const { mode, isDark, cycleMode } = useColorMode();
 
   return (
-    <div className="relative min-h-screen bg-gradient-to-b from-[#fff9fa] via-[#fcf1f5] to-[#f6eefc] text-[#4a2835] overflow-x-hidden flex flex-col justify-between selection:bg-pink-200 selection:text-pink-900">
-      <FloatingParticles />
+    <div className="alu-platform-shell relative min-h-screen bg-gradient-to-b from-[#fff9fa] via-[#fcf1f5] to-[#f6eefc] text-[#4a2835] overflow-x-hidden flex flex-col justify-between selection:bg-pink-200 selection:text-pink-900 dark:selection:bg-purple-500/40 dark:selection:text-white">
+      <FloatingParticles themeId={isDark ? "midnight-starlight" : "celestial-blush"} />
 
       {/* Top Header */}
-      <header className="relative z-20 py-4 px-4 sm:px-8 border-b border-pink-100/70 bg-white/70 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto flex items-center justify-between">
+      <header className="relative z-20 py-3.5 sm:py-4 px-3 sm:px-8 border-b border-pink-100/70 dark:border-purple-400/20 bg-white/70 dark:bg-[#140e24]/85 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
           <Link
             to="/"
-            className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-gray-600 hover:text-pink-600 transition-colors"
+            className="inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-medium text-gray-600 hover:text-pink-600 transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to Homepage</span>
+            <span className="hidden sm:inline">Back to Homepage</span>
+            <span className="sm:hidden">Home</span>
           </Link>
 
-          <div className="flex items-center gap-2">
-            <span className="font-serif text-lg font-semibold text-gray-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-serif text-base sm:text-lg font-semibold text-gray-900 truncate">
               {platformConfig.brand.name}
             </span>
-            <span className="text-[10px] sm:text-xs px-2.5 py-0.5 rounded-full bg-pink-100 text-pink-700 font-semibold uppercase tracking-wider">
+            <span className="hidden sm:inline-block text-[10px] sm:text-xs px-2.5 py-0.5 rounded-full bg-pink-100 text-pink-700 font-semibold uppercase tracking-wider shrink-0">
               {isEditingExisting ? "Editor Studio" : "Creation Studio"}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={cycleMode}
+              aria-label={`Switch theme (current: ${mode})`}
+              title={`Theme: ${mode} (click to switch)`}
+              className="p-2 rounded-full glass-panel-subtle border border-pink-200/70 dark:border-purple-400/30 text-gray-700 dark:text-purple-100 hover:text-pink-600 transition-colors cursor-pointer"
+            >
+              {mode === "system" ? (
+                <Monitor className="w-4 h-4" />
+              ) : mode === "dark" ? (
+                <Moon className="w-4 h-4 text-amber-300" />
+              ) : (
+                <Sun className="w-4 h-4 text-amber-500" />
+              )}
+            </button>
             {isEditingExisting && (
               <>
                 <button

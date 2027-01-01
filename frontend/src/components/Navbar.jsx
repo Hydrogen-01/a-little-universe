@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Sparkles, Menu, X, ArrowRight } from "lucide-react";
+import { Sparkles, Menu, X, ArrowRight, Sun, Moon, Monitor } from "lucide-react";
 import platformConfig from "../config/platformConfig";
 import creatorHistoryService from "../services/creatorHistoryService";
+import { useColorMode } from "../context/ThemeContext";
 
 export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -15,6 +16,7 @@ export default function Navbar() {
     }
   });
   const navigate = useNavigate();
+  const { mode, isDark, setMode, cycleMode } = useColorMode();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -77,7 +79,7 @@ export default function Navbar() {
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-gray-600">
+          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-gray-600 dark:text-purple-100/85">
             {platformConfig.navigation.map((item) => (
               <a
                 key={item.label}
@@ -101,8 +103,41 @@ export default function Navbar() {
             </Link>
           </nav>
 
-          {/* Right Action CTA */}
-          <div className="hidden sm:flex items-center gap-4">
+          {/* Right Theme Switcher & Action CTA */}
+          <div className="hidden sm:flex items-center gap-3">
+            <div
+              role="group"
+              aria-label="Color theme mode"
+              className="inline-flex items-center p-0.5 rounded-full glass-panel-subtle border border-pink-200/70 dark:border-purple-400/30 shadow-sm"
+            >
+              {[
+                { id: "light", icon: Sun, label: "Light mode" },
+                { id: "system", icon: Monitor, label: "System theme" },
+                { id: "dark", icon: Moon, label: "Dark mode" },
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = mode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMode(opt.id)}
+                    aria-label={opt.label}
+                    title={opt.label}
+                    className={`p-1.5 rounded-full transition-all cursor-pointer ${
+                      active
+                        ? "bg-gradient-to-r from-pink-500 to-purple-500 text-white shadow-sm"
+                        : isDark
+                          ? "text-purple-200/70 hover:text-white"
+                          : "text-gray-500 hover:text-pink-600"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
               onClick={() => navigate("/create")}
@@ -113,12 +148,27 @@ export default function Navbar() {
             </button>
           </div>
 
-          {/* Mobile Hamburger Button */}
-          <div className="flex md:hidden items-center gap-2">
+          {/* Mobile Theme Quick Toggle & Hamburger Button */}
+          <div className="flex md:hidden items-center gap-1.5">
+            <button
+              type="button"
+              onClick={cycleMode}
+              aria-label={`Switch theme (current: ${mode})`}
+              title={`Theme: ${mode}`}
+              className="p-2 rounded-xl glass-panel-subtle text-gray-700 dark:text-purple-100 hover:text-pink-600 transition-colors cursor-pointer"
+            >
+              {mode === "system" ? (
+                <Monitor className="w-5 h-5" />
+              ) : mode === "dark" ? (
+                <Moon className="w-5 h-5 text-amber-300" />
+              ) : (
+                <Sun className="w-5 h-5 text-amber-500" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-xl text-gray-600 hover:text-pink-600 hover:bg-pink-50 transition-colors"
+              className="p-2 rounded-xl text-gray-600 dark:text-purple-100 hover:text-pink-600 hover:bg-pink-50 dark:hover:bg-purple-900/40 transition-colors"
               aria-label="Toggle Navigation Menu"
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -128,7 +178,30 @@ export default function Navbar() {
 
         {/* Mobile Dropdown Menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden mt-3 p-4 rounded-2xl bg-white/95 backdrop-blur-xl border border-pink-100 shadow-xl flex flex-col gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="md:hidden mt-3 p-4 rounded-2xl bg-white/95 dark:bg-[#171029]/95 backdrop-blur-xl border border-pink-100 dark:border-purple-400/25 shadow-xl flex flex-col gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-pink-50/70 dark:bg-purple-950/60 border border-pink-100 dark:border-purple-400/20">
+              <span className="text-xs font-medium text-gray-700 dark:text-purple-100">Appearance</span>
+              <div className="flex items-center gap-1">
+                {[
+                  { id: "light", label: "Light" },
+                  { id: "system", label: "Auto" },
+                  { id: "dark", label: "Dark" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMode(opt.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                      mode === opt.id
+                        ? "bg-gradient-to-r from-pink-500 to-purple-500 text-white"
+                        : "text-gray-600 dark:text-purple-200/80 hover:bg-white/60 dark:hover:bg-white/10"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             {platformConfig.navigation.map((item) => (
               <a
                 key={item.label}
