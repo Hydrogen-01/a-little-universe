@@ -1530,7 +1530,7 @@ export default function MemoryGallery({
                     initial={false}
                     animate={{ opacity: bookStage === "closed" ? 0 : 1 }}
                     transition={{ duration: bookStage === "closed" ? 0.18 : 0.35 }}
-                    className={`absolute inset-0 rounded-[14px] p-[10px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover overflow-hidden ${material.surfaceShadow}`}
+                    className={`absolute inset-0 w-full h-full rounded-[14px] p-[10px] pb-[12px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover overflow-hidden ${material.surfaceShadow}`}
                     style={{
                       backgroundColor: "#4a1c2b",
                       pointerEvents: bookStage === "open" ? "auto" : "none",
