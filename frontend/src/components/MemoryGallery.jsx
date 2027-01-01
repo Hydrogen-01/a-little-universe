@@ -743,9 +743,9 @@ function ClosedAlbumCover({
             ))}
           </div>
 
-          {/* Textured Vintage Leather Front Hardcover — locked to exact 4:5 aspect ratio matching pages! */}
+          {/* Textured Vintage Leather Front Hardcover — explicit 4:5 height so Safari never collapses! */}
           <div
-            className={`relative flex-1 aspect-[4/5] rounded-[10px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-6 py-7 flex flex-col items-center justify-between overflow-hidden`}
+            className={`relative flex-1 h-[410px] sm:h-[450px] rounded-[10px] bg-gradient-to-br ${material.coverOuter} border-2 ${material.coverTrim} album-linen-cover px-6 py-7 flex flex-col items-center justify-between overflow-hidden`}
             style={{ backgroundColor: "#4a1c2b" }}
           >
             {/* Subtle Leather Grain & Warm Vignette */}
@@ -1510,19 +1510,19 @@ export default function MemoryGallery({
               />
 
               <div
-                className="relative max-w-[920px] mx-auto px-8"
+                className="relative max-w-[832px] lg:max-w-[928px] mx-auto px-8"
                 style={{ perspective: "2200px" }}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={(e) => handleTouchEnd(e, false)}
               >
-                {/* Sliding Physical Book Chassis: locked 16:10 (each half = exact 4:5 cover & page!) */}
+                {/* Sliding Physical Book Chassis: explicit 16:10 height (768x480 / 864x540 -> exact 4:5 per page & cover!) */}
                 <motion.div
                   initial={false}
                   animate={{
                     x: bookStage === "closed" || bookStage === "closing" ? "-25%" : "0%",
                   }}
                   transition={{ duration: shouldReduceMotion ? 0 : 0.82, ease: [0.645, 0.045, 0.355, 1] }}
-                  className="relative w-full aspect-[16/10]"
+                  className="relative w-full h-[480px] lg:h-[540px]"
                   style={{ transformStyle: "preserve-3d" }}
                 >
                   {/* Open Hardcover Back Board & Spine (pinned absolute inset-0 so it NEVER outgrows cover!) */}
@@ -2180,7 +2180,7 @@ export default function MemoryGallery({
                       className={`relative rounded-[14px] p-[8px] pb-[10px] bg-gradient-to-br ${material.coverOuter} border ${material.coverTrim} album-linen-cover ${material.surfaceShadow}`}
                       style={{ backgroundColor: "#4a1c2b", perspective: "1200px" }}
                     >
-                      <div className="relative flex items-stretch aspect-[4/5]">
+                      <div className="relative flex items-stretch h-[410px]">
                         <div
                           aria-hidden="true"
                           className="shrink-0 rounded-l-[3px]"
